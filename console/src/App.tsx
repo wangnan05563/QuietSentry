@@ -7,6 +7,7 @@ import { FirstRunGate } from "./FirstRunGate";
 import { probeManualTarget, type ManualProbe } from "./manualStore";
 import { validatePairingClaim, type PairingClaim } from "./pairingStore";
 import { eventTypeLabels, initialDevices, initialEvents, roleLabels, stateLabels } from "./data";
+import { canExportSnapshot, canPauseCapture, roleCan } from "./domain";
 import { clearLegalStatus, readLegalStatus, saveLegalStatus, type LegalStatus } from "./firstRun";
 import { Icon } from "./icons";
 import type { AuditEntry, Device, DeviceState, Preferences, SecurityEvent } from "./types";
@@ -153,6 +154,11 @@ export default function App() {
       pushAudit(`保存快照 · ${device.name}`, "失败：设备离线");
       return;
     }
+    if (!canExportSnapshot(device)) {
+      showToast(`${device.name}：当前角色只能查看，不能导出快照。`);
+      pushAudit(`保存快照 · ${device.name}`, "拒绝：角色无导出权限");
+      return;
+    }
     showToast(`${device.name}：快照已保存到应用数据目录。`);
     pushAudit(`保存快照 · ${device.name}`);
   };
@@ -297,6 +303,12 @@ export default function App() {
   const confirmPause = async () => {
     if (modal?.kind !== "pause") return;
     const device = modal.device;
+    if (!canPauseCapture(device)) {
+      setModal(null);
+      pushAudit(`暂停采集 · ${device.name}`, "拒绝：非 Owner 或设备非在线");
+      showToast(`${device.name}：当前角色无暂停权限，操作已在命令层拒绝。`);
+      return;
+    }
     await new Promise((resolve) => window.setTimeout(resolve, 700));
     setDeviceState(device.id, "paused");
     setModal(null);
@@ -473,6 +485,11 @@ export default function App() {
           onToggleLock={() => toggleLock(modal.event)}
           onExport={() => {
             const device = devices.find((item) => item.id === modal.event.deviceId);
+            if (!device || !roleCan(device.role, "export_events")) {
+              showToast("当前角色只能查看事件，不能导出。");
+              pushAudit(`导出事件 · ${modal.event.title}`, "拒绝：角色无导出权限");
+              return;
+            }
             downloadText(
               `quietsentry-event-${modal.event.id}.txt`,
               [
@@ -738,7 +755,7 @@ function CameraCard({
 }) {
   const offline = device.state === "offline";
   const cached = mode === "cached" || offline || device.state === "paused" || device.state === "masked";
-  const canPause = device.role === "Owner" && device.state === "online";
+  const canPause = canPauseCapture(device);
 
   return (
     <article className="camera-card" aria-label={`${device.name}监控画面`}>

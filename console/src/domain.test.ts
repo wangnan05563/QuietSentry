@@ -3,10 +3,12 @@ import { initialDevices, initialEvents } from "./data";
 import {
   CONSOLE_DEVICE_LIMIT,
   canAddStream,
+  canExportSnapshot,
   canPauseCapture,
   filterEvents,
   isCachedFrame,
   quotaPercent,
+  roleCan,
   validatePairing,
 } from "./domain";
 import type { Preferences } from "./types";
@@ -43,6 +45,20 @@ describe("device rules", () => {
   it("limits simultaneous streams to four", () => {
     expect(canAddStream(3)).toBe(true);
     expect(canAddStream(4)).toBe(false);
+  });
+
+  it("separates Owner, Member and Guest capabilities", () => {
+    expect(roleCan("Owner", "pause_capture")).toBe(true);
+    expect(roleCan("Member", "pause_capture")).toBe(false);
+    expect(roleCan("Guest", "pause_capture")).toBe(false);
+    expect(roleCan("Owner", "manage_authorizations")).toBe(true);
+    expect(roleCan("Member", "manage_authorizations")).toBe(false);
+    expect(roleCan("Member", "export_snapshot")).toBe(true);
+    expect(roleCan("Guest", "export_snapshot")).toBe(false);
+    expect(roleCan("Guest", "export_events")).toBe(false);
+    expect(canExportSnapshot(initialDevices[2])).toBe(true);
+    expect(canExportSnapshot({ ...initialDevices[2], role: "Guest" })).toBe(false);
+    expect(canExportSnapshot({ ...initialDevices[2], masked: true })).toBe(false);
   });
 });
 

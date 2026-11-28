@@ -1,4 +1,21 @@
-import type { Device, Preferences, SecurityEvent } from "./types";
+import type { Device, Preferences, Role, SecurityEvent } from "./types";
+
+export type RoleCapability =
+  | "view_live"
+  | "pause_capture"
+  | "export_snapshot"
+  | "manage_authorizations"
+  | "export_events";
+
+const roleCapabilities: Record<Role, RoleCapability[]> = {
+  Owner: ["view_live", "pause_capture", "export_snapshot", "manage_authorizations", "export_events"],
+  Member: ["view_live", "export_snapshot", "export_events"],
+  Guest: ["view_live"],
+};
+
+export function roleCan(role: Role, capability: RoleCapability): boolean {
+  return roleCapabilities[role].includes(capability);
+}
 
 export type PairingError =
   | "host_required"
@@ -26,7 +43,11 @@ export function validatePairing(
 }
 
 export function canPauseCapture(device: Device): boolean {
-  return device.role === "Owner" && device.state === "online";
+  return roleCan(device.role, "pause_capture") && device.state === "online";
+}
+
+export function canExportSnapshot(device: Device): boolean {
+  return roleCan(device.role, "export_snapshot") && device.state !== "offline" && !device.masked;
 }
 
 export function isCachedFrame(
