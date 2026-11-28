@@ -1,5 +1,6 @@
 mod audit;
 mod credentials;
+mod security;
 
 use tauri::Manager;
 
@@ -17,6 +18,7 @@ pub fn run() {
             audit::audit_list,
             audit::audit_export,
             audit::audit_store_info,
+            security::capability_audit,
             credentials::credential_provision,
             credentials::credential_status,
             credentials::credential_remove
