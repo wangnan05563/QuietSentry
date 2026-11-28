@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { appendAuditLog, exportAuditLog, hasTauriRuntime, loadAuditLog, readAuditStoreInfo, type AuditStoreInfo } from "./auditStore";
 import { CameraScene } from "./CameraScene";
+import { provisionDeviceCredential, removeDeviceCredential } from "./credentialStore";
 import { FirstRunGate } from "./FirstRunGate";
 import { eventTypeLabels, initialDevices, initialEvents, roleLabels, stateLabels } from "./data";
 import { clearLegalStatus, readLegalStatus, saveLegalStatus, type LegalStatus } from "./firstRun";
@@ -235,9 +236,50 @@ export default function App() {
       authorizedCount: 1,
     };
     setDevices((current) => [...current, device]);
-    pushAudit(`配对设备 · ${host}`, "成功，凭据写入 Credential Manager");
-    showToast(`${device.name}：配对成功，角色由设备端判定为 Owner。`);
+    if (!hasTauriRuntime()) {
+      pushAudit(`配对设备 · ${host}`, "浏览器预览：未写入系统凭据");
+      showToast(`${device.name}：配对成功（浏览器预览，未写入 Credential Manager）。`);
+      return device;
+    }
+    pushAudit(`配对设备 · ${host}`, "会话已建立，正在写入本机凭据");
+    showToast(`${device.name}：配对成功，正在写入 Windows Credential Manager。`);
+    void provisionDeviceCredential(String(device.id))
+      .then((record) => {
+        pushAudit(
+          `凭据写入 · ${device.name}`,
+          `成功（${record.backend}）`,
+          `target=${record.targetName}`,
+        );
+        showToast(`${device.name}：令牌已写入 Windows Credential Manager，渲染层不持有令牌。`);
+      })
+      .catch((error) => {
+        setDeviceState(device.id, "error");
+        pushAudit(`凭据写入 · ${device.name}`, "失败", String(error));
+        showToast(`${device.name}：本机凭据写入失败，设备已标记为错误。`);
+      });
     return device;
+  };
+
+  const removeLocalDevice = (device: Device) => {
+    if (!hasTauriRuntime()) {
+      setDevices((current) => current.filter((item) => item.id !== device.id));
+      pushAudit(`移除本机记录 · ${device.name}`, "浏览器预览：仅移除内存记录");
+      showToast(`${device.name}：已从本机列表移除（浏览器预览）。`);
+      return;
+    }
+    void removeDeviceCredential(String(device.id))
+      .then((removed) => {
+        setDevices((current) => current.filter((item) => item.id !== device.id));
+        pushAudit(
+          `移除本机记录 · ${device.name}`,
+          removed ? "成功，凭据已从 Credential Manager 删除" : "本机记录已移除，未找到系统凭据",
+        );
+        showToast(`${device.name}：本机授权记录与凭据已移除，不影响设备端。`);
+      })
+      .catch((error) => {
+        pushAudit(`移除本机记录 · ${device.name}`, "失败", String(error));
+        showToast(`${device.name}：本机凭据删除失败，请重试。`);
+      });
   };
 
   const confirmPause = async () => {
@@ -355,6 +397,7 @@ export default function App() {
                 showToast(`${device.name}：HTTPS 正常，证书指纹已固定；诊断不含令牌。`);
                 pushAudit(`设备诊断 · ${device.name}`);
               }}
+              onRemove={removeLocalDevice}
             />
           )}
           {view === "settings" && (
@@ -886,11 +929,13 @@ function DevicesPage({
   onAdd,
   onView,
   onDiagnose,
+  onRemove,
 }: {
   devices: Device[];
   onAdd: () => void;
   onView: (device: Device) => void;
   onDiagnose: (device: Device) => void;
+  onRemove: (device: Device) => void;
 }) {
   return (
     <>
@@ -966,6 +1011,9 @@ function DevicesPage({
                 </button>
                 <button className="button" type="button" onClick={() => onDiagnose(device)}>
                   诊断
+                </button>
+                <button className="button" type="button" onClick={() => onRemove(device)}>
+                  移除本机记录
                 </button>
               </div>
             </article>

@@ -1,4 +1,5 @@
 mod audit;
+mod credentials;
 
 use tauri::Manager;
 
@@ -15,7 +16,10 @@ pub fn run() {
             audit::audit_append,
             audit::audit_list,
             audit::audit_export,
-            audit::audit_store_info
+            audit::audit_store_info,
+            credentials::credential_provision,
+            credentials::credential_status,
+            credentials::credential_remove
         ])
         .run(tauri::generate_context!())
         .expect("error while running QuietSentry Console");
