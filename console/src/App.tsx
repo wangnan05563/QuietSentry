@@ -4,6 +4,7 @@ import { CameraScene } from "./CameraScene";
 import { provisionDeviceCredential, removeDeviceCredential } from "./credentialStore";
 import { discoverDevices, type DiscoveredDevice, type DiscoveryReport } from "./discoveryStore";
 import { FirstRunGate } from "./FirstRunGate";
+import { probeManualTarget, type ManualProbe } from "./manualStore";
 import { eventTypeLabels, initialDevices, initialEvents, roleLabels, stateLabels } from "./data";
 import { clearLegalStatus, readLegalStatus, saveLegalStatus, type LegalStatus } from "./firstRun";
 import { Icon } from "./icons";
@@ -1277,6 +1278,8 @@ function AddDeviceDialog({
   const [fingerprint, setFingerprint] = useState("");
   const [report, setReport] = useState<DiscoveryReport | null>(null);
   const [scanning, setScanning] = useState(false);
+  const [manualProbe, setManualProbe] = useState<ManualProbe | null>(null);
+  const [probing, setProbing] = useState(false);
 
   const scan = useCallback(async () => {
     setScanning(true);
@@ -1333,6 +1336,28 @@ function AddDeviceDialog({
     setFingerprint(device.fingerprint);
     setError("");
     setStep("pair");
+  };
+
+  const checkManualAddress = async () => {
+    const portNumber = Number(port);
+    if (!host.trim()) {
+      setError("请输入设备 IP 或主机名。");
+      return;
+    }
+    if (!Number.isInteger(portNumber) || portNumber < 1 || portNumber > 65535) {
+      setError("端口必须是 1–65535 的整数。");
+      return;
+    }
+    setError("");
+    setProbing(true);
+    try {
+      setManualProbe(await probeManualTarget(host.trim(), portNumber, 1500));
+    } catch (probeError) {
+      setManualProbe(null);
+      setError(`地址检测失败：${String(probeError)}`);
+    } finally {
+      setProbing(false);
+    }
   };
 
   const submit = (event: React.FormEvent) => {
@@ -1429,13 +1454,30 @@ function AddDeviceDialog({
               <div className="notice warn">发现设备指纹：{fingerprint}。配对前请与 Android 端显示值逐位核对。</div>
             )}
             <div className="field">
-              <label htmlFor="deviceHost">设备 IP 或主机名</label>
-              <input id="deviceHost" className="input" value={host} autoComplete="off" onChange={(event) => setHost(event.target.value)} />
+              <label htmlFor="deviceHost">设备 IP 或主机名（手动入口）</label>
+              <input id="deviceHost" className="input" value={host} autoComplete="off" onChange={(event) => { setHost(event.target.value); setManualProbe(null); }} />
             </div>
             <div className="field">
               <label htmlFor="devicePort">HTTPS 端口</label>
-              <input id="devicePort" className="input" type="number" min="1" max="65535" value={port} onChange={(event) => setPort(event.target.value)} />
+              <input id="devicePort" className="input" type="number" min="1" max="65535" value={port} onChange={(event) => { setPort(event.target.value); setManualProbe(null); }} />
             </div>
+            <div className="dialog-actions">
+              <button className="button" type="button" disabled={probing} onClick={() => void checkManualAddress()}>
+                {probing ? "正在检测地址…" : "检测地址"}
+              </button>
+              <span className="settings-meta">多播被禁用、跨网段或模拟器环境可直接填写 IP 与端口。</span>
+            </div>
+            {manualProbe && (
+              <div className={`notice ${manualProbe.reachable ? "" : "warn"}`}>
+                {manualProbe.reachable ? "地址可达" : "地址未通过"}：{manualProbe.target.origin} · {manualProbe.classification}
+                {manualProbe.resolvedAddress ? `（${manualProbe.resolvedAddress}，${manualProbe.latencyMs} ms）` : ""}
+                <br />
+                {manualProbe.message}
+              </div>
+            )}
+            <p className="settings-meta">
+              Android 模拟器提示：先执行 <code>adb forward tcp:18443 tcp:8443</code>，再手动填写 <code>127.0.0.1</code> 与 <code>18443</code>；不要把模拟器内部的 10.0.2.2 当作 PC 地址。
+            </p>
             <div className="field">
               <label htmlFor="pairCode">摄像头端显示的 6 位配对码</label>
               <input id="pairCode" className="input" inputMode="numeric" maxLength={6} value={code} placeholder="仅本次请求使用，不保存" autoComplete="off" onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))} />

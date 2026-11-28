@@ -1,3 +1,4 @@
+mod addressing;
 mod audit;
 mod credentials;
 mod discovery;
@@ -24,7 +25,8 @@ pub fn run() {
             credentials::credential_provision,
             credentials::credential_status,
             credentials::credential_remove,
-            discovery::discover_devices
+            discovery::discover_devices,
+            addressing::probe_manual_target
         ])
         .run(tauri::generate_context!())
         .expect("error while running QuietSentry Console");
