@@ -1,5 +1,6 @@
 mod audit;
 mod credentials;
+mod discovery;
 mod model;
 mod security;
 
@@ -22,7 +23,8 @@ pub fn run() {
             security::capability_audit,
             credentials::credential_provision,
             credentials::credential_status,
-            credentials::credential_remove
+            credentials::credential_remove,
+            discovery::discover_devices
         ])
         .run(tauri::generate_context!())
         .expect("error while running QuietSentry Console");

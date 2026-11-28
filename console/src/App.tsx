@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { appendAuditLog, exportAuditLog, hasTauriRuntime, loadAuditLog, readAuditStoreInfo, type AuditStoreInfo } from "./auditStore";
 import { CameraScene } from "./CameraScene";
 import { provisionDeviceCredential, removeDeviceCredential } from "./credentialStore";
+import { discoverDevices, type DiscoveredDevice, type DiscoveryReport } from "./discoveryStore";
 import { FirstRunGate } from "./FirstRunGate";
 import { eventTypeLabels, initialDevices, initialEvents, roleLabels, stateLabels } from "./data";
 import { clearLegalStatus, readLegalStatus, saveLegalStatus, type LegalStatus } from "./firstRun";
@@ -1273,6 +1274,66 @@ function AddDeviceDialog({
   const [port, setPort] = useState("8443");
   const [code, setCode] = useState("");
   const [error, setError] = useState("");
+  const [fingerprint, setFingerprint] = useState("");
+  const [report, setReport] = useState<DiscoveryReport | null>(null);
+  const [scanning, setScanning] = useState(false);
+
+  const scan = useCallback(async () => {
+    setScanning(true);
+    try {
+      const result = await discoverDevices(3000);
+      setReport(result);
+    } catch (scanError) {
+      setReport({
+        devices: [],
+        manualFallback: true,
+        errorCode: "discovery_failed",
+        errorMessage: String(scanError),
+        elapsedMs: 0,
+      });
+    } finally {
+      setScanning(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (hasTauriRuntime()) {
+      void scan();
+      return;
+    }
+    setReport({
+      devices: [
+        {
+          name: "客厅摄像头",
+          host: "192.168.1.42",
+          port: 8443,
+          fingerprint: "SHA256:7C:2A:91:4E:10",
+          addresses: ["192.168.1.42"],
+          fullname: "QuietSentry-7C2A91._quietsentry._tcp.local.",
+        },
+        {
+          name: "后院摄像头",
+          host: "192.168.1.57",
+          port: 8080,
+          fingerprint: "",
+          addresses: ["192.168.1.57"],
+          fullname: "QuietSentry-ba-hou._quietsentry._tcp.local.",
+        },
+      ],
+      manualFallback: false,
+      errorCode: null,
+      errorMessage: null,
+      elapsedMs: 0,
+    });
+  }, [scan]);
+
+  const chooseDevice = (device: DiscoveredDevice) => {
+    setHost(device.host);
+    setPort(String(device.port));
+    setFingerprint(device.fingerprint);
+    setError("");
+    setStep("pair");
+  };
 
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
@@ -1314,35 +1375,59 @@ function AddDeviceDialog({
         {step === "discover" ? (
           <>
             <h3>局域网发现结果</h3>
-            <p>mDNS 不可用时，可使用手动 IP 与端口入口。</p>
-            <div className="discovered-list">
-              <div className="discovered-item">
-                <span className="status-dot" />
-                <div>
-                  <strong>客厅摄像头</strong>
-                  <span>192.168.1.42:8443 · 证书指纹待核对</span>
-                </div>
-                <button className="button primary" type="button" onClick={() => setStep("pair")}>
-                  选择
-                </button>
+            <p>mDNS 扫描 _quietsentry._tcp.local.；不可用时仍可手动输入 IP 与端口。</p>
+            {scanning && <div className="notice">正在扫描局域网设备…（最多 3 秒）</div>}
+            {report && !scanning && (
+              <div className="discovered-list">
+                {report.devices.map((device) => {
+                  const httpOnly = device.port === 80 || device.port === 8080;
+                  return (
+                    <div className="discovered-item" key={device.fullname}>
+                      <span className={`status-dot ${httpOnly ? "warn" : ""}`} />
+                      <div>
+                        <strong>{device.name}</strong>
+                        <span>
+                          {device.host}:{device.port} · {httpOnly ? "HTTP-only，不安全" : device.fingerprint ? `指纹 ${device.fingerprint}` : "证书指纹待 /api/info 核对"}
+                        </span>
+                      </div>
+                      <button
+                        className="button primary"
+                        type="button"
+                        disabled={httpOnly}
+                        onClick={() => chooseDevice(device)}
+                      >
+                        {httpOnly ? "不能配对" : "选择"}
+                      </button>
+                    </div>
+                  );
+                })}
+                {report.devices.length === 0 && (
+                  <div className="notice warn">
+                    未发现可用的 HTTPS 设备（{report.errorCode ?? "no_devices"}）。请检查同一局域网、多播是否被禁用，或使用手动输入。
+                    {report.errorMessage ? ` ${report.errorMessage}` : ""}
+                  </div>
+                )}
               </div>
-              <div className="discovered-item">
-                <span className="status-dot warn" />
-                <div>
-                  <strong>后院摄像头</strong>
-                  <span>192.168.1.57:8080 · HTTP-only，不安全</span>
-                </div>
-                <button className="button" type="button" disabled>
-                  不能配对
-                </button>
-              </div>
+            )}
+            {report && !scanning && (
+              <p className="settings-meta">
+                扫描耗时 {report.elapsedMs} ms；手动入口始终保底{report.manualFallback ? "（已启用）" : ""}。
+              </p>
+            )}
+            <div className="dialog-actions">
+              <button className="button" type="button" onClick={() => void scan()} disabled={scanning}>
+                重新扫描
+              </button>
+              <button className="button" type="button" onClick={() => setStep("pair")}>
+                手动输入 IP 与端口
+              </button>
             </div>
-            <button className="button" type="button" onClick={() => setStep("pair")}>
-              手动输入 IP 与端口
-            </button>
           </>
         ) : (
           <form onSubmit={submit}>
+            {fingerprint && (
+              <div className="notice warn">发现设备指纹：{fingerprint}。配对前请与 Android 端显示值逐位核对。</div>
+            )}
             <div className="field">
               <label htmlFor="deviceHost">设备 IP 或主机名</label>
               <input id="deviceHost" className="input" value={host} autoComplete="off" onChange={(event) => setHost(event.target.value)} />
