@@ -1069,6 +1069,13 @@ a {
   font-size: 12px;
 }
 
+.settings-meta {
+  margin-top: -6px !important;
+  color: var(--text-2) !important;
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  overflow-wrap: anywhere;
+}
+
 .setting-row {
   display: flex;
   align-items: center;

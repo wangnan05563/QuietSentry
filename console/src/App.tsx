@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { appendAuditLog, exportAuditLog, hasTauriRuntime, loadAuditLog, readAuditStoreInfo, type AuditStoreInfo } from "./auditStore";
 import { CameraScene } from "./CameraScene";
 import { FirstRunGate } from "./FirstRunGate";
 import { eventTypeLabels, initialDevices, initialEvents, roleLabels, stateLabels } from "./data";
@@ -58,6 +59,7 @@ export default function App() {
   const [audit, setAudit] = useState<AuditEntry[]>([
     { id: 1, at: nowTime(), action: "打开 Console", result: "成功" },
   ]);
+  const [auditStore, setAuditStore] = useState<AuditStoreInfo | null>(null);
   const [prefs, setPrefs] = useState<Preferences>({
     startAtLogin: false,
     notifications: true,
@@ -66,6 +68,7 @@ export default function App() {
     role: "Owner",
   });
   const toastTimer = useRef<number | null>(null);
+  const localAuditId = useRef(-1);
 
   const showToast = useCallback((message: string) => {
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
@@ -73,9 +76,44 @@ export default function App() {
     toastTimer.current = window.setTimeout(() => setToast(null), 4200);
   }, []);
 
-  const pushAudit = useCallback((action: string, result = "成功") => {
-    setAudit((current) => [{ id: Date.now(), at: nowTime(), action, result }, ...current].slice(0, 100));
+  const pushAudit = useCallback((action: string, result = "成功", detail?: string) => {
+    const local: AuditEntry = { id: localAuditId.current--, at: nowTime(), action, result };
+    setAudit((current) => [local, ...current].slice(0, 100));
+    if (!hasTauriRuntime()) return;
+    void appendAuditLog(action, result, detail)
+      .then((saved) => {
+        if (!saved) return;
+        setAudit((current) =>
+          current.map((entry) => (entry.id === local.id ? saved : entry)).slice(0, 100),
+        );
+      })
+      .catch(() => {
+        // 审计写入失败不阻断主流程；下次启动会重新读取已有记录。
+      });
   }, []);
+
+  useEffect(() => {
+    if (legalStatus !== "accepted") return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const history = await loadAuditLog(100);
+        if (cancelled) return;
+        if (history.length > 0) setAudit(history);
+        const opened = await appendAuditLog("打开 Console", "成功", "应用启动");
+        if (!cancelled && opened) {
+          setAudit((current) => [opened, ...current.filter((entry) => entry.id !== opened.id)].slice(0, 100));
+        }
+        const info = await readAuditStoreInfo();
+        if (!cancelled) setAuditStore(info);
+      } catch {
+        // 浏览器预览或数据库尚未就绪时保留内存态审计。
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [legalStatus]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -160,6 +198,24 @@ export default function App() {
     downloadText("quietsentry-events.csv", `\ufeff${rows.join("\n")}`, "text/csv;charset=utf-8");
     pushAudit("导出事件清单");
     showToast("事件清单已导出，未包含设备令牌。");
+  };
+
+  const exportAudit = async () => {
+    let content: string | null = null;
+    try {
+      content = await exportAuditLog();
+    } catch {
+      content = null;
+    }
+    if (!content) {
+      content = [
+        "时间 | 操作 | 结果",
+        ...audit.map((entry) => `${entry.at} | ${entry.action} | ${entry.result}`),
+      ].join("\n");
+    }
+    downloadText("quietsentry-audit.txt", content, "text/plain;charset=utf-8");
+    pushAudit("导出脱敏审计");
+    showToast("脱敏审计已导出，不包含令牌或配对码。");
   };
 
   const pairDevice = (host: string, port: number): Device => {
@@ -305,6 +361,7 @@ export default function App() {
             <SettingsPage
               prefs={prefs}
               auditCount={audit.length}
+              auditStore={auditStore}
               onToggle={toggleSetting}
               onQuota={(value) => setPrefs((current) => ({ ...current, cacheQuotaGb: value }))}
               onClearCache={() => {
@@ -312,15 +369,7 @@ export default function App() {
                 showToast("已清理 1.2 GB 普通缓存；锁定事件与最近 24 小时数据保留。");
                 pushAudit("清理普通缓存");
               }}
-              onExportAudit={() => {
-                downloadText(
-                  "quietsentry-audit.txt",
-                  audit.map((entry) => `${entry.at} | ${entry.action} | ${entry.result}`).join("\n"),
-                  "text/plain;charset=utf-8",
-                );
-                pushAudit("导出脱敏审计");
-                showToast("脱敏审计已导出。");
-              }}
+              onExportAudit={() => void exportAudit()}
               onExportDiagnostics={() => {
                 downloadText(
                   "quietsentry-diagnostics.txt",
@@ -930,6 +979,7 @@ function DevicesPage({
 function SettingsPage({
   prefs,
   auditCount,
+  auditStore,
   onToggle,
   onQuota,
   onClearCache,
@@ -938,6 +988,7 @@ function SettingsPage({
 }: {
   prefs: Preferences;
   auditCount: number;
+  auditStore: AuditStoreInfo | null;
   onToggle: (key: "startAtLogin" | "notifications") => void;
   onQuota: (value: number) => void;
   onClearCache: () => void;
@@ -1017,6 +1068,11 @@ function SettingsPage({
         <section className="panel settings-card" aria-labelledby="diagnosticsTitle">
           <h2 id="diagnosticsTitle">诊断与审计</h2>
           <p>导出内容只包含操作类型、时间与结果，不包含令牌或配对码。</p>
+          <p className="settings-meta">
+            {auditStore
+              ? `本地 SQLite · 架构 v${auditStore.schemaVersion} · ${auditStore.path}`
+              : "浏览器预览：审计仅保存在本次内存"}
+          </p>
           <div className="dialog-actions start">
             <button className="button" type="button" onClick={onExportAudit}>
               导出脱敏审计（{auditCount}）

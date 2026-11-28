@@ -1,6 +1,22 @@
+mod audit;
+
+use tauri::Manager;
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .setup(|app| {
+            let store = audit::AuditStore::open(app.handle())
+                .map_err(|error| Box::<dyn std::error::Error>::from(error))?;
+            app.manage(store);
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            audit::audit_append,
+            audit::audit_list,
+            audit::audit_export,
+            audit::audit_store_info
+        ])
         .run(tauri::generate_context!())
         .expect("error while running QuietSentry Console");
 }
