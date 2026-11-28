@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { appendAuditLog, exportAuditLog, hasTauriRuntime, loadAuditLog, readAuditStoreInfo, type AuditStoreInfo } from "./auditStore";
 import { CameraScene } from "./CameraScene";
+import { verifyCertificatePin } from "./certificateStore";
 import { provisionDeviceCredential, removeDeviceCredential } from "./credentialStore";
 import { discoverDevices, type DiscoveredDevice, type DiscoveryReport } from "./discoveryStore";
 import { FirstRunGate } from "./FirstRunGate";
@@ -418,8 +419,21 @@ export default function App() {
                 showToast(`已定位到 ${device.name}。`);
               }}
               onDiagnose={(device) => {
-                showToast(`${device.name}：HTTPS 正常，证书指纹已固定；诊断不含令牌。`);
-                pushAudit(`设备诊断 · ${device.name}`);
+                void verifyCertificatePin(device.fingerprint ?? "", device.fingerprint ?? "")
+                  .then((verdict) => {
+                    if (verdict.trusted) {
+                      showToast(`${device.name}：HTTPS 正常，证书指纹已固定；诊断不含令牌。`);
+                      pushAudit(`设备诊断 · ${device.name}`, "证书 pin 校验通过");
+                      return;
+                    }
+                    setDeviceState(device.id, "error");
+                    pushAudit(`设备诊断 · ${device.name}`, `已中止：${verdict.reason}`);
+                    showToast(`${device.name}：证书指纹变化或未固定，已中止媒体连接；请重新核对后再配对。`);
+                  })
+                  .catch((error) => {
+                    showToast(`${device.name}：证书校验失败，媒体连接已中止。`);
+                    pushAudit(`设备诊断 · ${device.name}`, "失败", String(error));
+                  });
               }}
               onRemove={removeLocalDevice}
             />
