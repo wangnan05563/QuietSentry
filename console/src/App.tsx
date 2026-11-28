@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CameraScene } from "./CameraScene";
+import { FirstRunGate } from "./FirstRunGate";
 import { eventTypeLabels, initialDevices, initialEvents, roleLabels, stateLabels } from "./data";
+import { clearLegalStatus, readLegalStatus, saveLegalStatus, type LegalStatus } from "./firstRun";
 import { Icon } from "./icons";
 import type { AuditEntry, Device, DeviceState, Preferences, SecurityEvent } from "./types";
 
@@ -44,6 +46,7 @@ function downloadText(filename: string, text: string, mime = "text/plain;charset
 
 export default function App() {
   const [view, setView] = useState<View>("monitor");
+  const [legalStatus, setLegalStatus] = useState<LegalStatus>(() => readLegalStatus());
   const [devices, setDevices] = useState<Device[]>(initialDevices);
   const [events, setEvents] = useState<SecurityEvent[]>(initialEvents);
   const [mode, setMode] = useState<"live" | "cached">("live");
@@ -197,6 +200,33 @@ export default function App() {
     showToast(`${label}${prefs[key] ? "已关闭" : "已开启"}。`);
     pushAudit(label, prefs[key] ? "已关闭" : "已开启");
   };
+
+  const approveLegalUse = () => {
+    saveLegalStatus("accepted");
+    setLegalStatus("accepted");
+    pushAudit("首次启动 · 合法用途确认", "已确认，仅限合法授权用途");
+  };
+
+  const declineLegalUse = () => {
+    saveLegalStatus("declined");
+    setLegalStatus("declined");
+  };
+
+  const reopenLegalUse = () => {
+    clearLegalStatus();
+    setLegalStatus("pending");
+  };
+
+  if (legalStatus !== "accepted") {
+    return (
+      <FirstRunGate
+        status={legalStatus}
+        onAccept={approveLegalUse}
+        onDecline={declineLegalUse}
+        onReopen={reopenLegalUse}
+      />
+    );
+  }
 
   return (
     <div className="app-shell">
