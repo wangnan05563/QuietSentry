@@ -6,6 +6,7 @@ mod discovery;
 mod model;
 mod pairing;
 mod security;
+mod transport;
 
 use tauri::Manager;
 
@@ -30,7 +31,8 @@ pub fn run() {
             discovery::discover_devices,
             addressing::probe_manual_target,
             pairing::validate_pairing_claim,
-            cert_pin::verify_certificate_pin
+            cert_pin::verify_certificate_pin,
+            transport::transport_policy
         ])
         .run(tauri::generate_context!())
         .expect("error while running QuietSentry Console");

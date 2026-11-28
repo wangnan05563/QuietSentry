@@ -975,6 +975,17 @@ a {
   color: var(--accent);
 }
 
+.device-icon.warn {
+  background: rgba(255, 107, 107, 0.13);
+  color: var(--danger);
+}
+
+.insecure-card {
+  margin: 0 0 14px;
+  border-color: rgba(255, 107, 107, 0.35);
+  background: rgba(255, 107, 107, 0.055);
+}
+
 .device-card-head > div {
   min-width: 0;
 }

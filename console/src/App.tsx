@@ -1023,6 +1023,27 @@ function DevicesPage({
             查看发现结果
           </button>
         </div>
+        <article className="device-card insecure-card" aria-label="HTTP-only 不安全设备">
+          <div className="device-card-head">
+            <span className="device-icon warn">
+              <Icon name="eyeOff" />
+            </span>
+            <div>
+              <h3>后院摄像头 · 公开发现信息</h3>
+              <p>192.168.1.57:8080</p>
+            </div>
+            <span className="badge danger">不安全</span>
+          </div>
+          <div className="notice danger">
+            HTTP-only：端口 8080 不提供 TLS。Console 不会向该设备发送配对码、邀请令牌、事件或控制命令。
+          </div>
+          <div className="device-actions">
+            <button className="button" type="button" disabled title="HTTP-only 设备不能配对">
+              不能配对
+            </button>
+            <span className="settings-meta">仅显示设备名、地址与端口；未配对设备不展示事件或私密状态。</span>
+          </div>
+        </article>
         <div className="device-grid">
           {devices.map((device) => (
             <article className="device-card" key={device.id}>
