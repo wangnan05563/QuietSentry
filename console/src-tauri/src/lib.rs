@@ -1,5 +1,6 @@
 mod audit;
 mod credentials;
+mod model;
 mod security;
 
 use tauri::Manager;

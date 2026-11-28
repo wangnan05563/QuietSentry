@@ -10,7 +10,7 @@ use std::{
 use tauri::{AppHandle, Manager, State};
 
 const DB_FILE: &str = "quietsentry.db";
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2;
 
 static SIX_DIGITS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b\d{6}\b").expect("six digits"));
 static AUTH_VALUE: LazyLock<Regex> = LazyLock::new(|| {
@@ -108,6 +108,64 @@ impl AuditStore {
                     ON audit_log (occurred_at DESC);
                 CREATE INDEX IF NOT EXISTS idx_audit_log_action
                     ON audit_log (action);
+
+                CREATE TABLE IF NOT EXISTS devices (
+                    id TEXT PRIMARY KEY NOT NULL,
+                    name TEXT NOT NULL,
+                    host TEXT NOT NULL,
+                    port INTEGER NOT NULL,
+                    fingerprint TEXT NOT NULL DEFAULT '',
+                    role TEXT NOT NULL,
+                    last_seen TEXT NOT NULL,
+                    security_mode TEXT NOT NULL,
+                    state TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS credential_refs (
+                    device_id TEXT PRIMARY KEY NOT NULL,
+                    credential_key TEXT NOT NULL,
+                    FOREIGN KEY (device_id) REFERENCES devices(id) ON DELETE CASCADE
+                );
+
+                CREATE TABLE IF NOT EXISTS events (
+                    id TEXT PRIMARY KEY NOT NULL,
+                    device_id TEXT NOT NULL,
+                    remote_id TEXT NOT NULL,
+                    event_type TEXT NOT NULL,
+                    occurred_at TEXT NOT NULL,
+                    received_at TEXT NOT NULL,
+                    confidence REAL NOT NULL,
+                    locked INTEGER NOT NULL DEFAULT 0,
+                    cache_state TEXT NOT NULL,
+                    clip_available INTEGER NOT NULL DEFAULT 0,
+                    FOREIGN KEY (device_id) REFERENCES devices(id) ON DELETE CASCADE,
+                    UNIQUE (device_id, remote_id)
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_events_device_occurred_at
+                    ON events (device_id, occurred_at DESC);
+                CREATE INDEX IF NOT EXISTS idx_events_locked
+                    ON events (locked, occurred_at DESC);
+
+                CREATE TABLE IF NOT EXISTS cache_items (
+                    id TEXT PRIMARY KEY NOT NULL,
+                    event_id TEXT NOT NULL,
+                    path TEXT NOT NULL,
+                    size_bytes INTEGER NOT NULL,
+                    protected INTEGER NOT NULL DEFAULT 0,
+                    expires_at TEXT,
+                    FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE,
+                    UNIQUE (event_id, path)
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_cache_items_protected
+                    ON cache_items (protected, size_bytes DESC);
+
+                CREATE TABLE IF NOT EXISTS preferences (
+                    key TEXT PRIMARY KEY NOT NULL,
+                    value TEXT NOT NULL,
+                    schema_version INTEGER NOT NULL DEFAULT 2
+                );
                 "#,
             )
             .map_err(|error| format!("无法初始化数据库表：{error}"))?;
@@ -338,6 +396,52 @@ mod tests {
         }
         assert_eq!(store.list(0).expect("list").len(), 1);
         assert_eq!(store.list(500).expect("list").len(), 5);
+        let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn creates_core_model_tables_and_enforces_keys() {
+        let (store, path) = temp_store();
+        let connection = store.lock().expect("lock");
+        let tables = connection
+            .prepare("SELECT name FROM sqlite_master WHERE type='table'")
+            .expect("prepare tables")
+            .query_map([], |row| row.get::<_, String>(0))
+            .expect("query tables")
+            .collect::<Result<Vec<_>, _>>()
+            .expect("collect tables");
+        for expected in ["devices", "credential_refs", "events", "cache_items", "preferences"] {
+            assert!(tables.iter().any(|name| name == expected), "missing {expected}: {tables:?}");
+        }
+        let version: String = connection
+            .query_row("SELECT value FROM app_meta WHERE key='schema_version'", [], |row| row.get(0))
+            .expect("schema version");
+        assert_eq!(version, "2");
+        connection
+            .execute(
+                "INSERT INTO devices (id,name,host,port,fingerprint,role,last_seen,security_mode,state)
+                 VALUES ('front','前门','192.168.1.42',8443,'SHA256:AA','owner','2026-11-29T06:00:00+08:00','https-pinned','online')",
+                [],
+            )
+            .expect("insert device");
+        connection
+            .execute(
+                "INSERT INTO events (id,device_id,remote_id,event_type,occurred_at,received_at,confidence,locked,cache_state,clip_available)
+                 VALUES ('evt-1','front','42','person','2026-11-29T06:01:00+08:00','2026-11-29T06:01:02+08:00',0.96,1,'protected',1)",
+                [],
+            )
+            .expect("insert event");
+        let duplicate = connection.execute(
+            "INSERT INTO events (id,device_id,remote_id,event_type,occurred_at,received_at,confidence,locked,cache_state,clip_available)
+             VALUES ('evt-2','front','42','motion','2026-11-29T06:02:00+08:00','2026-11-29T06:02:02+08:00',0.8,0,'cached',1)",
+            [],
+        );
+        assert!(duplicate.is_err(), "同一设备 remote_id 必须唯一");
+        let orphan = connection.execute(
+            "INSERT INTO credential_refs (device_id,credential_key) VALUES ('missing','QuietSentry/device/missing')",
+            [],
+        );
+        assert!(orphan.is_err(), "credential_refs 必须受 devices 外键约束");
         let _ = fs::remove_file(path);
     }
 }
