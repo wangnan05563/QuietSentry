@@ -5,6 +5,7 @@ import { provisionDeviceCredential, removeDeviceCredential } from "./credentialS
 import { discoverDevices, type DiscoveredDevice, type DiscoveryReport } from "./discoveryStore";
 import { FirstRunGate } from "./FirstRunGate";
 import { probeManualTarget, type ManualProbe } from "./manualStore";
+import { validatePairingClaim, type PairingClaim } from "./pairingStore";
 import { eventTypeLabels, initialDevices, initialEvents, roleLabels, stateLabels } from "./data";
 import { clearLegalStatus, readLegalStatus, saveLegalStatus, type LegalStatus } from "./firstRun";
 import { Icon } from "./icons";
@@ -1280,6 +1281,8 @@ function AddDeviceDialog({
   const [scanning, setScanning] = useState(false);
   const [manualProbe, setManualProbe] = useState<ManualProbe | null>(null);
   const [probing, setProbing] = useState(false);
+  const [pairingClaim, setPairingClaim] = useState<PairingClaim | null>(null);
+  const [validating, setValidating] = useState(false);
 
   const scan = useCallback(async () => {
     setScanning(true);
@@ -1360,7 +1363,7 @@ function AddDeviceDialog({
     }
   };
 
-  const submit = (event: React.FormEvent) => {
+  const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     const portNumber = Number(port);
     if (!host.trim()) {
@@ -1375,17 +1378,23 @@ function AddDeviceDialog({
       setError("HTTP-only 不能配对；P0 只允许 HTTPS 与证书指纹 pin。");
       return;
     }
-    if (!/^\d{6}$/.test(code)) {
-      setError("请输入 6 位配对码。配对码只用于本次请求，不写入日志。");
-      return;
-    }
     if (!canAdd) {
       setError("本机最多管理 5 台 Console 设备。请先移除一台再添加。");
       return;
     }
     setError("");
-    setCode("");
-    onPaired(host.trim(), portNumber);
+    setValidating(true);
+    try {
+      const claim = await validatePairingClaim(code, host.trim(), portNumber, fingerprint);
+      setPairingClaim(claim);
+      setCode("");
+      onPaired(claim.target.host, claim.target.port);
+    } catch (pairError) {
+      setPairingClaim(null);
+      setError(`配对凭据未通过：${String(pairError)}`);
+    } finally {
+      setValidating(false);
+    }
   };
 
   return (
@@ -1479,16 +1488,25 @@ function AddDeviceDialog({
               Android 模拟器提示：先执行 <code>adb forward tcp:18443 tcp:8443</code>，再手动填写 <code>127.0.0.1</code> 与 <code>18443</code>；不要把模拟器内部的 10.0.2.2 当作 PC 地址。
             </p>
             <div className="field">
-              <label htmlFor="pairCode">摄像头端显示的 6 位配对码</label>
-              <input id="pairCode" className="input" inputMode="numeric" maxLength={6} value={code} placeholder="仅本次请求使用，不保存" autoComplete="off" onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))} />
+              <label htmlFor="deviceFingerprint">设备指纹（SHA256:…）</label>
+              <input id="deviceFingerprint" className="input" value={fingerprint} placeholder="必须与 Android 端显示值逐位核对" autoComplete="off" onChange={(event) => { setFingerprint(event.target.value); setPairingClaim(null); }} />
             </div>
+            <div className="field">
+              <label htmlFor="pairCode">6 位配对码 / 邀请令牌 / 邀请链接</label>
+              <input id="pairCode" className="input" maxLength={512} value={code} placeholder="配对码 5 分钟内有效；邀请仅一次有效" autoComplete="off" onChange={(event) => { setCode(event.target.value); setPairingClaim(null); }} />
+            </div>
+            {pairingClaim && (
+              <div className="notice">
+                凭据已校验：{pairingClaim.method === "code" ? "6 位配对码" : "一次性邀请"} · {pairingClaim.secretMask} · 指纹 {pairingClaim.fingerprint}
+              </div>
+            )}
             {error && <div className="notice danger">{error}</div>}
             <div className="dialog-actions">
               <button className="button" type="button" onClick={() => { setStep("discover"); setError(""); }}>
                 返回
               </button>
-              <button className="button primary" type="submit">
-                安全配对
+              <button className="button primary" type="submit" disabled={validating}>
+                {validating ? "正在校验凭据…" : "安全配对"}
               </button>
             </div>
           </form>

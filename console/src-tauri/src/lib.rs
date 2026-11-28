@@ -3,6 +3,7 @@ mod audit;
 mod credentials;
 mod discovery;
 mod model;
+mod pairing;
 mod security;
 
 use tauri::Manager;
@@ -26,7 +27,8 @@ pub fn run() {
             credentials::credential_status,
             credentials::credential_remove,
             discovery::discover_devices,
-            addressing::probe_manual_target
+            addressing::probe_manual_target,
+            pairing::validate_pairing_claim
         ])
         .run(tauri::generate_context!())
         .expect("error while running QuietSentry Console");
