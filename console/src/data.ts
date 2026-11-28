@@ -15,6 +15,9 @@ export const initialDevices: Device[] = [
     stream: "sub",
     scene: "door",
     authorizedCount: 2,
+    fingerprint: "SHA256:7C:2A:91:4E:10:88:B2:6D",
+    fingerprintVerified: true,
+    firstFrameMs: 820,
   },
   {
     id: 2,
@@ -30,6 +33,9 @@ export const initialDevices: Device[] = [
     stream: "sub",
     scene: "garage",
     authorizedCount: 2,
+    fingerprint: "SHA256:4F:9D:21:C8:73:0A:BE:55",
+    fingerprintVerified: true,
+    firstFrameMs: 1100,
   },
   {
     id: 3,
@@ -45,6 +51,9 @@ export const initialDevices: Device[] = [
     stream: "sub",
     scene: "yard",
     authorizedCount: 3,
+    fingerprint: "SHA256:B1:36:0E:74:AA:19:CF:42",
+    fingerprintVerified: true,
+    firstFrameMs: 900,
   },
   {
     id: 4,

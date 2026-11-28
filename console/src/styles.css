@@ -684,6 +684,23 @@ a {
   color: var(--text-2);
 }
 
+.fingerprint-line {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fingerprint-line.verified {
+  color: var(--ok);
+}
+
+.frame-metric {
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
 .status-dot {
   display: inline-block;
   flex: 0 0 7px;

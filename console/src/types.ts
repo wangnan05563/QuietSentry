@@ -25,6 +25,9 @@ export interface Device {
   stream: "main" | "sub";
   scene: SceneKind;
   authorizedCount: number;
+  fingerprint?: string;
+  fingerprintVerified?: boolean;
+  firstFrameMs?: number;
   lastSnapshotAt?: string;
   masked?: boolean;
 }

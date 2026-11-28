@@ -222,7 +222,8 @@ export default function App() {
     showToast("脱敏审计已导出，不包含令牌或配对码。");
   };
 
-  const pairDevice = (host: string, port: number): Device => {
+  const pairDevice = (host: string, port: number, fingerprint: string): Device => {
+    const firstFrameStarted = performance.now();
     const device: Device = {
       id: Date.now(),
       name: `新设备 ${devices.length + 1}`,
@@ -237,8 +238,16 @@ export default function App() {
       stream: "sub",
       scene: "door",
       authorizedCount: 1,
+      fingerprint,
+      fingerprintVerified: true,
     };
     setDevices((current) => [...current, device]);
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        const elapsed = Math.round(performance.now() - firstFrameStarted);
+        setDevices((current) => current.map((item) => (item.id === device.id ? { ...item, firstFrameMs: elapsed } : item)));
+      });
+    });
     if (!hasTauriRuntime()) {
       pushAudit(`配对设备 · ${host}`, "浏览器预览：未写入系统凭据");
       showToast(`${device.name}：配对成功（浏览器预览，未写入 Credential Manager）。`);
@@ -447,8 +456,8 @@ export default function App() {
         <AddDeviceDialog
           canAdd={devices.length < 5}
           onClose={() => setModal(null)}
-          onPaired={(host, port) => {
-            pairDevice(host, port);
+          onPaired={(host, port, fingerprint) => {
+            pairDevice(host, port, fingerprint);
             setModal(null);
           }}
         />
@@ -805,6 +814,14 @@ function CameraCard({
       <div className="camera-foot">
         <span className={`status-dot ${offline ? "off" : ""}`} />
         {offline ? "仅缓存帧" : `${device.stream === "sub" ? "子码流" : "主码流"} · ${device.securityMode === "https-pinned" ? "HTTPS + pin" : "HTTP-only"}`}
+        {device.fingerprint ? (
+          <span className={`fingerprint-line ${device.fingerprintVerified ? "verified" : ""}`} title={device.fingerprint}>
+            指纹 {device.fingerprintVerified ? "已核对" : "待核对"} · {device.fingerprint.slice(0, 19)}…
+          </span>
+        ) : (
+          <span className="fingerprint-line">指纹未记录</span>
+        )}
+        {device.firstFrameMs !== undefined && <span className="frame-metric">首帧 {device.firstFrameMs} ms</span>}
         <span className="role">{roleLabels[device.role]}</span>
       </div>
     </article>
@@ -1269,7 +1286,7 @@ function AddDeviceDialog({
 }: {
   canAdd: boolean;
   onClose: () => void;
-  onPaired: (host: string, port: number) => void;
+  onPaired: (host: string, port: number, fingerprint: string) => void;
 }) {
   const [step, setStep] = useState<"discover" | "pair">("discover");
   const [host, setHost] = useState("192.168.1.42");
@@ -1388,7 +1405,7 @@ function AddDeviceDialog({
       const claim = await validatePairingClaim(code, host.trim(), portNumber, fingerprint);
       setPairingClaim(claim);
       setCode("");
-      onPaired(claim.target.host, claim.target.port);
+      onPaired(claim.target.host, claim.target.port, claim.fingerprint);
     } catch (pairError) {
       setPairingClaim(null);
       setError(`配对凭据未通过：${String(pairError)}`);
