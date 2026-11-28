@@ -1,0 +1,1358 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { CameraScene } from "./CameraScene";
+import { eventTypeLabels, initialDevices, initialEvents, roleLabels, stateLabels } from "./data";
+import { Icon } from "./icons";
+import type { AuditEntry, Device, DeviceState, Preferences, SecurityEvent } from "./types";
+
+type View = "monitor" | "events" | "devices" | "settings";
+type ModalState =
+  | { kind: "about" }
+  | { kind: "add" }
+  | { kind: "pause"; device: Device }
+  | { kind: "event"; event: SecurityEvent }
+  | null;
+
+const viewTitles: Record<View, string> = {
+  monitor: "监控工作台",
+  events: "事件中心",
+  devices: "设备管理",
+  settings: "设置",
+};
+
+const stateTone: Record<DeviceState, string> = {
+  online: "ok",
+  offline: "off",
+  paused: "warn",
+  masked: "warn",
+  auth_expired: "danger",
+  insecure: "danger",
+  error: "danger",
+};
+
+function nowTime() {
+  return new Date().toLocaleTimeString("zh-CN", { hour12: false });
+}
+
+function downloadText(filename: string, text: string, mime = "text/plain;charset=utf-8") {
+  const url = URL.createObjectURL(new Blob([text], { type: mime }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export default function App() {
+  const [view, setView] = useState<View>("monitor");
+  const [devices, setDevices] = useState<Device[]>(initialDevices);
+  const [events, setEvents] = useState<SecurityEvent[]>(initialEvents);
+  const [mode, setMode] = useState<"live" | "cached">("live");
+  const [layout, setLayout] = useState<"grid" | "single">("grid");
+  const [query, setQuery] = useState("");
+  const [eventType, setEventType] = useState("all");
+  const [modal, setModal] = useState<ModalState>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const [audit, setAudit] = useState<AuditEntry[]>([
+    { id: 1, at: nowTime(), action: "打开 Console", result: "成功" },
+  ]);
+  const [prefs, setPrefs] = useState<Preferences>({
+    startAtLogin: false,
+    notifications: true,
+    cacheQuotaGb: 10,
+    cacheUsedGb: 2.4,
+    role: "Owner",
+  });
+  const toastTimer = useRef<number | null>(null);
+
+  const showToast = useCallback((message: string) => {
+    if (toastTimer.current) window.clearTimeout(toastTimer.current);
+    setToast(message);
+    toastTimer.current = window.setTimeout(() => setToast(null), 4200);
+  }, []);
+
+  const pushAudit = useCallback((action: string, result = "成功") => {
+    setAudit((current) => [{ id: Date.now(), at: nowTime(), action, result }, ...current].slice(0, 100));
+  }, []);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setModal(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const onlineCount = devices.filter((device) => device.state === "online").length;
+  const streamCount = devices.filter((device) => device.state === "online").length;
+  const unreadCount = events.filter((event) => !event.read).length;
+
+  const filteredEvents = useMemo(() => {
+    const normalized = query.trim().toLowerCase();
+    return events.filter((event) => {
+      const device = devices.find((item) => item.id === event.deviceId);
+      const matchesQuery =
+        !normalized || `${event.title} ${device?.name ?? ""}`.toLowerCase().includes(normalized);
+      return matchesQuery && (eventType === "all" || event.type === eventType);
+    });
+  }, [devices, eventType, events, query]);
+
+  const setDeviceState = (id: number, state: DeviceState) => {
+    setDevices((current) =>
+      current.map((device) => (device.id === id ? { ...device, state } : device)),
+    );
+  };
+
+  const handleSnapshot = (device: Device) => {
+    if (device.state === "offline") {
+      showToast(`${device.name}：设备离线，无法保存新快照。`);
+      pushAudit(`保存快照 · ${device.name}`, "失败：设备离线");
+      return;
+    }
+    showToast(`${device.name}：快照已保存到应用数据目录。`);
+    pushAudit(`保存快照 · ${device.name}`);
+  };
+
+  const handleStreamToggle = (device: Device) => {
+    setDevices((current) =>
+      current.map((item) =>
+        item.id === device.id ? { ...item, stream: item.stream === "main" ? "sub" : "main" } : item,
+      ),
+    );
+    showToast(`${device.name}：已切换到${device.stream === "main" ? "子码流" : "主码流"}。`);
+  };
+
+  const openEvent = (event: SecurityEvent) => {
+    setEvents((current) =>
+      current.map((item) => (item.id === event.id ? { ...item, read: true } : item)),
+    );
+    setModal({ kind: "event", event });
+    pushAudit(`查看事件 · ${event.title}`);
+  };
+
+  const toggleLock = (event: SecurityEvent) => {
+    const locked = !event.locked;
+    setEvents((current) =>
+      current.map((item) => (item.id === event.id ? { ...item, locked } : item)),
+    );
+    setModal(null);
+    showToast(locked ? "事件已锁定，普通缓存清理不会删除。" : "事件已解除锁定。");
+    pushAudit(`事件锁定状态 · ${event.title}`, locked ? "已锁定" : "已解除");
+  };
+
+  const exportEvents = () => {
+    const rows = [
+      "时间,设备,类型,置信度,锁定,可回放",
+      ...filteredEvents.map((event) => {
+        const device = devices.find((item) => item.id === event.deviceId);
+        return [
+          event.occurredAt,
+          device?.name ?? "",
+          eventTypeLabels[event.type],
+          `${event.confidence}%`,
+          event.locked ? "是" : "否",
+          event.clipAvailable ? "是" : "否",
+        ].join(",");
+      }),
+    ];
+    downloadText("quietsentry-events.csv", `\ufeff${rows.join("\n")}`, "text/csv;charset=utf-8");
+    pushAudit("导出事件清单");
+    showToast("事件清单已导出，未包含设备令牌。");
+  };
+
+  const pairDevice = (host: string, port: number): Device => {
+    const device: Device = {
+      id: Date.now(),
+      name: `新设备 ${devices.length + 1}`,
+      host,
+      port,
+      role: "Owner",
+      state: "online",
+      securityMode: "https-pinned",
+      resolution: "640×480",
+      fps: 15,
+      latency: "0.7 s",
+      stream: "sub",
+      scene: "door",
+      authorizedCount: 1,
+    };
+    setDevices((current) => [...current, device]);
+    pushAudit(`配对设备 · ${host}`, "成功，凭据写入 Credential Manager");
+    showToast(`${device.name}：配对成功，角色由设备端判定为 Owner。`);
+    return device;
+  };
+
+  const confirmPause = async () => {
+    if (modal?.kind !== "pause") return;
+    const device = modal.device;
+    await new Promise((resolve) => window.setTimeout(resolve, 700));
+    setDeviceState(device.id, "paused");
+    setModal(null);
+    pushAudit(`暂停采集 · ${device.name}`, "设备状态已确认");
+    showToast(`${device.name}：已确认暂停采集。恢复必须在 Android 本机完成。`);
+  };
+
+  const toggleSetting = (key: "startAtLogin" | "notifications") => {
+    setPrefs((current) => ({ ...current, [key]: !current[key] }));
+    const label = key === "startAtLogin" ? "开机启动" : "Windows 本地通知";
+    showToast(`${label}${prefs[key] ? "已关闭" : "已开启"}。`);
+    pushAudit(label, prefs[key] ? "已关闭" : "已开启");
+  };
+
+  return (
+    <div className="app-shell">
+      <a className="skip-link" href="#main">
+        跳到主要内容
+      </a>
+      <Sidebar view={view} onNavigate={setView} unreadCount={unreadCount} deviceCount={devices.length} />
+      <main className="main" id="main" tabIndex={-1}>
+        <header className="topbar">
+          <div className="topbar-title">
+            <strong>{viewTitles[view]}</strong>
+            <span>PC v1.0 · 本地工作台</span>
+          </div>
+          <div className="topbar-actions">
+            <span className="network-pill">
+              <span className="status-dot" />
+              局域网 · HTTPS
+            </span>
+            <button className="icon-button" type="button" aria-label="打开事件中心" onClick={() => setView("events")}>
+              <Icon name="bell" />
+            </button>
+            <button className="icon-button" type="button" aria-label="查看产品边界" onClick={() => setModal({ kind: "about" })}>
+              <Icon name="info" />
+            </button>
+          </div>
+        </header>
+
+        <div className="content">
+          {view === "monitor" && (
+            <MonitorPage
+              devices={devices}
+              events={events}
+              mode={mode}
+              layout={layout}
+              onlineCount={onlineCount}
+              streamCount={streamCount}
+              cacheUsedGb={prefs.cacheUsedGb}
+              onMode={setMode}
+              onLayout={setLayout}
+              onAdd={() => setModal({ kind: "add" })}
+              onSnapshot={handleSnapshot}
+              onStream={handleStreamToggle}
+              onPause={(device) => setModal({ kind: "pause", device })}
+              onOpenEvent={openEvent}
+              onAllEvents={() => setView("events")}
+            />
+          )}
+          {view === "events" && (
+            <EventsPage
+              devices={devices}
+              events={filteredEvents}
+              total={events.length}
+              query={query}
+              eventType={eventType}
+              onQuery={setQuery}
+              onType={setEventType}
+              onExport={exportEvents}
+              onOpenEvent={openEvent}
+            />
+          )}
+          {view === "devices" && (
+            <DevicesPage
+              devices={devices}
+              onAdd={() => setModal({ kind: "add" })}
+              onView={(device) => {
+                setView("monitor");
+                showToast(`已定位到 ${device.name}。`);
+              }}
+              onDiagnose={(device) => {
+                showToast(`${device.name}：HTTPS 正常，证书指纹已固定；诊断不含令牌。`);
+                pushAudit(`设备诊断 · ${device.name}`);
+              }}
+            />
+          )}
+          {view === "settings" && (
+            <SettingsPage
+              prefs={prefs}
+              auditCount={audit.length}
+              onToggle={toggleSetting}
+              onQuota={(value) => setPrefs((current) => ({ ...current, cacheQuotaGb: value }))}
+              onClearCache={() => {
+                setPrefs((current) => ({ ...current, cacheUsedGb: 1.2 }));
+                showToast("已清理 1.2 GB 普通缓存；锁定事件与最近 24 小时数据保留。");
+                pushAudit("清理普通缓存");
+              }}
+              onExportAudit={() => {
+                downloadText(
+                  "quietsentry-audit.txt",
+                  audit.map((entry) => `${entry.at} | ${entry.action} | ${entry.result}`).join("\n"),
+                  "text/plain;charset=utf-8",
+                );
+                pushAudit("导出脱敏审计");
+                showToast("脱敏审计已导出。");
+              }}
+              onExportDiagnostics={() => {
+                downloadText(
+                  "quietsentry-diagnostics.txt",
+                  [
+                    "QuietSentry Console PC v1.0 诊断摘要",
+                    "平台：Windows 10/11 x64",
+                    "架构：Tauri 2 + React + TypeScript + Rust core + WebView2",
+                    `设备数：${devices.length}`,
+                    `事件数：${events.length}`,
+                    "凭据：未读取",
+                    "令牌：未包含",
+                  ].join("\n"),
+                );
+                pushAudit("生成诊断摘要");
+                showToast("诊断摘要已生成，不含令牌或配对码。");
+              }}
+            />
+          )}
+          <footer className="footer">
+            <span>QuietSentry Console · PC v1.0</span>
+            <span>无产品账号 · 无云中继 · 仅本地局域网</span>
+            <span>Tauri 2 + React + TypeScript + Rust core</span>
+          </footer>
+        </div>
+      </main>
+
+      {modal?.kind === "about" && <AboutDialog onClose={() => setModal(null)} />}
+      {modal?.kind === "add" && (
+        <AddDeviceDialog
+          canAdd={devices.length < 5}
+          onClose={() => setModal(null)}
+          onPaired={(host, port) => {
+            pairDevice(host, port);
+            setModal(null);
+          }}
+        />
+      )}
+      {modal?.kind === "pause" && (
+        <PauseDialog device={modal.device} onClose={() => setModal(null)} onConfirm={confirmPause} />
+      )}
+      {modal?.kind === "event" && (
+        <EventDialog
+          event={modal.event}
+          device={devices.find((item) => item.id === modal.event.deviceId)}
+          onClose={() => setModal(null)}
+          onToggleLock={() => toggleLock(modal.event)}
+          onExport={() => {
+            const device = devices.find((item) => item.id === modal.event.deviceId);
+            downloadText(
+              `quietsentry-event-${modal.event.id}.txt`,
+              [
+                "QuietSentry Console 事件片段清单",
+                `事件：${modal.event.title}`,
+                `设备：${device?.name ?? "未知"}`,
+                `时间：${modal.event.occurredAt}`,
+                "片段：main + prev",
+                "本文件不包含媒体或凭据。",
+              ].join("\n"),
+            );
+            pushAudit(`导出事件 · ${modal.event.title}`);
+            showToast("事件片段清单已导出。");
+          }}
+        />
+      )}
+      {toast && (
+        <div className="toast" role="status" aria-live="polite">
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Sidebar({
+  view,
+  onNavigate,
+  unreadCount,
+  deviceCount,
+}: {
+  view: View;
+  onNavigate: (view: View) => void;
+  unreadCount: number;
+  deviceCount: number;
+}) {
+  return (
+    <aside className="sidebar" aria-label="主导航">
+      <div className="brand">
+        <span className="brand-mark" aria-hidden="true">
+          <Icon name="shield" size={24} />
+        </span>
+        <span className="brand-copy">
+          <span className="brand-name">QuietSentry</span>
+          <span className="brand-sub">Console · Windows</span>
+        </span>
+      </div>
+      <div className="nav-label">工作区</div>
+      <nav className="nav" aria-label="工作区页面">
+        <NavButton icon="monitor" label="监控" count={deviceCount} active={view === "monitor"} onClick={() => onNavigate("monitor")} />
+        <NavButton icon="clock" label="事件" count={unreadCount} active={view === "events"} onClick={() => onNavigate("events")} />
+        <NavButton icon="phone" label="设备" count={deviceCount} active={view === "devices"} onClick={() => onNavigate("devices")} />
+        <NavButton icon="settings" label="设置" active={view === "settings"} onClick={() => onNavigate("settings")} />
+      </nav>
+      <div className="sidebar-bottom">
+        <div className="local-card">
+          <div className="local-title">
+            <span className="status-dot" aria-hidden="true" />
+            本地运行
+          </div>
+          <p>无产品账号 · 无云中继<br />仅访问同一局域网</p>
+        </div>
+      </div>
+    </aside>
+  );
+}
+
+function NavButton({
+  icon,
+  label,
+  count,
+  active,
+  onClick,
+}: {
+  icon: "monitor" | "clock" | "phone" | "settings";
+  label: string;
+  count?: number;
+  active: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      className="nav-button"
+      type="button"
+      aria-current={active ? "page" : undefined}
+      onClick={onClick}
+    >
+      <Icon name={icon} />
+      {label}
+      {typeof count === "number" && count > 0 && <span className="nav-count">{count}</span>}
+    </button>
+  );
+}
+
+function MonitorPage({
+  devices,
+  events,
+  mode,
+  layout,
+  onlineCount,
+  streamCount,
+  cacheUsedGb,
+  onMode,
+  onLayout,
+  onAdd,
+  onSnapshot,
+  onStream,
+  onPause,
+  onOpenEvent,
+  onAllEvents,
+}: {
+  devices: Device[];
+  events: SecurityEvent[];
+  mode: "live" | "cached";
+  layout: "grid" | "single";
+  onlineCount: number;
+  streamCount: number;
+  cacheUsedGb: number;
+  onMode: (mode: "live" | "cached") => void;
+  onLayout: (layout: "grid" | "single") => void;
+  onAdd: () => void;
+  onSnapshot: (device: Device) => void;
+  onStream: (device: Device) => void;
+  onPause: (device: Device) => void;
+  onOpenEvent: (event: SecurityEvent) => void;
+  onAllEvents: () => void;
+}) {
+  return (
+    <>
+      <div className="page-head">
+        <div>
+          <div className="eyebrow">
+            <span className="badge brand">本地优先</span> QuietSentry Console
+          </div>
+          <h1>监控工作台</h1>
+          <p>四路本地画面，事件与控制状态在同一处可见。</p>
+        </div>
+        <div className="head-actions">
+          <button className="button" type="button" onClick={onAdd}>
+            <Icon name="plus" />
+            添加设备
+          </button>
+        </div>
+      </div>
+      <div className="metrics" aria-label="监控摘要">
+        <Metric label="在线设备" value={onlineCount} suffix={`/ ${devices.length} 台`} note="离线设备保留最近快照" />
+        <Metric label="今日事件" value={events.length} suffix="条" note="均已同步到 Console" />
+        <Metric label="缓存占用" value={cacheUsedGb.toFixed(1)} suffix="GB" note="受保护数据不会被覆盖" />
+        <Metric label="同屏连接" value={streamCount} suffix="/ 4 路" note="P0 使用 HTTPS + MJPEG" />
+      </div>
+      <div className="monitor-layout">
+        <section className="panel" aria-labelledby="livePanelTitle">
+          <div className="panel-head">
+            <div>
+              <h2 id="livePanelTitle">实时画面</h2>
+              <p>默认子码流 · 每台设备最多 5 路并发</p>
+            </div>
+            <span className="badge ok">Owner 视角</span>
+          </div>
+          <div className="toolbar">
+            <div className="segmented" role="group" aria-label="画面模式">
+              <Segment active={mode === "live"} onClick={() => onMode("live")}>
+                实时
+              </Segment>
+              <Segment active={mode === "cached"} onClick={() => onMode("cached")}>
+                缓存帧
+              </Segment>
+            </div>
+            <div className="segmented" role="group" aria-label="监控布局">
+              <Segment active={layout === "grid"} onClick={() => onLayout("grid")}>
+                四路
+              </Segment>
+              <Segment active={layout === "single"} onClick={() => onLayout("single")}>
+                单列
+              </Segment>
+            </div>
+            <span className="toolbar-note">Esc 关闭弹窗</span>
+          </div>
+          <div className={`monitor-grid ${layout === "single" ? "single" : ""}`}>
+            {devices.slice(0, 4).map((device) => (
+              <CameraCard
+                key={device.id}
+                device={device}
+                mode={mode}
+                onSnapshot={onSnapshot}
+                onStream={onStream}
+                onPause={onPause}
+              />
+            ))}
+          </div>
+        </section>
+        <aside className="panel event-panel" aria-labelledby="recentEventsTitle">
+          <div className="panel-head">
+            <div>
+              <h2 id="recentEventsTitle">最近事件</h2>
+              <p>设备产生后增量可见</p>
+            </div>
+            <button className="button" type="button" onClick={onAllEvents}>
+              全部
+            </button>
+          </div>
+          <div className="event-list">
+            {events.slice(0, 4).map((event) => {
+              const device = devices.find((item) => item.id === event.deviceId);
+              return (
+                <button className="event-item" type="button" key={event.id} onClick={() => onOpenEvent(event)}>
+                  <span className="event-icon">
+                    <Icon name={event.type} />
+                  </span>
+                  <span className="event-copy">
+                    <strong>
+                      {event.title}
+                      {event.locked && <span className="lock-mark"> ●</span>}
+                    </strong>
+                    <span>
+                      {device?.name ?? "未知设备"} · 置信度 {event.confidence}%
+                    </span>
+                  </span>
+                  <span className="event-time">{event.occurredAt.split(" ")[1] ?? event.occurredAt}</span>
+                </button>
+              );
+            })}
+          </div>
+        </aside>
+      </div>
+    </>
+  );
+}
+
+function Metric({ label, value, suffix, note }: { label: string; value: number | string; suffix: string; note: string }) {
+  return (
+    <article className="metric">
+      <div className="metric-label">{label}</div>
+      <div className="metric-value">
+        {value}
+        <small>{suffix}</small>
+      </div>
+      <div className="metric-note">{note}</div>
+    </article>
+  );
+}
+
+function Segment({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button className="segment" type="button" aria-pressed={active} onClick={onClick}>
+      {children}
+    </button>
+  );
+}
+
+function CameraCard({
+  device,
+  mode,
+  onSnapshot,
+  onStream,
+  onPause,
+}: {
+  device: Device;
+  mode: "live" | "cached";
+  onSnapshot: (device: Device) => void;
+  onStream: (device: Device) => void;
+  onPause: (device: Device) => void;
+}) {
+  const offline = device.state === "offline";
+  const cached = mode === "cached" || offline || device.state === "paused" || device.state === "masked";
+  const canPause = device.role === "Owner" && device.state === "online";
+
+  return (
+    <article className="camera-card" aria-label={`${device.name}监控画面`}>
+      <div className="camera-head">
+        <div className="camera-title">
+          <strong>{device.name}</strong>
+          <span>
+            {device.host}:{device.port}
+          </span>
+        </div>
+        <span className={`badge ${stateTone[device.state]}`}>{stateLabels[device.state]}</span>
+      </div>
+      <div className="camera-stage">
+        <CameraScene kind={device.scene} id={device.id} />
+        {offline && (
+          <div className="camera-overlay-state dark">
+            <strong>设备离线</strong>
+            <span>最近快照 · {device.lastSnapshotAt ?? "暂无"}</span>
+          </div>
+        )}
+        {!offline && device.state === "paused" && (
+          <div className="camera-overlay-state dark">
+            <strong>采集已暂停</strong>
+            <span>恢复需在 Android 摄像头端本机确认</span>
+          </div>
+        )}
+        {!offline && device.masked && (
+          <div className="camera-overlay-state dark">
+            <Icon name="eyeOff" size={26} />
+            <strong>设备隐私遮罩中</strong>
+            <span>黑屏可能来自设备端遮罩，不是连接故障</span>
+          </div>
+        )}
+        {cached && !offline && device.state !== "paused" && !device.masked && (
+          <div className="cached-label">
+            <strong>缓存画面</strong>
+            <span>拍摄于 14:31:52 · 不是实时帧</span>
+          </div>
+        )}
+        <div className="camera-overlay">
+          <span className="stream-meta">
+            HTTPS · MJPEG · {device.resolution}
+            <br />
+            {offline ? "最后在线 13:54" : `${device.fps} fps · 延迟 ${device.latency}`}
+          </span>
+          <div className="camera-actions">
+            <button
+              className="icon-button"
+              type="button"
+              aria-label={`保存${device.name}快照`}
+              title="保存快照"
+              onClick={() => onSnapshot(device)}
+            >
+              <Icon name="camera" />
+            </button>
+            {canPause && (
+              <button
+                className="icon-button"
+                type="button"
+                aria-label={`暂停${device.name}采集`}
+                title="暂停采集"
+                onClick={() => onPause(device)}
+              >
+                <Icon name="pause" />
+              </button>
+            )}
+            <button className="mini-button" type="button" onClick={() => onStream(device)} disabled={offline}>
+              {device.stream === "sub" ? "切主码流" : "切子码流"}
+            </button>
+          </div>
+        </div>
+      </div>
+      <div className="camera-foot">
+        <span className={`status-dot ${offline ? "off" : ""}`} />
+        {offline ? "仅缓存帧" : `${device.stream === "sub" ? "子码流" : "主码流"} · ${device.securityMode === "https-pinned" ? "HTTPS + pin" : "HTTP-only"}`}
+        <span className="role">{roleLabels[device.role]}</span>
+      </div>
+    </article>
+  );
+}
+
+function EventsPage({
+  devices,
+  events,
+  total,
+  query,
+  eventType,
+  onQuery,
+  onType,
+  onExport,
+  onOpenEvent,
+}: {
+  devices: Device[];
+  events: SecurityEvent[];
+  total: number;
+  query: string;
+  eventType: string;
+  onQuery: (value: string) => void;
+  onType: (value: string) => void;
+  onExport: () => void;
+  onOpenEvent: (event: SecurityEvent) => void;
+}) {
+  return (
+    <>
+      <div className="page-head">
+        <div>
+          <div className="eyebrow">
+            <span className="badge brand">本地事件索引</span> 不补回离线视频
+          </div>
+          <h1>事件中心</h1>
+          <p>筛选、回看、锁定与导出；前 5 秒来自 Android 持续分片。</p>
+        </div>
+        <div className="head-actions">
+          <button className="button" type="button" onClick={onExport}>
+            <Icon name="download" />
+            导出事件清单
+          </button>
+        </div>
+      </div>
+      <section className="panel" aria-label="事件筛选与列表">
+        <div className="filters">
+          <label className="field">
+            <span>搜索设备或事件</span>
+            <div className="input-with-icon">
+              <Icon name="search" size={16} />
+              <input
+                className="input"
+                type="search"
+                value={query}
+                placeholder="例如：前门、人形"
+                autoComplete="off"
+                onChange={(event) => onQuery(event.target.value)}
+              />
+            </div>
+          </label>
+          <label className="field">
+            <span>事件类型</span>
+            <select className="select" value={eventType} onChange={(event) => onType(event.target.value)}>
+              <option value="all">全部类型</option>
+              <option value="person">人形</option>
+              <option value="motion">移动</option>
+              <option value="sound">声音</option>
+            </select>
+          </label>
+          <label className="field">
+            <span>时间范围</span>
+            <select className="select">
+              <option>今天</option>
+              <option>全部演示数据</option>
+            </select>
+          </label>
+        </div>
+        <div className="table-wrap">
+          <table className="event-table">
+            <thead>
+              <tr>
+                <th scope="col">事件</th>
+                <th scope="col">设备</th>
+                <th scope="col">时间</th>
+                <th scope="col">置信度</th>
+                <th scope="col">状态</th>
+                <th scope="col">
+                  <span className="sr-only">操作</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {events.map((event) => {
+                const device = devices.find((item) => item.id === event.deviceId);
+                return (
+                  <tr key={event.id}>
+                    <td>
+                      <strong>{event.title}</strong>
+                    </td>
+                    <td>{device?.name ?? "未知设备"}</td>
+                    <td>{event.occurredAt}</td>
+                    <td>{event.confidence}%</td>
+                    <td>
+                      {event.locked ? <span className="badge warn">已锁定</span> : <span className="badge">普通</span>}
+                    </td>
+                    <td>
+                      <button className="button open-event" type="button" onClick={() => onOpenEvent(event)}>
+                        详情
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        {events.length === 0 && <div className="empty-state">没有符合条件的事件，共 {total} 条记录。</div>}
+      </section>
+    </>
+  );
+}
+
+function DevicesPage({
+  devices,
+  onAdd,
+  onView,
+  onDiagnose,
+}: {
+  devices: Device[];
+  onAdd: () => void;
+  onView: (device: Device) => void;
+  onDiagnose: (device: Device) => void;
+}) {
+  return (
+    <>
+      <div className="page-head">
+        <div>
+          <div className="eyebrow">
+            <span className="badge brand">最多管理 5 台</span> 局域网接入
+          </div>
+          <h1>设备管理</h1>
+          <p>授权身份、并发连接与 Console 管理数量分别计数。</p>
+        </div>
+        <div className="head-actions">
+          <button className="button primary" type="button" onClick={onAdd}>
+            <Icon name="plus" />
+            添加设备
+          </button>
+        </div>
+      </div>
+      <section className="panel" aria-labelledby="deviceListTitle">
+        <div className="panel-head">
+          <div>
+            <h2 id="deviceListTitle">已授权设备</h2>
+            <p>每台 Android 最多 5 个观看端身份、5 路并发观看</p>
+          </div>
+          <span className="badge">{devices.length} / 5</span>
+        </div>
+        <div className="discovery-banner">
+          <span className="status-dot warn" />
+          <div>
+            <strong>发现 1 台不安全设备</strong>
+            <p>HTTP-only 设备只能显示公开发现信息，不能配对或发送令牌。</p>
+          </div>
+          <button className="button" type="button" onClick={onAdd}>
+            查看发现结果
+          </button>
+        </div>
+        <div className="device-grid">
+          {devices.map((device) => (
+            <article className="device-card" key={device.id}>
+              <div className="device-card-head">
+                <span className="device-icon">
+                  <Icon name="camera" />
+                </span>
+                <div>
+                  <h3>{device.name}</h3>
+                  <p>
+                    {device.host}:{device.port}
+                  </p>
+                </div>
+                <span className={`badge ${stateTone[device.state]}`}>{stateLabels[device.state]}</span>
+              </div>
+              <div className="device-facts">
+                <div>
+                  <span>角色</span>
+                  <strong>{roleLabels[device.role]}</strong>
+                </div>
+                <div>
+                  <span>安全模式</span>
+                  <strong>{device.securityMode === "https-pinned" ? "HTTPS + pin" : "HTTP-only"}</strong>
+                </div>
+                <div>
+                  <span>码流</span>
+                  <strong>{device.stream === "sub" ? "子码流 · MJPEG" : "主码流 · MJPEG"}</strong>
+                </div>
+                <div>
+                  <span>授权身份</span>
+                  <strong>{device.authorizedCount} / 5</strong>
+                </div>
+              </div>
+              <div className="device-actions">
+                <button className="button" type="button" onClick={() => onView(device)}>
+                  查看
+                </button>
+                <button className="button" type="button" onClick={() => onDiagnose(device)}>
+                  诊断
+                </button>
+              </div>
+            </article>
+          ))}
+        </div>
+      </section>
+    </>
+  );
+}
+
+function SettingsPage({
+  prefs,
+  auditCount,
+  onToggle,
+  onQuota,
+  onClearCache,
+  onExportAudit,
+  onExportDiagnostics,
+}: {
+  prefs: Preferences;
+  auditCount: number;
+  onToggle: (key: "startAtLogin" | "notifications") => void;
+  onQuota: (value: number) => void;
+  onClearCache: () => void;
+  onExportAudit: () => void;
+  onExportDiagnostics: () => void;
+}) {
+  const percent = Math.min(100, Math.round((prefs.cacheUsedGb / prefs.cacheQuotaGb) * 100));
+  return (
+    <>
+      <div className="page-head">
+        <div>
+          <div className="eyebrow">
+            <span className="badge brand">Windows 工作台</span> 默认安全
+          </div>
+          <h1>设置</h1>
+          <p>通知、缓存与安全边界均可检查；本页面不写入真实用户数据。</p>
+        </div>
+      </div>
+      <div className="settings-grid">
+        <section className="panel settings-card" aria-labelledby="generalSettingsTitle">
+          <h2 id="generalSettingsTitle">通用与通知</h2>
+          <p>关闭窗口默认最小化到托盘；通知仅在应用运行期间出现。</p>
+          <SettingRow title="开机启动" description="登录 Windows 后恢复托盘与设备连接" checked={prefs.startAtLogin} onChange={() => onToggle("startAtLogin")} />
+          <SettingRow title="Windows 本地通知" description="应用退出或电脑睡眠后不提供云端推送" checked={prefs.notifications} onChange={() => onToggle("notifications")} />
+          <div className="setting-row">
+            <div className="setting-copy">
+              <strong>事件中心回退</strong>
+              <span>系统通知被拒绝时，应用内仍保留事件</span>
+            </div>
+            <span className="badge ok">始终可用</span>
+          </div>
+        </section>
+        <section className="panel settings-card" aria-labelledby="storageSettingsTitle">
+          <h2 id="storageSettingsTitle">存储与配额</h2>
+          <p>默认 10 GB，可设置 1–50 GB；锁定事件与最近 24 小时优先。</p>
+          <label className="field">
+            <span>Console 缓存上限</span>
+            <input className="input" type="range" min="1" max="50" step="1" value={prefs.cacheQuotaGb} onChange={(event) => onQuota(Number(event.target.value))} />
+          </label>
+          <div className="setting-row">
+            <div className="setting-copy">
+              <strong>当前占用</strong>
+              <span>
+                {prefs.cacheUsedGb.toFixed(1)} GB / {prefs.cacheQuotaGb} GB
+              </span>
+            </div>
+            <strong className="quota-value">{percent}%</strong>
+          </div>
+          <div className="quota-bar" aria-hidden="true">
+            <span style={{ width: `${percent}%` }} />
+          </div>
+          <div className="notice warn">受保护数据超过配额时停止新缓存并告警，不静默删除。</div>
+          <div className="dialog-actions">
+            <button className="button" type="button" onClick={onClearCache}>
+              清理普通缓存
+            </button>
+          </div>
+        </section>
+        <section className="panel settings-card" aria-labelledby="securitySettingsTitle">
+          <h2 id="securitySettingsTitle">安全</h2>
+          <p>设备凭据由 Rust core 保管，渲染层不直接读取文件或令牌。</p>
+          <ul className="security-list">
+            {[
+              "Windows Credential Manager / DPAPI 保护",
+              "HTTPS 证书指纹 pin",
+              "HTTP-only 不发送令牌",
+              "Updater 强制签名校验",
+            ].map((text) => (
+              <li key={text}>
+                <Icon name="check" />
+                {text}
+              </li>
+            ))}
+          </ul>
+          <div className="notice">设备端仍需补齐“仅 Owner 可暂停”的服务端校验；未完成前 P0 不可验收。</div>
+        </section>
+        <section className="panel settings-card" aria-labelledby="diagnosticsTitle">
+          <h2 id="diagnosticsTitle">诊断与审计</h2>
+          <p>导出内容只包含操作类型、时间与结果，不包含令牌或配对码。</p>
+          <div className="dialog-actions start">
+            <button className="button" type="button" onClick={onExportAudit}>
+              导出脱敏审计（{auditCount}）
+            </button>
+            <button className="button" type="button" onClick={onExportDiagnostics}>
+              生成诊断摘要
+            </button>
+          </div>
+          <div className="architecture" aria-label="技术架构">
+            <div>
+              <strong>React</strong>渲染层
+            </div>
+            <div>
+              <strong>Tauri 2</strong>IPC 边界
+            </div>
+            <div>
+              <strong>Rust core</strong>业务与凭据
+            </div>
+            <div>
+              <strong>WebView2</strong>Windows 运行时
+            </div>
+          </div>
+        </section>
+      </div>
+    </>
+  );
+}
+
+function SettingRow({
+  title,
+  description,
+  checked,
+  onChange,
+}: {
+  title: string;
+  description: string;
+  checked: boolean;
+  onChange: () => void;
+}) {
+  return (
+    <div className="setting-row">
+      <div className="setting-copy">
+        <strong>{title}</strong>
+        <span>{description}</span>
+      </div>
+      <button
+        className="switch"
+        type="button"
+        role="switch"
+        aria-label={title}
+        aria-checked={checked}
+        onClick={onChange}
+      >
+        <span className="switch-track" aria-hidden="true" />
+      </button>
+    </div>
+  );
+}
+
+function ModalFrame({
+  title,
+  children,
+  onClose,
+  wide = false,
+}: {
+  title: string;
+  children: React.ReactNode;
+  onClose: () => void;
+  wide?: boolean;
+}) {
+  return (
+    <div className="modal-scrim" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+      <div className={`modal ${wide ? "wide" : ""}`} role="dialog" aria-modal="true" aria-label={title}>
+        <div className="dialog-head">
+          <h2>{title}</h2>
+          <button className="icon-button" type="button" aria-label={`关闭${title}`} onClick={onClose}>
+            <Icon name="close" />
+          </button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function AboutDialog({ onClose }: { onClose: () => void }) {
+  return (
+    <ModalFrame title="产品边界与路线图" onClose={onClose} wide>
+      <div className="dialog-body">
+        <div className="about-grid">
+          <div>
+            <strong>首发平台</strong>
+            <span>Windows 10/11 x64；macOS 与 Linux 为 P2。</span>
+          </div>
+          <div>
+            <strong>产品边界</strong>
+            <span>无产品账号、无云中继、无订阅；退出或睡眠后不承诺云端推送。</span>
+          </div>
+          <div>
+            <strong>P0 实时观看</strong>
+            <span>复用 Android HTTPS + MJPEG，默认子码流。</span>
+          </div>
+          <div>
+            <strong>容量口径</strong>
+            <span>Console 管理 5 台、授权身份 5 个、并发 5 路、同屏 4 路，分别计数。</span>
+          </div>
+          <div>
+            <strong>角色权限</strong>
+            <span>Owner 管理与暂停；Member 使用明确授权控制；Guest 只读且限时。</span>
+          </div>
+          <div>
+            <strong>事件前 5 秒</strong>
+            <span>Android 持续 MP4 分片提供，PC 不在事件后才开始编码。</span>
+          </div>
+          <div>
+            <strong>凭据与更新</strong>
+            <span>Credential Manager/DPAPI；Authenticode 与强制更新签名。</span>
+          </div>
+        </div>
+        <div className="roadmap">
+          <div>
+            <strong>P0</strong>
+            <span>发现配对、四路监控、事件、快照、Owner 暂停、缓存导出、托盘通知、授权与诊断。</span>
+          </div>
+          <div>
+            <strong>P1</strong>
+            <span>RTSP/ONVIF、Rust 媒体网关、WebCodecs/FFmpeg 验证、对讲、音频回放、VPN 兼容。</span>
+          </div>
+          <div>
+            <strong>P2</strong>
+            <span>macOS、Linux、Web 观看端、分组模板与高级分析。</span>
+          </div>
+        </div>
+      </div>
+    </ModalFrame>
+  );
+}
+
+function AddDeviceDialog({
+  canAdd,
+  onClose,
+  onPaired,
+}: {
+  canAdd: boolean;
+  onClose: () => void;
+  onPaired: (host: string, port: number) => void;
+}) {
+  const [step, setStep] = useState<"discover" | "pair">("discover");
+  const [host, setHost] = useState("192.168.1.42");
+  const [port, setPort] = useState("8443");
+  const [code, setCode] = useState("");
+  const [error, setError] = useState("");
+
+  const submit = (event: React.FormEvent) => {
+    event.preventDefault();
+    const portNumber = Number(port);
+    if (!host.trim()) {
+      setError("请输入设备 IP 或主机名。");
+      return;
+    }
+    if (!Number.isInteger(portNumber) || portNumber < 1 || portNumber > 65535) {
+      setError("端口必须是 1–65535 的整数。");
+      return;
+    }
+    if (portNumber === 80 || portNumber === 8080) {
+      setError("HTTP-only 不能配对；P0 只允许 HTTPS 与证书指纹 pin。");
+      return;
+    }
+    if (!/^\d{6}$/.test(code)) {
+      setError("请输入 6 位配对码。配对码只用于本次请求，不写入日志。");
+      return;
+    }
+    if (!canAdd) {
+      setError("本机最多管理 5 台 Console 设备。请先移除一台再添加。");
+      return;
+    }
+    setError("");
+    setCode("");
+    onPaired(host.trim(), portNumber);
+  };
+
+  return (
+    <ModalFrame title="添加 Android 设备" onClose={onClose}>
+      <div className="dialog-body">
+        <div className="notice">配对准入只接受 HTTPS；配对码不会保存到 localStorage、日志或 SQLite。</div>
+        <div className="steps" aria-label="添加设备步骤">
+          <span className={`step ${step === "discover" ? "active" : ""}`}>1 发现</span>
+          <span className={`step ${step === "pair" ? "active" : ""}`}>2 配对</span>
+          <span className="step">3 完成</span>
+        </div>
+        {step === "discover" ? (
+          <>
+            <h3>局域网发现结果</h3>
+            <p>mDNS 不可用时，可使用手动 IP 与端口入口。</p>
+            <div className="discovered-list">
+              <div className="discovered-item">
+                <span className="status-dot" />
+                <div>
+                  <strong>客厅摄像头</strong>
+                  <span>192.168.1.42:8443 · 证书指纹待核对</span>
+                </div>
+                <button className="button primary" type="button" onClick={() => setStep("pair")}>
+                  选择
+                </button>
+              </div>
+              <div className="discovered-item">
+                <span className="status-dot warn" />
+                <div>
+                  <strong>后院摄像头</strong>
+                  <span>192.168.1.57:8080 · HTTP-only，不安全</span>
+                </div>
+                <button className="button" type="button" disabled>
+                  不能配对
+                </button>
+              </div>
+            </div>
+            <button className="button" type="button" onClick={() => setStep("pair")}>
+              手动输入 IP 与端口
+            </button>
+          </>
+        ) : (
+          <form onSubmit={submit}>
+            <div className="field">
+              <label htmlFor="deviceHost">设备 IP 或主机名</label>
+              <input id="deviceHost" className="input" value={host} autoComplete="off" onChange={(event) => setHost(event.target.value)} />
+            </div>
+            <div className="field">
+              <label htmlFor="devicePort">HTTPS 端口</label>
+              <input id="devicePort" className="input" type="number" min="1" max="65535" value={port} onChange={(event) => setPort(event.target.value)} />
+            </div>
+            <div className="field">
+              <label htmlFor="pairCode">摄像头端显示的 6 位配对码</label>
+              <input id="pairCode" className="input" inputMode="numeric" maxLength={6} value={code} placeholder="仅本次请求使用，不保存" autoComplete="off" onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))} />
+            </div>
+            {error && <div className="notice danger">{error}</div>}
+            <div className="dialog-actions">
+              <button className="button" type="button" onClick={() => { setStep("discover"); setError(""); }}>
+                返回
+              </button>
+              <button className="button primary" type="submit">
+                安全配对
+              </button>
+            </div>
+          </form>
+        )}
+      </div>
+    </ModalFrame>
+  );
+}
+
+function PauseDialog({ device, onClose, onConfirm }: { device: Device; onClose: () => void; onConfirm: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  return (
+    <ModalFrame title="暂停采集" onClose={onClose}>
+      <div className="dialog-body">
+        <div className="notice warn">仅 Owner 可暂停。Console 必须收到设备状态确认后才显示成功；恢复必须在 Android 摄像头端本机操作。</div>
+        <p className="device-line">
+          {device.name} · {device.host}:{device.port}
+        </p>
+        {error && <div className="notice danger">{error}</div>}
+        <div className="dialog-actions">
+          <button className="button" type="button" onClick={onClose}>
+            取消
+          </button>
+          <button
+            className="button danger"
+            type="button"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              setError("");
+              try {
+                await onConfirm();
+              } catch {
+                setError("设备未确认暂停状态；本次操作未生效。");
+                setBusy(false);
+              }
+            }}
+          >
+            {busy ? "正在确认设备状态…" : "发送暂停指令"}
+          </button>
+        </div>
+      </div>
+    </ModalFrame>
+  );
+}
+
+function EventDialog({
+  event,
+  device,
+  onClose,
+  onToggleLock,
+  onExport,
+}: {
+  event: SecurityEvent;
+  device?: Device;
+  onClose: () => void;
+  onToggleLock: () => void;
+  onExport: () => void;
+}) {
+  const [playing, setPlaying] = useState(false);
+  const [progress, setProgress] = useState(0);
+
+  useEffect(() => {
+    if (!playing) return;
+    const timer = window.setInterval(() => {
+      setProgress((current) => {
+        if (current >= 100) {
+          window.clearInterval(timer);
+          setPlaying(false);
+          return 100;
+        }
+        return Math.min(100, current + 4);
+      });
+    }, 120);
+    return () => window.clearInterval(timer);
+  }, [playing]);
+
+  return (
+    <ModalFrame title={event.title} onClose={onClose} wide>
+      <div className="dialog-body">
+        <div className="detail-grid">
+          <div>
+            <span>设备</span>
+            <strong>{device?.name ?? "未知设备"}</strong>
+          </div>
+          <div>
+            <span>时间</span>
+            <strong>{event.occurredAt}</strong>
+          </div>
+          <div>
+            <span>类型 / 置信度</span>
+            <strong>
+              {eventTypeLabels[event.type]} · {event.confidence}%
+            </strong>
+          </div>
+          <div>
+            <span>片段</span>
+            <strong>{event.clipAvailable ? `main + prev · 前片 ${event.prevSeconds} 秒` : "片段不可用"}</strong>
+          </div>
+        </div>
+        {event.clipAvailable ? (
+          <div className="clip-demo">
+            <button className="button primary" type="button" onClick={() => setPlaying((current) => !current)}>
+              {playing ? "暂停演示回放" : progress >= 100 ? "重新演示回放" : "演示片段回放"}
+            </button>
+            <div className="clip-progress" aria-hidden="true">
+              <span style={{ width: `${progress}%` }} />
+            </div>
+          </div>
+        ) : (
+          <div className="notice warn">设备未提供可读片段；Console 不修复损坏的 MP4，也不伪造回放。</div>
+        )}
+        {event.prevSeconds > 0 && event.prevSeconds < 5 && (
+          <div className="notice warn">前片不足 5 秒：设备首分片只有 {event.prevSeconds} 秒，无法补足。</div>
+        )}
+        <div className="dialog-actions">
+          <button className="button" type="button" onClick={onToggleLock}>
+            {event.locked ? "解除锁定" : "锁定事件"}
+          </button>
+          <button className="button" type="button" onClick={onExport}>
+            导出片段清单
+          </button>
+        </div>
+      </div>
+    </ModalFrame>
+  );
+}
