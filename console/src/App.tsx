@@ -12,6 +12,7 @@ import { eventTypeLabels, initialDevices, initialEvents, roleLabels, stateLabels
 import { buildClipManifest, buildPreludePlan, concatOrder } from "./clipStore";
 import { saveSnapshot, snapshotReason } from "./snapshotStore";
 import { evaluateCacheQuota, normalizeQuota } from "./cacheQuota";
+import { auditToText, eventsToCsv } from "./exportStore";
 import { precheckPause } from "./pauseStore";
 import { eventInRange, type EventTimeRange } from "./eventFilter";
 import { canExportSnapshot, canPauseCapture, roleCan } from "./domain";
@@ -243,23 +244,10 @@ export default function App() {
   };
 
   const exportEvents = () => {
-    const rows = [
-      "时间,设备,类型,置信度,锁定,可回放",
-      ...filteredEvents.map((event) => {
-        const device = devices.find((item) => item.id === event.deviceId);
-        return [
-          event.occurredAt,
-          device?.name ?? "",
-          eventTypeLabels[event.type],
-          `${event.confidence}%`,
-          event.locked ? "是" : "否",
-          event.clipAvailable ? "是" : "否",
-        ].join(",");
-      }),
-    ];
-    downloadText("quietsentry-events.csv", `\ufeff${rows.join("\n")}`, "text/csv;charset=utf-8");
+    const content = eventsToCsv(filteredEvents, devices);
+    downloadText("quietsentry-events.csv", content, "text/csv;charset=utf-8");
     pushAudit("导出事件清单");
-    showToast("事件清单已导出，未包含设备令牌。");
+    showToast("事件清单已导出（CSV），未包含设备令牌。");
   };
 
   const exportAudit = async () => {
@@ -270,10 +258,7 @@ export default function App() {
       content = null;
     }
     if (!content) {
-      content = [
-        "时间 | 操作 | 结果",
-        ...audit.map((entry) => `${entry.at} | ${entry.action} | ${entry.result}`),
-      ].join("\n");
+      content = auditToText(audit);
     }
     downloadText("quietsentry-audit.txt", content, "text/plain;charset=utf-8");
     pushAudit("导出脱敏审计");
