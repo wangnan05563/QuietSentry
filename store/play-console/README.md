@@ -1,20 +1,20 @@
-# Play Console 提交包（0.1.0-20261123.2 / versionCode 76）
+# Play Console 提交包（0.1.0-20261126.1 / versionCode 79）
 
-本目录给出可直接照抄到 Play Console 的字段、顺序与审核材料。**建议先走 Internal testing；Production 等真机 8 品牌矩阵与 7 天稳定性完成后再提审**（见 `docs/17` §6）。
+本目录给出可直接照抄到 Play Console 的字段、顺序与审核材料。**建议先走 Internal testing；Production 等真机 8 品牌矩阵与 7 天稳定性完成后再提审**（见 `docs/11` §7）。
 
 ## 1 构建与签名
 
 | 项 | 值 |
 |---|---|
 | 包名 | `com.quietsentry.app` |
-| versionName | `0.1.0-20261123.2` |
-| versionCode | `76` |
-| AAB | `release\QuietSentry-0.1.0.aab`，16,759,478 bytes，SHA256 `7C7F3AC76670C7F526248E98143151A0DABA303B20CAC5B46B85FDD0D4137F5F` |
-| APK（侧载/内测备用） | `release\QuietSentry-0.1.0-release.apk`，35,767,573 bytes，SHA256 `DD1A1F514CC9785A289362AE32514C7B65FE8B0950D5EA46407A7AFE204DB563` |
+| versionName | `0.1.0-20261126.1` |
+| versionCode | `79` |
+| AAB | GitHub Release 资产 `QuietSentry-0.1.0-20261126.1.aab`，16,759,496 bytes，SHA256 `68B5BB57B51206DF1E50B3AB46BDA2A3CE9297E2FB9EBD1599C09A758C71D867` |
+| APK（侧载/内测备用） | GitHub Release 资产 `QuietSentry-0.1.0-20261126.1-release.apk`，35,767,573 bytes，SHA256 `55F99239B6ABB2D390758DBEDE71543E4DB5BFACDFC30C1D645CE79182101D4F` |
 | 签名 | APK Signature Scheme v2；证书 `CN=QuietSentry`，SHA-256 `58465a53738b4634326c0508aec97b831d85693172c28427775b1d0f2ed40866` |
-| 构建信息 | `release\build-info.json`（builtAt 2026-11-25 12:48:11，源码 `2e49920`，`dirty=false`，buildNumber 76） |
+| 构建信息 | 版本 `0.1.0-20261126.1` / buildNumber `79`；源码 `2d31e3f`（构建时 `package.json` 版本未提交，清单 `dirty=true`） |
 
-> 2026-11-25 在 HEAD `2e49920` 上重新执行 `assembleRelease` 与 `bundleRelease`，APK/AAB 均已重建。当前包在模拟器上 `--arm`、D3/D4/D7 自测通过；真实三星与 8 品牌矩阵仍未执行，不能作为真机门禁证据。
+> 2026-11-26 通过 `scripts\安卓构建打包.bat -Variant release` 与 `scripts\一键发布.bat -SkipBuild` 完成构建、签名校验与 GitHub Release 上传。真机 `--arm` 的最近证据来自 `0.1.0-20261123.2` / vc76；当前 `.1/79` 未重跑真机 arm。D7、D3/D4、8 品牌矩阵与 7 天稳定性仍未完成，不能作为完整真机门禁证据。
 
 ## 2 商店资料（App details）
 
@@ -103,8 +103,8 @@
 
 1. **Internal testing**：上传 AAB → 添加测试员 → 安装并走一遍 §4。
 2. **Closed testing（可选）**：家庭成员/访客邀请与局域网观看需两台设备，建议在 closed track 复测。
-3. **Production**：暂缓。先完成 `docs/05` §1.1 / `docs/17` §6 的真机 8 品牌矩阵与 7 天稳定性，再提审。
-4. 提审前检查：`docs/06` §7 检查单全部勾选；Data safety 与隐私页一致；商店描述不含“偷拍/无痕/不被发现”等词。
+3. **Production**：暂缓。先完成 `docs/05` §1.1 / `docs/11` §7 的真机 8 品牌矩阵与 7 天稳定性，再提审。
+4. 提审前检查：`docs/06` §6 检查单全部勾选；Data safety 与隐私页一致；商店描述不含“偷拍/无痕/不被发现”等词。
 
 ## 7 交付物索引
 
@@ -112,11 +112,11 @@
 |---|---|
 | `docs/04-合规与商店审核材料.md` | 权限、Data Safety、FGS 声明与审核答复 |
 | `docs/06-发布与商店提交清单.md` | 商店素材、提交检查单与阻塞项 |
-| `docs/17-发布前质量门禁报告.md` | 构建、单测、Lint、签名、冒烟与视频证据 |
+| `docs/11-质量与验证记录.md` | 构建、单测、Lint、签名、冒烟、真机矩阵与阻塞项 |
 | `store/README.md` | 图片/视频规格、制作口径与校验值 |
 | `store/manifest.json` | 素材尺寸、字节数与 SHA256 |
 | `store/fgs-demo/` | FGS 演示视频与封面 |
-| `release\` | AAB、APK 与 build-info |
+| GitHub Release | https://github.com/wangnan05563/QuietSentry/releases/tag/v0.1.0-20261126.1 |
 
 ## 8 不可直接提交的边界
 

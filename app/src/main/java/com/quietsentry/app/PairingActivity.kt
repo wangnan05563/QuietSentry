@@ -126,25 +126,25 @@ class PairingActivity : AppCompatActivity() {
         countdownHandler.post(countdownTick)
     }
 
-    private val countdownTick = object : Runnable {
-        override fun run() {
-            if (inviteLink != null) {
-                ttlText.visibility = View.GONE
-                return
-            }
-            val left = pairing.codeExpiresAt() - System.currentTimeMillis()
-            if (left <= 0L) {
-                refresh()
-                return
-            }
-            val minutes = left / 60_000
-            val seconds = (left % 60_000) / 1000
-            ttlText.text = getString(
-                R.string.pairing_code_ttl,
-                String.format(Locale.US, "%02d:%02d", minutes, seconds)
-            )
-            countdownHandler.postDelayed(this, 1000)
+    private val countdownTick: Runnable = Runnable { tickCountdown() }
+
+    private fun tickCountdown() {
+        if (inviteLink != null) {
+            ttlText.visibility = View.GONE
+            return
         }
+        val left = pairing.codeExpiresAt() - System.currentTimeMillis()
+        if (left <= 0L) {
+            refresh()
+            return
+        }
+        val minutes = left / 60_000
+        val seconds = (left % 60_000) / 1000
+        ttlText.text = getString(
+            R.string.pairing_code_ttl,
+            String.format(Locale.US, "%02d:%02d", minutes, seconds)
+        )
+        countdownHandler.postDelayed(countdownTick, 1000)
     }
 
     override fun onDestroy() {

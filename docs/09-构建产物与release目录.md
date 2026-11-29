@@ -18,7 +18,8 @@ Gradle 输出目录不再留在模块下：`gradle.properties` 的 `qs.buildDir=
 根工程与 `:app` 模块的 `layout.buildDirectory` 都从它派生（`.build/root`、`.build/app`），
 PowerShell 侧 `Get-BuildRoot` 读同一行，两端不会漂移。构建命令额外带
 `--project-cache-dir=release/.build/gradle`，Kotlin 会话缓存由
-`kotlin.project.persistent.dir` 指到 `.build/kotlin`（KGP 按需创建，本次构建未生成该目录），Scanner 工作目录由
+`kotlin.project.persistent.dir` 指到 `.build/kotlin`；`build-lib.ps1` 执行时会额外传绝对路径
+`-Pkotlin.project.persistent.dir=<release>\.build\kotlin`，覆盖 `gradle.properties` 的相对值，避免 Gradle daemon 工作目录漂移。Scanner 工作目录由
 `sonar.working.directory` 指到 `.build/scannerwork`——项目根不再产生 `app/build`、`.gradle`、
 `.kotlin`、`.scannerwork` 这些散落目录。
 

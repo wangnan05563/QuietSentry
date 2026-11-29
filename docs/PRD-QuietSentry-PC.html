@@ -1,0 +1,930 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#000000">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; font-src 'none'; media-src data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>QuietSentry Console · PC v1.0</title>
+  <style>
+    :root {
+      --bg: #000;
+      --surface: #1a1a1a;
+      --surface-2: #222;
+      --accent: #00bfa6;
+      --accent-soft: #002621;
+      --text: #fff;
+      --text-2: #ddd;
+      --muted: #999;
+      --line: #383838;
+      --line-strong: #535353;
+      --ok: #4cd964;
+      --warn: #ffb74d;
+      --danger: #ff5252;
+      --radius: 16px;
+      --shadow: 0 12px 32px rgba(0, 0, 0, .38);
+      --sidebar: 236px;
+    }
+    * { box-sizing: border-box; }
+    html { min-width: 0; background: var(--bg); }
+    body {
+      margin: 0;
+      min-width: 0;
+      overflow-x: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font: 15px/1.5 system-ui, -apple-system, "Segoe UI", "Noto Sans SC", sans-serif;
+    }
+    button, input, select { font: inherit; }
+    button, a, input, select { -webkit-tap-highlight-color: transparent; }
+    button { color: inherit; }
+    button:not(:disabled), a { cursor: pointer; }
+    button:disabled { cursor: not-allowed; opacity: .48; }
+    a { color: var(--accent); text-underline-offset: 3px; }
+    :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+    [hidden] { display: none !important; }
+    .sr-only {
+      position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+      overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+    }
+    .skip-link {
+      position: fixed; top: 8px; left: 8px; z-index: 100;
+      padding: 12px 16px; border-radius: 10px; background: var(--accent); color: #05100e;
+      transform: translateY(-160%);
+    }
+    .skip-link:focus { transform: translateY(0); }
+    .app-shell { display: grid; grid-template-columns: var(--sidebar) minmax(0, 1fr); min-height: 100dvh; }
+    .sidebar {
+      position: sticky; top: 0; height: 100dvh; z-index: 30;
+      display: flex; flex-direction: column; min-width: 0;
+      padding: 20px 14px; border-right: 1px solid var(--line); background: #0b0b0b;
+    }
+    .brand { display: flex; align-items: center; gap: 11px; padding: 4px 8px 22px; min-width: 0; }
+    .brand-mark {
+      display: grid; place-items: center; flex: 0 0 40px; width: 40px; height: 40px;
+      border-radius: 12px; background: var(--accent); color: #05100e;
+    }
+    .brand-mark svg { width: 24px; height: 24px; }
+    .brand-copy { min-width: 0; }
+    .brand-name { display: block; font-weight: 750; letter-spacing: -.02em; }
+    .brand-sub { display: block; color: var(--muted); font-size: 12px; white-space: nowrap; }
+    .nav-label { margin: 8px 12px; color: var(--muted); font-size: 12px; letter-spacing: .08em; }
+    .nav { display: grid; gap: 6px; }
+    .nav-button {
+      display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px;
+      padding: 11px 13px; border: 1px solid transparent; border-radius: 12px;
+      background: transparent; color: var(--text-2); text-align: left;
+    }
+    .nav-button:hover { background: #171717; color: var(--text); }
+    .nav-button[aria-current="page"] { border-color: #00584b; background: var(--accent-soft); color: var(--accent); }
+    .nav-button svg { flex: 0 0 20px; width: 20px; height: 20px; }
+    .nav-count {
+      margin-left: auto; min-width: 24px; padding: 1px 7px; border-radius: 999px;
+      background: #2a2a2a; color: var(--text-2); font-size: 12px; text-align: center;
+    }
+    .sidebar-bottom { margin-top: auto; display: grid; gap: 10px; }
+    .local-card { padding: 13px; border: 1px solid var(--line); border-radius: 13px; background: #121212; }
+    .local-title { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 650; }
+    .local-card p { margin: 7px 0 0; color: var(--muted); font-size: 12px; }
+    .status-dot { display: inline-block; flex: 0 0 8px; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+    .status-dot.warn { background: var(--warn); }
+    .status-dot.off { background: var(--muted); }
+    .main { min-width: 0; }
+    .topbar {
+      position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 12px;
+      min-height: 68px; padding: 10px 24px; border-bottom: 1px solid var(--line);
+      background: rgba(0, 0, 0, .94); backdrop-filter: blur(14px);
+    }
+    .icon-button {
+      display: inline-grid; place-items: center; flex: 0 0 auto; width: 44px; height: 44px;
+      padding: 0; border: 1px solid var(--line); border-radius: 11px; background: #171717;
+    }
+    .icon-button:hover { border-color: var(--line-strong); background: #222; }
+    .icon-button svg { width: 20px; height: 20px; }
+    .menu-toggle { display: none; }
+    .topbar-title { min-width: 0; }
+    .topbar-title strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .topbar-title span { display: block; color: var(--muted); font-size: 12px; }
+    .topbar-actions { margin-left: auto; display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .network-pill {
+      display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 12px;
+      border: 1px solid var(--line); border-radius: 999px; color: var(--text-2); font-size: 13px; white-space: nowrap;
+    }
+    .content { width: 100%; max-width: 1680px; margin: 0 auto; padding: 26px 24px 40px; min-width: 0; }
+    .view { min-width: 0; }
+    .page-head { display: flex; align-items: flex-start; gap: 16px; margin-bottom: 22px; }
+    .page-head > div:first-child { min-width: 0; }
+    h1 { margin: 0; font-size: clamp(24px, 2.5vw, 34px); line-height: 1.2; letter-spacing: -.035em; }
+    h2 { margin: 0; font-size: 19px; letter-spacing: -.02em; }
+    h3 { margin: 0; font-size: 16px; }
+    p { margin: 7px 0 0; color: var(--muted); }
+    .eyebrow { display: flex; align-items: center; gap: 8px; margin-bottom: 7px; color: var(--accent); font-size: 12px; font-weight: 700; letter-spacing: .08em; }
+    .badge {
+      display: inline-flex; align-items: center; min-height: 28px; padding: 3px 9px;
+      border: 1px solid var(--line); border-radius: 999px; color: var(--text-2); font-size: 12px; white-space: nowrap;
+    }
+    .badge.brand { border-color: #006b5b; background: var(--accent-soft); color: var(--accent); }
+    .badge.ok { border-color: #235d31; background: #0e2613; color: #82ee94; }
+    .badge.warn { border-color: #60441d; background: #2a210f; color: #ffd18a; }
+    .badge.danger { border-color: #642929; background: #2b1111; color: #ff9b9b; }
+    .badge.off { color: #bbb; }
+    .button {
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      min-height: 44px; padding: 10px 15px; border: 1px solid var(--line); border-radius: 11px;
+      background: #1d1d1d; color: var(--text); font-weight: 600;
+    }
+    .button:hover { border-color: var(--line-strong); background: #272727; }
+    .button.primary { border-color: var(--accent); background: var(--accent); color: #05100e; }
+    .button.primary:hover { background: #26d8bf; }
+    .button.danger { border-color: #703232; color: #ffb0b0; }
+    .button svg { width: 18px; height: 18px; }
+    .head-actions { margin-left: auto; display: flex; flex-wrap: wrap; gap: 8px; }
+    .metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 18px; }
+    .metric { min-width: 0; padding: 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+    .metric-label { color: var(--muted); font-size: 13px; }
+    .metric-value { display: flex; align-items: baseline; gap: 6px; margin-top: 6px; font-size: 27px; font-weight: 750; letter-spacing: -.03em; }
+    .metric-value small { color: var(--muted); font-size: 12px; font-weight: 500; letter-spacing: 0; }
+    .metric-note { margin-top: 5px; color: var(--text-2); font-size: 12px; }
+    .panel { min-width: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+    .panel-head { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+    .panel-head p { font-size: 12px; }
+    .panel-head .head-actions { margin-left: auto; }
+    .monitor-layout { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 16px; align-items: start; }
+    .toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+    .segmented { display: inline-flex; gap: 3px; padding: 3px; border: 1px solid var(--line); border-radius: 12px; background: #111; }
+    .segment {
+      min-width: 44px; min-height: 44px; padding: 8px 12px; border: 0; border-radius: 9px;
+      background: transparent; color: var(--muted); font-size: 13px;
+    }
+    .segment[aria-pressed="true"] { background: #2a2a2a; color: var(--text); box-shadow: inset 0 0 0 1px #444; }
+    .toolbar-note { margin-left: auto; color: var(--muted); font-size: 12px; }
+    .monitor-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 12px; }
+    .monitor-grid.single { grid-template-columns: minmax(0, 1fr); }
+    .camera-card { min-width: 0; overflow: hidden; border: 1px solid #333; border-radius: 13px; background: #0e0e0e; }
+    .camera-card:fullscreen { display: flex; flex-direction: column; border-radius: 0; background: #000; }
+    .camera-card:fullscreen .camera-stage { flex: 1; aspect-ratio: auto; }
+    .camera-head { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 7px 10px 7px 12px; }
+    .camera-title { min-width: 0; }
+    .camera-title strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+    .camera-title span { display: block; color: var(--muted); font-size: 11px; }
+    .camera-head .badge { margin-left: auto; }
+    .camera-stage { position: relative; aspect-ratio: 16 / 9; overflow: hidden; background: #101817; }
+    .scene { display: block; width: 100%; height: 100%; }
+    .camera-overlay { position: absolute; inset: 0; display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; padding: 10px; background: linear-gradient(transparent 55%, rgba(0, 0, 0, .75)); }
+    .stream-meta { color: #e5e5e5; font-size: 11px; text-shadow: 0 1px 3px #000; }
+    .camera-actions { display: flex; gap: 6px; }
+    .camera-actions .icon-button { width: 44px; height: 44px; border-color: rgba(255, 255, 255, .25); background: rgba(0, 0, 0, .64); }
+    .cached-label, .offline-label, .blackout {
+      position: absolute; inset: 0; display: grid; place-items: center; padding: 20px;
+      background: rgba(0, 0, 0, .82); text-align: center;
+    }
+    .cached-label strong, .offline-label strong { display: block; font-size: 18px; }
+    .cached-label span, .offline-label span { color: var(--text-2); font-size: 12px; }
+    .offline-label { background: rgba(20, 20, 20, .92); }
+    .blackout { background: #000; }
+    .blackout-inner { max-width: 320px; }
+    .blackout-icon { width: 42px; height: 42px; margin: 0 auto 10px; color: var(--accent); }
+    .blackout strong { display: block; }
+    .blackout p { color: var(--text-2); font-size: 13px; }
+    .blackout .button { margin-top: 8px; }
+    .camera-foot { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 12px; color: var(--muted); font-size: 11px; }
+    .camera-foot .role { margin-left: auto; }
+    .event-panel { overflow: hidden; }
+    .event-list { display: grid; }
+    .event-item {
+      display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; gap: 10px; align-items: center;
+      width: 100%; min-height: 72px; padding: 11px 14px; border: 0; border-bottom: 1px solid #2d2d2d;
+      background: transparent; text-align: left;
+    }
+    .event-item:hover { background: #222; }
+    .event-icon { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 11px; background: var(--accent-soft); color: var(--accent); }
+    .event-icon svg { width: 19px; height: 19px; }
+    .event-copy { min-width: 0; }
+    .event-copy strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+    .event-copy span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 11px; }
+    .event-time { color: var(--muted); font-size: 11px; text-align: right; }
+    .lock-mark { color: var(--warn); }
+    .filters { display: flex; flex-wrap: wrap; gap: 10px; padding: 14px; border-bottom: 1px solid var(--line); }
+    .field { display: grid; gap: 6px; min-width: 0; }
+    .field > span, .field label { color: var(--text-2); font-size: 12px; }
+    .input, .select {
+      width: 100%; min-width: 0; min-height: 44px; padding: 9px 11px;
+      border: 1px solid var(--line); border-radius: 10px; background: #111; color: var(--text);
+    }
+    .filters .field { flex: 1 1 150px; }
+    .event-table { width: 100%; border-collapse: collapse; }
+    .event-table th, .event-table td { padding: 13px 15px; border-bottom: 1px solid #2e2e2e; text-align: left; vertical-align: middle; }
+    .event-table th { color: var(--muted); font-size: 12px; font-weight: 600; }
+    .event-table td { font-size: 13px; }
+    .event-table tr:last-child td { border-bottom: 0; }
+    .event-table .open-event { min-width: 44px; }
+    .device-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; padding: 14px; }
+    .device-card { min-width: 0; padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: #141414; }
+    .device-card-head { display: flex; align-items: flex-start; gap: 10px; }
+    .device-card-head .device-icon { display: grid; place-items: center; flex: 0 0 42px; width: 42px; height: 42px; border-radius: 12px; background: var(--accent-soft); color: var(--accent); }
+    .device-card h3 { overflow-wrap: anywhere; }
+    .device-card p { font-size: 12px; overflow-wrap: anywhere; }
+    .device-card .badge { margin-left: auto; }
+    .device-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 16px 0; }
+    .device-facts div { padding: 9px; border-radius: 10px; background: #0d0d0d; }
+    .device-facts span { display: block; color: var(--muted); font-size: 11px; }
+    .device-facts strong { display: block; margin-top: 3px; font-size: 13px; }
+    .device-actions { display: flex; flex-wrap: wrap; gap: 7px; }
+    .device-actions .button { flex: 1 1 90px; padding-inline: 10px; font-size: 12px; }
+    .discovery-banner { display: flex; align-items: center; gap: 12px; margin: 0 14px 14px; padding: 13px 14px; border: 1px solid #60441d; border-radius: 12px; background: #241b0d; }
+    .discovery-banner p { color: #e9c993; font-size: 12px; }
+    .discovery-banner .button { margin-left: auto; }
+    .settings-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+    .settings-card { padding: 18px; }
+    .settings-card > p { margin-bottom: 16px; font-size: 13px; }
+    .setting-row { display: flex; align-items: center; gap: 14px; min-height: 64px; padding: 12px 0; border-top: 1px solid #2e2e2e; }
+    .setting-row:first-of-type { border-top: 0; }
+    .setting-copy { min-width: 0; }
+    .setting-copy strong { display: block; font-size: 14px; }
+    .setting-copy span { display: block; margin-top: 3px; color: var(--muted); font-size: 12px; }
+    .switch { margin-left: auto; flex: 0 0 auto; width: 52px; height: 44px; padding: 0; border: 0; background: transparent; }
+    .switch-track { position: relative; display: block; width: 48px; height: 28px; border-radius: 999px; background: #444; transition: background .2s; }
+    .switch-track::after { content: ""; position: absolute; top: 4px; left: 4px; width: 20px; height: 20px; border-radius: 50%; background: #fff; transition: transform .2s; }
+    .switch[aria-checked="true"] .switch-track { background: var(--accent); }
+    .switch[aria-checked="true"] .switch-track::after { transform: translateX(20px); background: #05100e; }
+    .quota-value { margin-left: auto; color: var(--accent); font-weight: 700; }
+    .quota-bar { height: 10px; overflow: hidden; border-radius: 999px; background: #333; }
+    .quota-bar span { display: block; width: 24%; height: 100%; border-radius: inherit; background: var(--accent); }
+    .security-list { display: grid; gap: 9px; margin: 0; padding: 0; list-style: none; }
+    .security-list li { display: flex; align-items: center; gap: 8px; color: var(--text-2); font-size: 13px; }
+    .security-list svg { flex: 0 0 18px; width: 18px; height: 18px; color: var(--ok); }
+    .architecture { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 14px; }
+    .architecture div { padding: 12px 9px; border: 1px solid var(--line); border-radius: 11px; background: #111; text-align: center; font-size: 12px; }
+    .architecture strong { display: block; margin-bottom: 4px; color: var(--accent); }
+    .roadmap { display: grid; gap: 10px; margin-top: 14px; }
+    .roadmap div { display: grid; grid-template-columns: 46px minmax(0, 1fr); gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 11px; background: #111; }
+    .roadmap strong { color: var(--accent); }
+    .roadmap span { color: var(--text-2); font-size: 13px; }
+    .footer { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+    .footer span:last-child { margin-left: auto; }
+    .scrim { position: fixed; inset: 0; z-index: 25; border: 0; background: rgba(0, 0, 0, .66); }
+    dialog {
+      width: min(640px, calc(100vw - 24px)); max-height: calc(100dvh - 32px); margin: auto;
+      overflow: auto; padding: 0; border: 1px solid var(--line-strong); border-radius: 18px;
+      background: #151515; color: var(--text); box-shadow: var(--shadow);
+    }
+    dialog::backdrop { background: rgba(0, 0, 0, .74); }
+    .dialog-head { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 12px; padding: 16px 18px; border-bottom: 1px solid var(--line); background: #151515; }
+    .dialog-head h2 { min-width: 0; }
+    .dialog-head .icon-button { margin-left: auto; }
+    .dialog-body { display: grid; gap: 16px; padding: 18px; }
+    .dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding-top: 4px; }
+    .notice { padding: 12px 14px; border: 1px solid #315c51; border-radius: 11px; background: #0c211c; color: #b8e8de; font-size: 13px; }
+    .notice.warn { border-color: #60441d; background: #2a210f; color: #f1d29f; }
+    .steps { display: flex; flex-wrap: wrap; gap: 8px; }
+    .step { padding: 6px 10px; border-radius: 999px; background: #292929; color: var(--muted); font-size: 12px; }
+    .step.active { background: var(--accent-soft); color: var(--accent); }
+    .discovered-list { display: grid; gap: 9px; }
+    .discovered-item { display: flex; align-items: center; gap: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: #101010; }
+    .discovered-item > div { min-width: 0; }
+    .discovered-item strong { display: block; }
+    .discovered-item span { display: block; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+    .discovered-item .button { margin-left: auto; }
+    .detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .detail-grid div { padding: 12px; border-radius: 11px; background: #0e0e0e; }
+    .detail-grid span { display: block; color: var(--muted); font-size: 12px; }
+    .detail-grid strong { display: block; margin-top: 4px; overflow-wrap: anywhere; }
+    .clip-demo { position: relative; display: grid; place-items: center; min-height: 190px; overflow: hidden; border: 1px solid var(--line); border-radius: 13px; background: radial-gradient(circle at 60% 35%, #214a41, #081310 70%); }
+    .clip-demo::after { content: ""; position: absolute; inset: 0; background: linear-gradient(transparent 58%, rgba(0, 0, 0, .7)); pointer-events: none; }
+    .clip-demo .button { position: relative; z-index: 1; }
+    .clip-progress { position: absolute; z-index: 2; bottom: 12px; left: 12px; right: 12px; height: 6px; overflow: hidden; border-radius: 999px; background: #333; }
+    .clip-progress span { display: block; width: 0; height: 100%; background: var(--accent); }
+    .about-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .about-grid div { padding: 13px; border: 1px solid var(--line); border-radius: 12px; background: #101010; }
+    .about-grid strong { display: block; color: var(--accent); font-size: 13px; }
+    .about-grid span { display: block; margin-top: 4px; color: var(--text-2); font-size: 12px; }
+    .source-links { display: flex; flex-wrap: wrap; gap: 8px 16px; font-size: 13px; }
+    .source-links a { display: inline-flex; align-items: center; min-height: 44px; }
+    .toast {
+      position: fixed; z-index: 80; right: 20px; bottom: 20px; max-width: min(430px, calc(100vw - 32px));
+      padding: 13px 16px; border: 1px solid #357367; border-radius: 12px; background: #0e211d;
+      color: #d8fff7; box-shadow: var(--shadow); font-size: 13px;
+    }
+    .empty-state { padding: 36px 20px; text-align: center; color: var(--muted); }
+    .table-wrap { overflow-x: auto; }
+    @media (max-width: 1240px) {
+      .monitor-layout { grid-template-columns: minmax(0, 1fr); }
+      .event-panel .event-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .event-panel .event-item:nth-child(odd) { border-right: 1px solid #2d2d2d; }
+      .device-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 900px) {
+      .app-shell { display: block; }
+      .sidebar { position: fixed; left: 0; width: min(280px, calc(100vw - 48px)); transform: translateX(-105%); transition: transform .2s ease; }
+      .sidebar.open { transform: translateX(0); }
+      .menu-toggle { display: inline-grid; }
+      .content { padding: 22px 18px 34px; }
+      .topbar { padding-inline: 16px; }
+      .settings-grid { grid-template-columns: minmax(0, 1fr); }
+    }
+    @media (max-width: 680px) {
+      .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .monitor-grid { grid-template-columns: minmax(0, 1fr); }
+      .event-panel .event-list { grid-template-columns: minmax(0, 1fr); }
+      .event-panel .event-item:nth-child(odd) { border-right: 0; }
+      .device-grid { grid-template-columns: minmax(0, 1fr); }
+      .architecture { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .network-pill { display: none; }
+      .page-head { flex-wrap: wrap; }
+      .head-actions { margin-left: 0; width: 100%; }
+      .head-actions .button { flex: 1 1 auto; }
+      .toolbar-note { margin-left: 0; width: 100%; }
+      .footer span:last-child { margin-left: 0; width: 100%; }
+    }
+    @media (max-width: 420px) {
+      .content { padding: 18px 12px 30px; }
+      .topbar { min-height: 62px; padding: 8px 10px; }
+      .topbar-title span { display: none; }
+      .metric { padding: 13px; }
+      .metric-value { font-size: 23px; }
+      .panel-head { align-items: flex-start; flex-wrap: wrap; }
+      .panel-head .head-actions { width: 100%; }
+      .toolbar { padding: 10px; }
+      .segmented { width: 100%; }
+      .segment { flex: 1; }
+      .monitor-grid { padding: 8px; gap: 8px; }
+      .camera-head { padding-inline: 9px; }
+      .camera-overlay { padding: 8px; }
+      .stream-meta { max-width: 45%; }
+      .discovery-banner { align-items: flex-start; flex-wrap: wrap; }
+      .discovery-banner .button { margin-left: 0; width: 100%; }
+      .detail-grid, .about-grid { grid-template-columns: minmax(0, 1fr); }
+      .dialog-body { padding: 14px; }
+      .event-table th:nth-child(3), .event-table td:nth-child(3) { display: none; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; animation: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到主要内容</a>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar" aria-label="主导航">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3 5 6v5c0 4.4 2.9 8.3 7 10 4.1-1.7 7-5.6 7-10V6l-7-3Z"/><path d="M9 12.5 11 15l4-5"/></svg>
+        </span>
+        <span class="brand-copy"><span class="brand-name">QuietSentry</span><span class="brand-sub">Console · Windows</span></span>
+      </div>
+      <div class="nav-label">工作区</div>
+      <nav class="nav" aria-label="工作区页面">
+        <button class="nav-button" type="button" data-view="monitor" aria-current="page">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4M7 9h3v4H7zM14 9h3v4h-3z"/></svg>
+          监控<span class="nav-count">4</span>
+        </button>
+        <button class="nav-button" type="button" data-view="events">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 8v4l3 2"/><circle cx="12" cy="12" r="9"/></svg>
+          事件<span class="nav-count" id="navEventCount">3</span>
+        </button>
+        <button class="nav-button" type="button" data-view="devices">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="6" y="3" width="12" height="18" rx="2"/><circle cx="12" cy="17" r="1"/><path d="M10 6h4"/></svg>
+          设备<span class="nav-count" id="navDeviceCount">4</span>
+        </button>
+        <button class="nav-button" type="button" data-view="settings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-4V21a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9A1.7 1.7 0 0 0 3 14H2.8v-4H3a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.2 7 7 4.2l.1.1a1.7 1.7 0 0 0 1.9.3A1.7 1.7 0 0 0 10 3v-.2h4V3a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v4H21a1.7 1.7 0 0 0-1.6 1Z"/></svg>
+          设置
+        </button>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="local-card">
+          <div class="local-title"><span class="status-dot" aria-hidden="true"></span>本地运行</div>
+          <p>无产品账号 · 无云中继<br>仅访问同一局域网</p>
+        </div>
+        <button class="nav-button" type="button" data-open-about>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7h.01"/></svg>
+          关于本演示
+        </button>
+      </div>
+    </aside>
+    <button class="scrim" id="scrim" type="button" aria-label="关闭导航" hidden></button>
+    <main class="main" id="main" tabindex="-1">
+      <header class="topbar">
+        <button class="icon-button menu-toggle" id="menuToggle" type="button" aria-label="打开导航" aria-controls="sidebar" aria-expanded="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        </button>
+        <div class="topbar-title"><strong id="topbarTitle">监控工作台</strong><span>PC v1.0 · 交互原型</span></div>
+        <div class="topbar-actions">
+          <span class="network-pill"><span class="status-dot" aria-hidden="true"></span>局域网 · HTTPS</span>
+          <button class="icon-button" type="button" id="notificationButton" aria-label="打开事件中心">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg>
+          </button>
+          <button class="icon-button" type="button" data-open-about aria-label="查看产品边界与路线图">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7h.01"/></svg>
+          </button>
+        </div>
+      </header>
+      <div class="content">
+        <section class="view" id="view-monitor" aria-labelledby="monitorTitle">
+          <div class="page-head">
+            <div>
+              <div class="eyebrow"><span class="badge brand">演示数据</span> QuietSentry Console</div>
+              <h1 id="monitorTitle">监控工作台</h1>
+              <p>四路本地画面，事件与控制状态在同一处可见。</p>
+            </div>
+            <div class="head-actions">
+              <button class="button" type="button" data-add-device>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                添加设备
+              </button>
+            </div>
+          </div>
+          <div class="metrics" aria-label="监控摘要">
+            <article class="metric"><div class="metric-label">在线设备</div><div class="metric-value" id="metricOnline">3<small>/ 4 台</small></div><div class="metric-note">1 台保留最近快照</div></article>
+            <article class="metric"><div class="metric-label">今日事件</div><div class="metric-value" id="metricEvents">3<small>条</small></div><div class="metric-note">均已同步到 Console</div></article>
+            <article class="metric"><div class="metric-label">缓存占用</div><div class="metric-value" id="metricCache">2.4<small>GB</small></div><div class="metric-note">受保护数据不会被覆盖</div></article>
+            <article class="metric"><div class="metric-label">同屏连接</div><div class="metric-value" id="metricStreams">4<small>/ 4 路</small></div><div class="metric-note">P0 使用 HTTPS + MJPEG</div></article>
+          </div>
+          <div class="monitor-layout">
+            <section class="panel" aria-labelledby="livePanelTitle">
+              <div class="panel-head">
+                <div><h2 id="livePanelTitle">实时画面</h2><p>默认子码流 · 每台设备最多 5 路并发</p></div>
+                <div class="head-actions"><span class="badge ok">Owner 视角</span></div>
+              </div>
+              <div class="toolbar">
+                <div class="segmented" role="group" aria-label="画面模式">
+                  <button class="segment" type="button" data-mode="live" aria-pressed="true">实时</button>
+                  <button class="segment" type="button" data-mode="cached" aria-pressed="false">缓存帧</button>
+                </div>
+                <div class="segmented" role="group" aria-label="监控布局">
+                  <button class="segment" type="button" data-layout="grid" aria-pressed="true">四路</button>
+                  <button class="segment" type="button" data-layout="single" aria-pressed="false">单列</button>
+                </div>
+                <span class="toolbar-note">快捷键：Esc 关闭弹窗或侧栏</span>
+              </div>
+              <div class="monitor-grid" id="monitorGrid"></div>
+            </section>
+            <aside class="panel event-panel" aria-labelledby="recentEventsTitle">
+              <div class="panel-head"><div><h2 id="recentEventsTitle">最近事件</h2><p>设备产生后增量可见</p></div><button class="button" type="button" data-view="events">全部</button></div>
+              <div class="event-list" id="recentEventList"></div>
+            </aside>
+          </div>
+        </section>
+        <section class="view" id="view-events" aria-labelledby="eventsTitle" hidden>
+          <div class="page-head">
+            <div><div class="eyebrow"><span class="badge brand">本地事件索引</span> 不补回离线视频</div><h1 id="eventsTitle">事件中心</h1><p>筛选、回看、锁定与导出；前 5 秒来自 Android 持续分片。</p></div>
+            <div class="head-actions"><button class="button" type="button" id="exportEvents"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 19h14"/></svg>导出事件清单</button></div>
+          </div>
+          <section class="panel" aria-label="事件筛选与列表">
+            <div class="filters">
+              <label class="field"><span>搜索设备或事件</span><input class="input" id="eventSearch" type="search" placeholder="例如：前门、人形" autocomplete="off"></label>
+              <label class="field"><span>事件类型</span><select class="select" id="eventType"><option value="all">全部类型</option><option value="person">人形</option><option value="motion">移动</option><option value="sound">声音</option></select></label>
+              <label class="field"><span>时间范围</span><select class="select" id="eventRange"><option value="today">今天</option><option value="all">全部演示数据</option></select></label>
+            </div>
+            <div class="table-wrap">
+              <table class="event-table">
+                <thead><tr><th scope="col">事件</th><th scope="col">设备</th><th scope="col">时间</th><th scope="col">置信度</th><th scope="col">状态</th><th scope="col"><span class="sr-only">操作</span></th></tr></thead>
+                <tbody id="eventTableBody"></tbody>
+              </table>
+            </div>
+            <div class="empty-state" id="eventEmpty" hidden>没有符合条件的事件。</div>
+          </section>
+        </section>
+        <section class="view" id="view-devices" aria-labelledby="devicesTitle" hidden>
+          <div class="page-head">
+            <div><div class="eyebrow"><span class="badge brand">最多管理 5 台</span> 局域网接入</div><h1 id="devicesTitle">设备管理</h1><p>授权身份、并发连接与 Console 管理数量分别计数。</p></div>
+            <div class="head-actions"><button class="button primary" type="button" data-add-device><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>添加设备</button></div>
+          </div>
+          <section class="panel" aria-labelledby="deviceListTitle">
+            <div class="panel-head"><div><h2 id="deviceListTitle">已授权设备</h2><p>每台 Android 最多 5 个观看端身份、5 路并发观看</p></div><span class="badge" id="deviceCapacity">4 / 5</span></div>
+            <div class="discovery-banner"><span class="status-dot warn" aria-hidden="true"></span><div><strong>发现 1 台不安全设备</strong><p>HTTP-only 设备只能显示公开发现信息，不能配对或发送令牌。</p></div><button class="button" type="button" data-add-device>查看发现结果</button></div>
+            <div class="device-grid" id="deviceGrid"></div>
+          </section>
+        </section>
+        <section class="view" id="view-settings" aria-labelledby="settingsTitle" hidden>
+          <div class="page-head"><div><div class="eyebrow"><span class="badge brand">Windows 工作台</span> 默认安全</div><h1 id="settingsTitle">设置</h1><p>通知、缓存与安全边界均可检查；本演示不写入真实用户数据。</p></div></div>
+          <div class="settings-grid">
+            <section class="panel settings-card" aria-labelledby="generalSettingsTitle"><h2 id="generalSettingsTitle">通用与通知</h2><p>关闭窗口默认最小化到托盘；通知仅在应用运行期间出现。</p>
+              <div class="setting-row"><div class="setting-copy"><strong>开机启动</strong><span>登录 Windows 后恢复托盘与设备连接</span></div><button class="switch" type="button" role="switch" aria-label="开机启动" aria-checked="false" data-setting="startup"><span class="switch-track" aria-hidden="true"></span></button></div>
+              <div class="setting-row"><div class="setting-copy"><strong>Windows 本地通知</strong><span>应用退出或电脑睡眠后不提供云端推送</span></div><button class="switch" type="button" role="switch" aria-label="Windows 本地通知" aria-checked="true" data-setting="notifications"><span class="switch-track" aria-hidden="true"></span></button></div>
+              <div class="setting-row"><div class="setting-copy"><strong>事件中心回退</strong><span>系统通知被拒绝时，应用内仍保留事件</span></div><span class="badge ok">始终可用</span></div>
+            </section>
+            <section class="panel settings-card" aria-labelledby="storageSettingsTitle"><h2 id="storageSettingsTitle">存储与配额</h2><p>默认 10 GB，可设置 1–50 GB；锁定事件与最近 24 小时优先。</p>
+              <label class="field" for="cacheQuota"><span>Console 缓存上限</span><input class="input" id="cacheQuota" type="range" min="1" max="50" value="10" step="1"></label>
+              <div class="setting-row"><div class="setting-copy"><strong>当前占用</strong><span id="cacheUsageText">2.4 GB / 10 GB</span></div><strong class="quota-value" id="cachePercent">24%</strong></div>
+              <div class="quota-bar" aria-hidden="true"><span id="cacheBar"></span></div>
+              <div class="notice warn">受保护数据超过配额时停止新缓存并告警，不静默删除。</div>
+              <div class="dialog-actions"><button class="button" type="button" id="clearOrdinaryCache">清理普通缓存</button></div>
+            </section>
+            <section class="panel settings-card" aria-labelledby="securitySettingsTitle"><h2 id="securitySettingsTitle">安全</h2><p>设备凭据由 Rust core 保管，渲染层不直接读取文件或令牌。</p>
+              <ul class="security-list">
+                <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>Windows Credential Manager / DPAPI 保护</li>
+                <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>HTTPS 证书指纹 pin</li>
+                <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>HTTP-only 不发送令牌</li>
+                <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>Updater 强制签名校验</li>
+              </ul>
+              <div class="notice">设备端仍需补齐“仅 Owner 可暂停”的服务端校验；未完成前 P0 不可验收。</div>
+            </section>
+            <section class="panel settings-card" aria-labelledby="diagnosticsTitle"><h2 id="diagnosticsTitle">诊断与审计</h2><p>导出内容只包含操作类型、时间与结果，不包含令牌或配对码。</p>
+              <div class="dialog-actions" style="justify-content:flex-start"><button class="button" type="button" id="exportAudit">导出脱敏审计</button><button class="button" type="button" id="exportDiagnostics">生成诊断摘要</button></div>
+              <div class="architecture" aria-label="技术架构"><div><strong>React</strong>渲染层</div><div><strong>Tauri 2</strong>IPC 边界</div><div><strong>Rust core</strong>业务与凭据</div><div><strong>WebView2</strong>Windows 运行时</div></div>
+            </section>
+          </div>
+        </section>
+        <footer class="footer"><span>QuietSentry Console · PC v1.0 · 2026-11-28</span><span>本文件为离线交互原型，不代表应用已经实现</span><span>Tauri 2 + React + TypeScript + Rust core + WebView2</span></footer>
+      </div>
+    </main>
+  </div>
+
+  <dialog id="addDeviceDialog" aria-labelledby="addDeviceTitle">
+    <div class="dialog-head"><h2 id="addDeviceTitle">添加 Android 设备</h2><button class="icon-button" type="button" data-close-dialog aria-label="关闭添加设备"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+    <div class="dialog-body">
+      <div class="notice">演示流程不会连接真实设备，也不会保存配对码或令牌。</div>
+      <div class="steps" aria-label="添加设备步骤"><span class="step active">1 发现</span><span class="step">2 配对</span><span class="step">3 完成</span></div>
+      <div id="discoveryStep">
+        <h3>局域网发现结果</h3>
+        <p>mDNS 不可用时，可使用手动 IP 与端口入口。</p>
+        <div class="discovered-list" style="margin-top:12px">
+          <div class="discovered-item"><span class="status-dot" aria-hidden="true"></span><div><strong>客厅摄像头</strong><span>192.168.1.42:8443 · 证书指纹已确认</span></div><button class="button primary" type="button" id="selectDiscoveredDevice">选择</button></div>
+          <div class="discovered-item"><span class="status-dot warn" aria-hidden="true"></span><div><strong>后院摄像头</strong><span>192.168.1.57:8080 · HTTP-only，不安全</span></div><button class="button" type="button" disabled>不能配对</button></div>
+        </div>
+        <button class="button" type="button" id="manualDeviceButton" style="margin-top:12px">手动输入 IP 与端口</button>
+      </div>
+      <form id="pairForm" hidden>
+        <div class="field"><label for="deviceHost">设备 IP 或主机名</label><input class="input" id="deviceHost" value="192.168.1.42" required autocomplete="off"></div>
+        <div class="field" style="margin-top:12px"><label for="devicePort">HTTPS 端口</label><input class="input" id="devicePort" type="number" min="1" max="65535" value="8443" required></div>
+        <div class="field" style="margin-top:12px"><label for="pairCode">摄像头端显示的 6 位配对码</label><input class="input" id="pairCode" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="仅演示，不保存" required autocomplete="off"></div>
+        <div class="notice warn" style="margin-top:12px">HTTP-only 或证书指纹变化时，必须停止配对并核对设备。</div>
+        <div class="dialog-actions"><button class="button" type="button" id="backToDiscovery">返回</button><button class="button primary" type="submit">模拟安全配对</button></div>
+      </form>
+      <div id="pairSuccess" hidden><div class="notice"><strong>配对成功（演示）</strong><br>角色由设备端判定为 Owner。真实令牌不会写入 localStorage、日志或此页面。</div><div class="dialog-actions"><button class="button primary" type="button" data-close-dialog>完成</button></div></div>
+    </div>
+  </dialog>
+
+  <dialog id="eventDialog" aria-labelledby="eventDialogTitle">
+    <div class="dialog-head"><h2 id="eventDialogTitle">事件详情</h2><button class="icon-button" type="button" data-close-dialog aria-label="关闭事件详情"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+    <div class="dialog-body" id="eventDialogBody"></div>
+  </dialog>
+
+  <dialog id="pauseDialog" aria-labelledby="pauseDialogTitle">
+    <div class="dialog-head"><h2 id="pauseDialogTitle">暂停采集</h2><button class="icon-button" type="button" data-close-dialog aria-label="关闭暂停确认"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+    <div class="dialog-body"><div class="notice warn">仅 Owner 可暂停。Console 必须收到设备状态确认后才显示成功；恢复必须在 Android 摄像头端本机操作。</div><p id="pauseDeviceName"></p><div class="dialog-actions"><button class="button" type="button" data-close-dialog>取消</button><button class="button danger" type="button" id="confirmPause">发送暂停指令</button></div></div>
+  </dialog>
+
+  <dialog id="aboutDialog" aria-labelledby="aboutDialogTitle">
+    <div class="dialog-head"><h2 id="aboutDialogTitle">产品边界与路线图</h2><button class="icon-button" type="button" data-close-dialog aria-label="关闭产品说明"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+    <div class="dialog-body">
+      <div class="about-grid">
+        <div><strong>首发平台</strong><span>Windows 10/11 x64；macOS 与 Linux 为 P2。</span></div>
+        <div><strong>产品边界</strong><span>无产品账号、无云中继、无订阅；退出或睡眠后不承诺云端推送。</span></div>
+        <div><strong>P0 实时观看</strong><span>复用 Android HTTPS + MJPEG，默认子码流。</span></div>
+        <div><strong>容量口径</strong><span>Console 管理 5 台、授权身份 5 个、并发 5 路、同屏 4 路，分别计数。</span></div>
+        <div><strong>角色权限</strong><span>Owner 管理与暂停；Member 使用明确授权控制；Guest 只读且限时。</span></div>
+        <div><strong>事件前 5 秒</strong><span>Android 持续 MP4 分片提供，PC 不在事件后才开始编码。</span></div>
+        <div><strong>凭据与更新</strong><span>Credential Manager/DPAPI；Authenticode 与强制更新签名。</span></div>
+      </div>
+      <div><h3>已冻结决策</h3><div class="roadmap"><div><strong>P0</strong><span>发现配对、四路监控、事件、快照、Owner 暂停、缓存导出、托盘通知、授权与诊断。</span></div><div><strong>P1</strong><span>RTSP/ONVIF、Rust 媒体网关、WebCodecs/FFmpeg 验证、对讲、音频回放、VPN 兼容。</span></div><div><strong>P2</strong><span>macOS、Linux、Web 观看端、分组模板与高级分析。</span></div></div></div>
+      <div class="notice">本 DEMO 的“黑屏拍照”只演示隐藏画面时仍可保存快照的交互，不表示 Android 隐私遮罩被修改。</div>
+      <div class="source-links"><a href="PRD-QuietSentry-PC.md">权威 PC PRD</a><a href="https://v2.tauri.app/develop/calling-rust/" rel="noreferrer">Tauri IPC</a><a href="https://v2.tauri.app/plugin/updater/" rel="noreferrer">Tauri Updater</a><a href="https://github.com/blakeblackshear/frigate" rel="noreferrer">Frigate</a></div>
+    </div>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+  <noscript><div class="notice" style="margin:20px">此交互原型需要启用 JavaScript；所有脚本均已内联，不需要网络。</div></noscript>
+
+  <script>
+    "use strict";
+    const icons = {
+      camera: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 7h4l2-3h4l2 3h4v13H4z"/><circle cx="12" cy="13" r="4"/></svg>',
+      snapshot: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 7h4l2-3h4l2 3h4v13H4z"/><circle cx="12" cy="13" r="4"/></svg>',
+      pause: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 6v12M15 6v12"/></svg>',
+      full: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M21 16v5h-5M3 16v5h5"/></svg>',
+      person: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="8" r="3"/><path d="M6 21v-3a6 6 0 0 1 12 0v3"/></svg>',
+      motion: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 12h4l3-7 4 14 3-7h2"/></svg>',
+      sound: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 9v6h4l5 4V5L9 9zM17 9a4 4 0 0 1 0 6M19 6a8 8 0 0 1 0 12"/></svg>',
+      lock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>',
+      eyeOff: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m3 3 18 18M10.6 10.7a2 2 0 0 0 2.7 2.7M9.9 4.2A10.8 10.8 0 0 1 12 4c6 0 10 8 10 8a16 16 0 0 1-3.1 4.1M6.2 6.2C3.5 8.1 2 12 2 12s4 8 10 8a10.7 10.7 0 0 0 5.8-1.8"/></svg>'
+    };
+    const cameras = [
+      { id: 1, name: "前门", host: "192.168.1.42:8443", online: true, role: "Owner", resolution: "640×480", fps: 15, latency: "0.8 s", scene: "door", paused: false },
+      { id: 2, name: "车库", host: "192.168.1.43:8443", online: true, role: "Owner", resolution: "640×480", fps: 15, latency: "1.1 s", scene: "garage", paused: false },
+      { id: 3, name: "后院", host: "192.168.1.44:8443", online: true, role: "Member", resolution: "640×480", fps: 15, latency: "0.9 s", scene: "yard", paused: false },
+      { id: 4, name: "客厅", host: "192.168.1.45:8443", online: false, role: "Owner", resolution: "640×480", fps: 0, latency: "离线", scene: "room", paused: false }
+    ];
+    const events = [
+      { id: 101, type: "person", title: "前门检测到人形", cameraId: 1, time: "14:32:18", confidence: 96, locked: false, read: false },
+      { id: 102, type: "motion", title: "车库检测到移动", cameraId: 2, time: "14:18:42", confidence: 88, locked: true, read: false },
+      { id: 103, type: "sound", title: "客厅检测到异常声音", cameraId: 4, time: "13:56:07", confidence: 81, locked: false, read: true }
+    ];
+    const state = { view: "monitor", mode: "live", layout: "grid", pendingPause: null, blackUntil: {}, audit: [], quota: 10 };
+    const typeNames = { person: "人形", motion: "移动", sound: "声音" };
+    const $ = (selector, root = document) => root.querySelector(selector);
+    const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
+    const escapeHtml = value => String(value).replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
+    const cameraById = id => cameras.find(camera => camera.id === Number(id));
+    const eventById = id => events.find(event => event.id === Number(id));
+
+    function scene(kind, cameraId) {
+      const uid = String(cameraId).replace(/[^a-zA-Z0-9_-]/g, "");
+      const common = 'viewBox="0 0 640 360" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false"';
+      const defs = `<defs><linearGradient id="sky-${uid}" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#29423e"/><stop offset="1" stop-color="#0e1715"/></linearGradient><linearGradient id="wall-${uid}" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#c4c0ad"/><stop offset="1" stop-color="#6e766b"/></linearGradient><linearGradient id="floor-${uid}" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#42433d"/><stop offset="1" stop-color="#181b19"/></linearGradient></defs>`;
+      let art = "";
+      if (kind === "door") art = '<rect width="640" height="360" fill="url(#sky)"/><circle cx="542" cy="66" r="26" fill="#d9d2a2" opacity=".42"/><path d="M0 260 180 160l190 90 270-140v250H0Z" fill="#1b302b"/><rect x="112" y="94" width="416" height="266" fill="url(#wall)"/><path d="m82 106 238-84 238 84" fill="#343d38"/><rect x="270" y="158" width="112" height="202" rx="3" fill="#29302c"/><rect x="284" y="174" width="84" height="186" fill="#536056"/><circle cx="352" cy="269" r="5" fill="#d4c991"/><rect x="146" y="160" width="88" height="92" fill="#243b38"/><path d="M190 160v92M146 206h88" stroke="#8c9b91" stroke-width="6"/><path d="M420 172h68v80h-68z" fill="#30443e"/><path d="M60 360V242m0 50c-30-34-52-18-52 8 24 7 40 5 52-8m0 20c28-36 50-24 54-4-18 13-36 14-54 4" fill="#315548"/><rect y="330" width="640" height="30" fill="url(#floor)"/>';
+      if (kind === "garage") art = '<rect width="640" height="360" fill="#1d2725"/><path d="M0 0h640v238H0z" fill="#303b37"/><path d="M70 238V70h500v168" fill="#46514b"/><path d="M92 90h456v145H92z" fill="#151b19"/><path d="M92 140h456M92 190h456" stroke="#343d38" stroke-width="7"/><path d="M105 248h430" stroke="#d0bd79" stroke-width="8" stroke-dasharray="34 24"/><ellipse cx="326" cy="287" rx="173" ry="23" fill="#0c0f0e" opacity=".7"/><path d="M170 263c8-37 31-64 74-77l31-47h82l36 55c32 13 51 40 60 69Z" fill="#7c8b83"/><path d="m270 150-24 44h104l-19-44Z" fill="#1e302d"/><path d="M350 150h31l31 44H355Z" fill="#1e302d"/><circle cx="229" cy="270" r="35" fill="#141817"/><circle cx="229" cy="270" r="17" fill="#69736c"/><circle cx="440" cy="270" r="35" fill="#141817"/><circle cx="440" cy="270" r="17" fill="#69736c"/><rect x="176" y="234" width="40" height="12" rx="5" fill="#e6d68c"/><rect x="453" y="234" width="32" height="12" rx="5" fill="#d66b5f"/>';
+      if (kind === "yard") art = '<rect width="640" height="360" fill="url(#sky)"/><path d="M0 210c100-40 190-26 280 12s210 36 360-20v158H0Z" fill="#2a4434"/><path d="M0 280c160-22 310 30 640-6v86H0Z" fill="#36563b"/><path d="M220 360 305 196h68l113 164Z" fill="#8b8972"/><path d="M0 174h640M0 218h640M76 160v98m128-98v98m120-98v98m126-98v98m116-98v98" stroke="#657066" stroke-width="8"/><path d="M520 80v235" stroke="#403a2e" stroke-width="18"/><circle cx="520" cy="70" r="72" fill="#31513b"/><circle cx="475" cy="100" r="48" fill="#3a6144"/><circle cx="565" cy="112" r="50" fill="#2b4935"/><path d="M40 300h140M370 294h170" stroke="#a4a17f" stroke-width="5" opacity=".5"/>';
+      if (kind === "room") art = '<rect width="640" height="360" fill="#b7b09a"/><path d="M0 275h640v85H0z" fill="url(#floor)"/><rect x="74" y="76" width="188" height="134" fill="#364943"/><path d="M168 76v134M74 143h188" stroke="#aaa88f" stroke-width="9"/><rect x="340" y="115" width="220" height="132" rx="4" fill="#665f50"/><rect x="353" y="128" width="194" height="105" rx="3" fill="#c4b998"/><path d="M365 142c40 14 48 52 82 55 27 3 44-14 72-10v32H365Z" fill="#8f9a7c"/><path d="M165 270h330" stroke="#5c5141" stroke-width="14"/><path d="M188 270v60m284-60v60" stroke="#5c5141" stroke-width="12"/><path d="M220 268c0-30 36-52 88-52s92 22 92 52" fill="none" stroke="#8b806b" stroke-width="12"/><rect x="212" y="246" width="180" height="24" rx="10" fill="#d2c9a9"/><circle cx="587" cy="252" r="35" fill="#d8ca8c" opacity=".35"/>';
+      const scopedArt = art.replaceAll("url(#sky)", `url(#sky-${uid})`).replaceAll("url(#wall)", `url(#wall-${uid})`).replaceAll("url(#floor)", `url(#floor-${uid})`);
+      return `<svg class="scene" ${common}>${defs}${scopedArt}<rect x="12" y="12" width="92" height="28" rx="14" fill="rgba(0,0,0,.55)"/><text x="28" y="31" fill="#fff" font-size="13" font-family="system-ui">QS DEMO</text></svg>`;
+    }
+
+    function cameraCard(camera) {
+      const black = (state.blackUntil[camera.id] || 0) > Date.now();
+      const cached = state.mode === "cached" || !camera.online || camera.paused;
+      const badge = camera.paused ? '<span class="badge warn">已暂停</span>' : camera.online ? '<span class="badge ok">在线</span>' : '<span class="badge off">离线</span>';
+      let overlay = "";
+      if (black) overlay = '<div class="blackout"><div class="blackout-inner">' + icons.eyeOff.replace("<svg ", '<svg class="blackout-icon" ') + '<strong>画面已暂时隐藏</strong><p>快照仍可保存，3 秒后自动恢复。</p><button class="button" type="button" data-action="restore" data-id="' + camera.id + '">立即显示画面</button></div></div>';
+      else if (!camera.online) overlay = '<div class="offline-label"><div><strong>设备离线</strong><span>最近快照 · 今天 13:54:12</span></div></div>';
+      else if (cached) overlay = '<div class="cached-label"><div><strong>缓存画面</strong><span>拍摄于 14:31:52 · 不是实时帧</span></div></div>';
+      const pauseButton = camera.role === "Owner" && camera.online && !camera.paused ? '<button class="icon-button" type="button" data-action="pause" data-id="' + camera.id + '" aria-label="暂停' + escapeHtml(camera.name) + '采集" title="暂停采集">' + icons.pause + '</button>' : "";
+      return '<article class="camera-card" id="camera-' + camera.id + '" aria-label="' + escapeHtml(camera.name) + '监控画面"><div class="camera-head"><div class="camera-title"><strong>' + escapeHtml(camera.name) + '</strong><span>' + escapeHtml(camera.host) + '</span></div>' + badge + '</div><div class="camera-stage">' + scene(camera.scene, camera.id) + overlay + '<div class="camera-overlay"><span class="stream-meta">HTTPS · MJPEG · ' + camera.resolution + '<br>' + (camera.online ? camera.fps + ' fps · 延迟 ' + camera.latency : '最后在线 13:54') + '</span><div class="camera-actions"><button class="icon-button" type="button" data-action="blackshot" data-id="' + camera.id + '" aria-label="黑屏拍照并隐藏' + escapeHtml(camera.name) + '画面" title="黑屏拍照">' + icons.eyeOff + '</button><button class="icon-button" type="button" data-action="snapshot" data-id="' + camera.id + '" aria-label="保存' + escapeHtml(camera.name) + '快照" title="保存快照">' + icons.snapshot + '</button>' + pauseButton + '<button class="icon-button" type="button" data-action="fullscreen" data-id="' + camera.id + '" aria-label="全屏查看' + escapeHtml(camera.name) + '" title="全屏">' + icons.full + '</button></div></div></div><div class="camera-foot"><span class="status-dot ' + (camera.online ? "" : "off") + '" aria-hidden="true"></span>' + (camera.online ? "子码流" : "仅缓存帧") + '<span class="role">' + camera.role + '</span></div></article>';
+    }
+
+    function eventItem(event) {
+      const camera = cameraById(event.cameraId);
+      return '<button class="event-item" type="button" data-event="' + event.id + '" aria-label="查看事件：' + escapeHtml(event.title) + '"><span class="event-icon">' + icons[event.type] + '</span><span class="event-copy"><strong>' + escapeHtml(event.title) + (event.locked ? ' <span class="lock-mark" aria-label="已锁定">●</span>' : "") + '</strong><span>' + escapeHtml(camera ? camera.name : "未知设备") + ' · 置信度 ' + event.confidence + '%</span></span><span class="event-time">' + event.time + '</span></button>';
+    }
+
+    function renderCameras() {
+      $("#monitorGrid").innerHTML = cameras.map(cameraCard).join("");
+      $("#monitorGrid").classList.toggle("single", state.layout === "single");
+      $("#navDeviceCount").textContent = cameras.length;
+      $("#navEventCount").textContent = events.filter(event => !event.read).length;
+      $("#metricOnline").innerHTML = cameras.filter(camera => camera.online).length + '<small>/ ' + cameras.length + ' 台</small>';
+      $("#metricEvents").innerHTML = events.length + '<small>条</small>';
+      $("#metricStreams").innerHTML = cameras.filter(camera => camera.online && !camera.paused).length + '<small>/ 4 路</small>';
+      renderEvents();
+      renderDevices();
+    }
+
+    function filteredEvents() {
+      const query = $("#eventSearch").value.trim().toLowerCase();
+      const type = $("#eventType").value;
+      return events.filter(event => {
+        const camera = cameraById(event.cameraId);
+        const matchesQuery = !query || (event.title + " " + (camera ? camera.name : "")).toLowerCase().includes(query);
+        return matchesQuery && (type === "all" || event.type === type);
+      });
+    }
+
+    function renderEvents() {
+      $("#recentEventList").innerHTML = events.slice(0, 4).map(eventItem).join("");
+      const filtered = filteredEvents();
+      $("#eventTableBody").innerHTML = filtered.map(event => {
+        const camera = cameraById(event.cameraId);
+        return '<tr><td><strong>' + escapeHtml(event.title) + '</strong></td><td>' + escapeHtml(camera ? camera.name : "未知设备") + '</td><td>' + event.time + '</td><td>' + event.confidence + '%</td><td>' + (event.locked ? '<span class="badge warn">已锁定</span>' : '<span class="badge">普通</span>') + '</td><td><button class="button open-event" type="button" data-event="' + event.id + '" aria-label="查看' + escapeHtml(event.title) + '">详情</button></td></tr>';
+      }).join("");
+      $("#eventEmpty").hidden = filtered.length !== 0;
+    }
+
+    function renderDevices() {
+      $("#deviceGrid").innerHTML = cameras.map(camera => '<article class="device-card"><div class="device-card-head"><span class="device-icon">' + icons.camera + '</span><div><h3>' + escapeHtml(camera.name) + '</h3><p>' + escapeHtml(camera.host) + '</p></div><span class="badge ' + (camera.online ? "ok" : "off") + '">' + (camera.online ? "在线" : "离线") + '</span></div><div class="device-facts"><div><span>角色</span><strong>' + camera.role + '</strong></div><div><span>安全模式</span><strong>HTTPS + pin</strong></div><div><span>码流</span><strong>子码流 · MJPEG</strong></div><div><span>授权身份</span><strong>2 / 5</strong></div></div><div class="device-actions"><button class="button" type="button" data-focus-camera="' + camera.id + '">查看</button><button class="button" type="button" data-diagnose="' + camera.id + '">诊断</button></div></article>').join("");
+      $("#deviceCapacity").textContent = cameras.length + " / 5";
+    }
+
+    function setView(view) {
+      state.view = view;
+      $$(".view").forEach(section => { section.hidden = section.id !== "view-" + view; });
+      $$(".nav-button[data-view]").forEach(button => {
+        if (button.dataset.view === view) button.setAttribute("aria-current", "page");
+        else button.removeAttribute("aria-current");
+      });
+      const titles = { monitor: "监控工作台", events: "事件中心", devices: "设备管理", settings: "设置" };
+      $("#topbarTitle").textContent = titles[view];
+      document.title = "QuietSentry Console · " + titles[view];
+      closeSidebar();
+      $("#main").focus({ preventScroll: true });
+      window.scrollTo({ top: 0, behavior: "instant" });
+    }
+
+    function openDialog(id) {
+      const dialog = $("#" + id);
+      if (!dialog.open) dialog.showModal();
+    }
+    function closeDialog(dialog) { if (dialog && dialog.open) dialog.close(); }
+    let toastTimer;
+    function toast(message) {
+      clearTimeout(toastTimer);
+      $("#toast").textContent = message;
+      $("#toast").hidden = false;
+      toastTimer = setTimeout(() => { $("#toast").hidden = true; }, 4200);
+    }
+    function audit(action, result = "成功（演示）") {
+      state.audit.push({ at: new Date().toLocaleTimeString("zh-CN", { hour12: false }), action, result });
+      if (state.audit.length > 100) state.audit.shift();
+    }
+    function openSidebar() {
+      $("#sidebar").classList.add("open");
+      $("#scrim").hidden = false;
+      $("#menuToggle").setAttribute("aria-expanded", "true");
+      $("#menuToggle").setAttribute("aria-label", "关闭导航");
+      $(".nav-button", $("#sidebar")).focus();
+    }
+    function closeSidebar() {
+      const wasOpen = $("#sidebar").classList.contains("open");
+      $("#sidebar").classList.remove("open");
+      $("#scrim").hidden = true;
+      $("#menuToggle").setAttribute("aria-expanded", "false");
+      $("#menuToggle").setAttribute("aria-label", "打开导航");
+      if (wasOpen) $("#menuToggle").focus({ preventScroll: true });
+    }
+    function downloadText(filename, text) {
+      const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = filename;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    document.addEventListener("click", event => {
+      const viewButton = event.target.closest("[data-view]");
+      if (viewButton) setView(viewButton.dataset.view);
+      const addButton = event.target.closest("[data-add-device]");
+      if (addButton) {
+        $("#discoveryStep").hidden = false;
+        $("#pairForm").hidden = true;
+        $("#pairSuccess").hidden = true;
+        openDialog("addDeviceDialog");
+      }
+      if (event.target.closest("[data-open-about]")) { closeSidebar(); openDialog("aboutDialog"); }
+      const closeButton = event.target.closest("[data-close-dialog]");
+      if (closeButton) closeDialog(closeButton.closest("dialog"));
+      const eventButton = event.target.closest("[data-event]");
+      if (eventButton) openEvent(Number(eventButton.dataset.event));
+      const actionButton = event.target.closest("[data-action]");
+      if (actionButton) cameraAction(actionButton.dataset.action, Number(actionButton.dataset.id), actionButton);
+      const focusButton = event.target.closest("[data-focus-camera]");
+      if (focusButton) { setView("monitor"); $("#camera-" + focusButton.dataset.focusCamera).scrollIntoView({ block: "center" }); }
+      const diagnoseButton = event.target.closest("[data-diagnose]");
+      if (diagnoseButton) {
+        const camera = cameraById(diagnoseButton.dataset.diagnose);
+        toast(camera.name + "：HTTPS 正常，证书指纹已固定；演示诊断不含令牌。");
+        audit("设备诊断 · " + camera.name);
+      }
+    });
+    $$("dialog").forEach(dialog => dialog.addEventListener("click", event => { if (event.target === dialog) closeDialog(dialog); }));
+    $("#menuToggle").addEventListener("click", () => $("#sidebar").classList.contains("open") ? closeSidebar() : openSidebar());
+    $("#scrim").addEventListener("click", closeSidebar);
+    $("#notificationButton").addEventListener("click", () => setView("events"));
+    document.addEventListener("keydown", event => {
+      if (event.key === "Escape" && !$("dialog[open]") && $("#sidebar").classList.contains("open")) closeSidebar();
+    });
+    $$("[data-mode]").forEach(button => button.addEventListener("click", () => {
+      state.mode = button.dataset.mode;
+      $$("[data-mode]").forEach(item => item.setAttribute("aria-pressed", String(item === button)));
+      renderCameras();
+      toast(state.mode === "cached" ? "正在显示缓存帧；画面已标注拍摄时间。" : "已切回实时画面模式。");
+    }));
+    $$("[data-layout]").forEach(button => button.addEventListener("click", () => {
+      state.layout = button.dataset.layout;
+      $$("[data-layout]").forEach(item => item.setAttribute("aria-pressed", String(item === button)));
+      renderCameras();
+    }));
+    ["eventSearch", "eventType", "eventRange"].forEach(id => $("#" + id).addEventListener("input", renderEvents));
+
+    function cameraAction(action, id, button) {
+      const camera = cameraById(id);
+      if (!camera) return;
+      if (action === "snapshot") {
+        toast(camera.name + "：演示快照已保存；真实应用会写入本地缓存目录。");
+        audit("保存快照 · " + camera.name);
+      }
+      if (action === "blackshot") {
+        state.blackUntil[id] = Date.now() + 3000;
+        renderCameras();
+        const restore = $('[data-action="restore"][data-id="' + id + '"]');
+        if (restore) restore.focus({ preventScroll: true });
+        toast(camera.name + "：画面已隐藏，演示快照仍可保存。3 秒后自动恢复。");
+        audit("黑屏拍照 · " + camera.name);
+        setTimeout(() => { if ((state.blackUntil[id] || 0) <= Date.now()) { const focusWasInside = document.activeElement?.closest(".blackout"); delete state.blackUntil[id]; renderCameras(); const next = $('[data-action="blackshot"][data-id="' + id + '"]'); if (next && focusWasInside) next.focus({ preventScroll: true }); } }, 3050);
+      }
+      if (action === "restore") {
+        delete state.blackUntil[id];
+        renderCameras();
+        $('[data-action="blackshot"][data-id="' + id + '"]')?.focus({ preventScroll: true });
+      }
+      if (action === "pause") {
+        if (camera.role !== "Owner") return;
+        state.pendingPause = id;
+        $("#pauseDeviceName").textContent = camera.name + " · " + camera.host;
+        openDialog("pauseDialog");
+      }
+      if (action === "fullscreen") {
+        const card = $("#camera-" + id);
+        if (document.fullscreenElement) document.exitFullscreen?.();
+        else if (card.requestFullscreen) card.requestFullscreen().catch(() => toast("浏览器未允许全屏；可使用单列布局。"));
+        else toast("当前浏览器不支持全屏；可使用单列布局。");
+      }
+    }
+
+    $("#confirmPause").addEventListener("click", () => {
+      const camera = cameraById(state.pendingPause);
+      if (!camera) return;
+      const button = $("#confirmPause");
+      button.disabled = true;
+      button.textContent = "正在确认设备状态…";
+      setTimeout(() => {
+        camera.paused = true;
+        button.disabled = false;
+        button.textContent = "发送暂停指令";
+        closeDialog($("#pauseDialog"));
+        renderCameras();
+        toast(camera.name + "：已确认暂停采集。恢复必须在 Android 本机完成。");
+        audit("暂停采集 · " + camera.name, "设备状态已确认");
+      }, 750);
+    });
+
+    function openEvent(id) {
+      const event = eventById(id);
+      if (!event) return;
+      event.read = true;
+      const camera = cameraById(event.cameraId);
+      $("#eventDialogTitle").textContent = event.title;
+      $("#eventDialogBody").innerHTML = '<div class="detail-grid"><div><span>设备</span><strong>' + escapeHtml(camera ? camera.name : "未知设备") + '</strong></div><div><span>时间</span><strong>今天 ' + event.time + '</strong></div><div><span>类型 / 置信度</span><strong>' + typeNames[event.type] + ' · ' + event.confidence + '%</strong></div><div><span>片段</span><strong>main + prev · 前片不足 1.8 秒</strong></div></div><div class="clip-demo" id="clipDemo"><button class="button primary" type="button" id="playClip">演示片段回放</button><div class="clip-progress" aria-hidden="true"><span id="clipProgress"></span></div></div><div class="notice">前 5 秒由 Android 持续 MP4 分片提供。此演示不加载真实视频，也不修复损坏文件。</div><div class="dialog-actions"><button class="button" type="button" id="toggleLock">' + (event.locked ? "解除锁定" : "锁定事件") + '</button><button class="button" type="button" id="exportClip">导出片段</button></div>';
+      openDialog("eventDialog");
+      renderCameras();
+      let progress = 0;
+      let playing = false;
+      let timer;
+      $("#eventDialog").addEventListener("close", () => clearInterval(timer), { once: true });
+      $("#playClip").addEventListener("click", () => {
+        if (playing) { clearInterval(timer); playing = false; $("#playClip").textContent = "继续演示回放"; return; }
+        playing = true;
+        $("#playClip").textContent = "暂停演示回放";
+        timer = setInterval(() => {
+          progress = Math.min(100, progress + 4);
+          $("#clipProgress").style.width = progress + "%";
+          if (progress >= 100) { clearInterval(timer); playing = false; $("#playClip").textContent = "重新演示回放"; toast("演示片段播放完成。"); }
+        }, 120);
+      });
+      $("#toggleLock").addEventListener("click", () => { event.locked = !event.locked; closeDialog($("#eventDialog")); renderCameras(); toast(event.locked ? "事件已锁定，普通缓存清理不会删除。" : "事件已解除锁定。"); audit("事件锁定状态 · " + event.title); });
+      $("#exportClip").addEventListener("click", () => { downloadText("quietsentry-demo-clip.txt", "QuietSentry Console 演示片段清单\n事件：" + event.title + "\n设备：" + (camera ? camera.name : "") + "\n片段：main + prev\n本文件不包含媒体或凭据。"); toast("已导出演示片段清单。"); audit("导出事件 · " + event.title); });
+    }
+
+    $("#exportEvents").addEventListener("click", () => {
+      const rows = ["时间,设备,类型,置信度,锁定", ...filteredEvents().map(event => [event.time, cameraById(event.cameraId)?.name || "", typeNames[event.type], event.confidence + "%", event.locked ? "是" : "否"].join(","))];
+      downloadText("quietsentry-events.csv", "\ufeff" + rows.join("\n"));
+      audit("导出事件清单");
+      toast("事件清单已导出；未包含设备令牌。 ");
+    });
+    $("#exportAudit").addEventListener("click", () => {
+      const rows = state.audit.length ? state.audit : [{ at: new Date().toLocaleTimeString("zh-CN", { hour12: false }), action: "打开设置", result: "成功（演示）" }];
+      downloadText("quietsentry-audit.txt", rows.map(row => row.at + " | " + row.action + " | " + row.result).join("\n"));
+      audit("导出脱敏审计");
+      toast("脱敏审计已导出。");
+    });
+    $("#exportDiagnostics").addEventListener("click", () => {
+      downloadText("quietsentry-diagnostics.txt", "QuietSentry Console PC v1.0 演示诊断\n平台：Windows 10/11 x64\n架构：Tauri 2 + React + TypeScript + Rust core + WebView2\n设备：" + cameras.length + "\n凭据：未读取\n令牌：未包含\n网络：演示未发起真实请求");
+      audit("生成诊断摘要");
+      toast("诊断摘要已生成；不含令牌或配对码。 ");
+    });
+    $$("[data-setting]").forEach(button => button.addEventListener("click", () => {
+      const enabled = button.getAttribute("aria-checked") !== "true";
+      button.setAttribute("aria-checked", String(enabled));
+      const labels = { startup: "开机启动", notifications: "Windows 本地通知" };
+      toast(labels[button.dataset.setting] + (enabled ? "已开启（演示）。" : "已关闭（演示）。"));
+      audit(labels[button.dataset.setting]);
+    }));
+    function updateQuota() {
+      state.quota = Number($("#cacheQuota").value);
+      const percent = Math.round(2.4 / state.quota * 100);
+      $("#cacheUsageText").textContent = "2.4 GB / " + state.quota + " GB";
+      $("#cachePercent").textContent = percent + "%";
+      $("#cacheBar").style.width = Math.min(100, percent) + "%";
+      $("#metricCache").innerHTML = "2.4<small>GB / " + state.quota + " GB</small>";
+    }
+    $("#cacheQuota").addEventListener("input", updateQuota);
+    $("#clearOrdinaryCache").addEventListener("click", () => { toast("已清理 1.2 GB 普通演示缓存；锁定事件与最近 24 小时数据保留。"); audit("清理普通缓存"); });
+
+    $("#selectDiscoveredDevice").addEventListener("click", () => { $("#discoveryStep").hidden = true; $("#pairForm").hidden = false; $("#pairCode").focus(); });
+    $("#manualDeviceButton").addEventListener("click", () => { $("#discoveryStep").hidden = true; $("#pairForm").hidden = false; $("#deviceHost").focus(); });
+    $("#backToDiscovery").addEventListener("click", () => { $("#pairForm").hidden = true; $("#discoveryStep").hidden = false; });
+    $("#pairForm").addEventListener("submit", event => {
+      event.preventDefault();
+      const host = $("#deviceHost").value.trim();
+      const port = Number($("#devicePort").value);
+      if (!host || !port || port === 80 || port === 8080) { toast("演示只允许 HTTPS 配对；HTTP-only 不能发送令牌。"); return; }
+      if (cameras.length >= 5) { toast("Console 最多管理 5 台设备。"); return; }
+      cameras.push({ id: Date.now(), name: "新设备", host: host + ":" + port, online: true, role: "Owner", resolution: "640×480", fps: 15, latency: "0.7 s", scene: "door", paused: false });
+      $("#pairForm").reset();
+      $("#deviceHost").value = "192.168.1.42";
+      $("#devicePort").value = "8443";
+      $("#pairForm").hidden = true;
+      $("#pairSuccess").hidden = false;
+      renderCameras();
+      audit("添加设备 · " + host);
+    });
+
+    renderCameras();
+    updateQuota();
+  </script>
+</body>
+</html>

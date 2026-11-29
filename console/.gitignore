@@ -1,5 +1,6 @@
 node_modules/
 dist/
+dist-exe/
 src-tauri/target/
 src-tauri/gen/
 .cargo-home/
@@ -7,3 +8,4 @@ src-tauri/gen/
 .toolchain/
 *.tsbuildinfo
 *.local
+scripts/*-samples.json

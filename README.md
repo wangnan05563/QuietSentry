@@ -249,8 +249,7 @@ Play Store icon, and the 1280×640 social preview.
 
 - [Product Requirements Document (Markdown)](PRD-QuietSentry.md)
 - [Product Requirements Document (HTML)](PRD-QuietSentry.html)
-- `docs/` — interaction specs, technical design, compliance checklist, compatibility
-  matrix, and release checklist
+- [Documentation index](docs/README.md) — stable design/architecture/compliance docs, open PRDs, and current quality/release status
 
 ### License
 
@@ -468,7 +467,7 @@ python scripts\gen-icons.py
 
 - [产品需求文档（Markdown）](PRD-QuietSentry.md)
 - [产品需求文档（HTML）](PRD-QuietSentry.html)
-- `docs/` 下的交互说明、技术方案、合规清单、兼容矩阵与发布清单
+- [文档索引](docs/README.md) — 稳定设计/架构/合规文档、未实现 PRD 与当前质量/发布状态
 
 ### 许可证
 
