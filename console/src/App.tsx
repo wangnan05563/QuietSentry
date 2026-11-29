@@ -901,7 +901,7 @@ function CameraCard({
           <div className="camera-overlay-state dark">
             <Icon name="eyeOff" size={26} />
             <strong>设备隐私遮罩中</strong>
-            <span>黑屏可能来自设备端遮罩，不是连接故障</span>
+            <span>黑屏来自设备端 /api/status 的 masked=true，不是连接故障；Console 不提供开关。</span>
           </div>
         )}
         {cached && !offline && device.state !== "paused" && !device.masked && (
@@ -965,6 +965,7 @@ function CameraCard({
           <span className="fingerprint-line">指纹未记录</span>
         )}
         {device.firstFrameMs !== undefined && <span className="frame-metric">首帧 {device.firstFrameMs} ms</span>}
+        {device.masked && <span className="badge warn">设备隐私遮罩</span>}
         <button
           className="foot-link"
           type="button"
