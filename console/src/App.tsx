@@ -9,6 +9,7 @@ import { probeManualTarget, type ManualProbe } from "./manualStore";
 import { validatePairingClaim, type PairingClaim } from "./pairingStore";
 import { buildMjpegEndpoint, streamProfile } from "./streamStore";
 import { eventTypeLabels, initialDevices, initialEvents, roleLabels, stateLabels } from "./data";
+import { eventInRange, type EventTimeRange } from "./eventFilter";
 import { canExportSnapshot, canPauseCapture, roleCan } from "./domain";
 import { clearLegalStatus, readLegalStatus, saveLegalStatus, type LegalStatus } from "./firstRun";
 import { Icon } from "./icons";
@@ -63,6 +64,7 @@ export default function App() {
   const [focusId, setFocusId] = useState(initialDevices[0]?.id ?? 1);
   const [query, setQuery] = useState("");
   const [eventType, setEventType] = useState("all");
+  const [timeRange, setTimeRange] = useState<EventTimeRange>("all");
   const [modal, setModal] = useState<ModalState>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [audit, setAudit] = useState<AuditEntry[]>([
@@ -142,9 +144,9 @@ export default function App() {
       const device = devices.find((item) => item.id === event.deviceId);
       const matchesQuery =
         !normalized || `${event.title} ${device?.name ?? ""}`.toLowerCase().includes(normalized);
-      return matchesQuery && (eventType === "all" || event.type === eventType);
+      return matchesQuery && (eventType === "all" || event.type === eventType) && eventInRange(event.occurredAt, timeRange);
     });
-  }, [devices, eventType, events, query]);
+  }, [devices, eventType, events, query, timeRange]);
 
   const setDeviceState = (id: number, state: DeviceState) => {
     setDevices((current) =>
@@ -443,8 +445,10 @@ export default function App() {
               total={events.length}
               query={query}
               eventType={eventType}
+              timeRange={timeRange}
               onQuery={setQuery}
               onType={setEventType}
+              onTimeRange={setTimeRange}
               onExport={exportEvents}
               onOpenEvent={openEvent}
             />
@@ -958,8 +962,10 @@ function EventsPage({
   total,
   query,
   eventType,
+  timeRange,
   onQuery,
   onType,
+  onTimeRange,
   onExport,
   onOpenEvent,
 }: {
@@ -968,8 +974,10 @@ function EventsPage({
   total: number;
   query: string;
   eventType: string;
+  timeRange: EventTimeRange;
   onQuery: (value: string) => void;
   onType: (value: string) => void;
+  onTimeRange: (value: EventTimeRange) => void;
   onExport: () => void;
   onOpenEvent: (event: SecurityEvent) => void;
 }) {
@@ -1017,9 +1025,14 @@ function EventsPage({
           </label>
           <label className="field">
             <span>时间范围</span>
-            <select className="select">
-              <option>今天</option>
-              <option>全部演示数据</option>
+            <select
+              className="select"
+              value={timeRange}
+              onChange={(event) => onTimeRange(event.target.value as EventTimeRange)}
+            >
+              <option value="all">全部演示数据</option>
+              <option value="am">今天上午 00:00–12:00</option>
+              <option value="pm">今天下午 12:00–24:00</option>
             </select>
           </label>
         </div>
