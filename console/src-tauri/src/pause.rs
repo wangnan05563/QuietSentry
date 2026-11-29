@@ -139,6 +139,22 @@ mod tests {
     }
 
     #[test]
+    fn member_and_guest_are_rejected_with_owner_required() {
+        for role in [PauseRole::Member, PauseRole::Guest] {
+            let verdict = authorize_pause(role, "online");
+            assert!(!verdict.allowed);
+            assert_eq!(verdict.code, "owner_required");
+            assert!(verdict.message.contains("只有 Owner"));
+        }
+    }
+
+    #[test]
+    fn unknown_role_is_not_silently_treated_as_owner() {
+        assert!(PauseRole::parse("Admin").is_none());
+        assert!(PauseRole::parse("owner").is_none());
+    }
+
+    #[test]
     fn pause_request_requires_https_port() {
         let request = pause_request("192.168.1.42", 8443).unwrap();
         assert_eq!(request.endpoint, "https://192.168.1.42:8443/api/pause");

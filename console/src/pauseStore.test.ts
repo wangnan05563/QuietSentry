@@ -15,6 +15,16 @@ describe("T06721 Owner 暂停前置校验", () => {
   });
 });
 
+describe("T06723 拒绝非 Owner 暂停", () => {
+  it("Member/Guest 即使在线也被拒绝", async () => {
+    for (const role of ["Member", "Guest"] as const) {
+      const verdict = await precheckPause(role, "online");
+      expect(verdict.allowed).toBe(false);
+      expect(verdict.code).toBe("owner_required");
+    }
+  });
+});
+
 describe("T06722 轮询确认暂停", () => {
   it("只有 paused=true 才确认成功", () => {
     expect(evaluatePauseStatus('{"running":true,"paused":false}', 500).observation).toBe("pending");
