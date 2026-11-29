@@ -860,6 +860,7 @@ function CameraCard({
           <div className="camera-overlay-state dark">
             <strong>设备离线</strong>
             <span>最近快照 · {device.lastSnapshotAt ?? "暂无"}</span>
+            <span>断流退避重连 0.5s→8s；授权/证书错误不自动重试</span>
           </div>
         )}
         {!offline && device.state === "paused" && (

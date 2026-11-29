@@ -5,6 +5,7 @@ mod credentials;
 mod discovery;
 mod model;
 mod pairing;
+mod reconnect;
 mod security;
 mod stream;
 mod transport;
@@ -34,6 +35,7 @@ pub fn run() {
             pairing::validate_pairing_claim,
             cert_pin::verify_certificate_pin,
             stream::mjpeg_endpoint,
+            reconnect::stream_backoff,
             transport::transport_policy
         ])
         .run(tauri::generate_context!())
