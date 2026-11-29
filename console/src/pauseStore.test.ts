@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { precheckPause, requestPause } from "./pauseStore";
+import { evaluatePauseStatus, PAUSE_POLL_TIMEOUT_MS, pollPauseConfirmation, precheckPause } from "./pauseStore";
 
 describe("T06721 Owner 暂停前置校验", () => {
   it("Owner 在线设备允许暂停", async () => {
@@ -15,12 +15,30 @@ describe("T06721 Owner 暂停前置校验", () => {
   });
 });
 
-describe("T06722 暂停传输约束", () => {
-  it("HTTP-only 端口直接拒绝，不发暂停指令", async () => {
-    await expect(requestPause("192.168.1.42", 8080)).rejects.toThrow("http_only");
+describe("T06722 轮询确认暂停", () => {
+  it("只有 paused=true 才确认成功", () => {
+    expect(evaluatePauseStatus('{"running":true,"paused":false}', 500).observation).toBe("pending");
+    expect(evaluatePauseStatus('{"running":true,"paused":true}', 500).observation).toBe("confirmed");
+    expect(evaluatePauseStatus('{"running":true,"paused":false}', PAUSE_POLL_TIMEOUT_MS).code).toBe("pause_timeout");
   });
 
-  it("没有真实传输通道时不伪造成功", async () => {
-    await expect(requestPause("192.168.1.42", 8443)).rejects.toThrow("no_transport");
+  it("未采集/非法响应不伪造成功", () => {
+    expect(evaluatePauseStatus('{"running":false}', 500).code).toBe("not_running");
+    expect(evaluatePauseStatus("oops", 500).code).toBe("invalid_status");
+  });
+
+  it("轮询按 500ms 间隔直到确认", async () => {
+    const replies = ['{"running":true,"paused":false}', '{"running":true,"paused":false}', '{"running":true,"paused":true}'];
+    let index = 0;
+    let now = 0;
+    const sleeps: number[] = [];
+    const step = await pollPauseConfirmation(
+      async () => replies[index++],
+      async (ms) => { sleeps.push(ms); now += ms; },
+      () => now,
+    );
+    expect(step.observation).toBe("confirmed");
+    expect(sleeps).toEqual([500, 500]);
+    expect(index).toBe(3);
   });
 });

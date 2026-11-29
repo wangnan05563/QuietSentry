@@ -80,6 +80,44 @@ pub fn pause_precheck(role: String, device_state: String) -> Result<PauseAuthori
     Ok(authorize_pause(parsed, &device_state))
 }
 
+pub const PAUSE_POLL_INTERVAL_MS: u64 = 500;
+pub const PAUSE_POLL_TIMEOUT_MS: u64 = 30_000;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PauseObservation {
+    Pending,
+    Confirmed,
+    NotRunning,
+    Unauthorized,
+    Invalid,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PausePollStep {
+    pub observation: PauseObservation,
+    pub next_delay_ms: u64,
+    pub expired: bool,
+    pub code: &'static str,
+}
+
+/// 解析设备 /api/status：只有 paused=true 才算成功；not running 不能伪装成功。
+pub fn evaluate_pause_status(body: &str, elapsed_ms: u64) -> PausePollStep {
+    let expired = elapsed_ms >= PAUSE_POLL_TIMEOUT_MS;
+    let parsed = serde_json::from_str::<serde_json::Value>(body).ok();
+    let Some(value) = parsed else {
+        return PausePollStep { observation: PauseObservation::Invalid, next_delay_ms: 0, expired: true, code: "invalid_status" };
+    };
+    if value.get("running").and_then(|item| item.as_bool()) == Some(false) {
+        return PausePollStep { observation: PauseObservation::NotRunning, next_delay_ms: 0, expired: true, code: "not_running" };
+    }
+    match value.get("paused").and_then(|item| item.as_bool()) {
+        Some(true) => PausePollStep { observation: PauseObservation::Confirmed, next_delay_ms: 0, expired, code: "paused_confirmed" },
+        Some(false) if !expired => PausePollStep { observation: PauseObservation::Pending, next_delay_ms: PAUSE_POLL_INTERVAL_MS, expired: false, code: "pending" },
+        Some(false) => PausePollStep { observation: PauseObservation::Pending, next_delay_ms: 0, expired: true, code: "pause_timeout" },
+        None => PausePollStep { observation: PauseObservation::Unauthorized, next_delay_ms: 0, expired: true, code: "unauthorized" },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -107,5 +145,32 @@ mod tests {
         assert!(request.requires_local_recovery);
         assert!(pause_request("192.168.1.42", 8080).unwrap_err().starts_with("http_only"));
         assert!(pause_request("", 8443).unwrap_err().starts_with("host_required"));
+    }
+
+    #[test]
+    fn poll_waits_until_paused_true() {
+        let pending = evaluate_pause_status(r#"{"running":true,"paused":false}"#, 1200);
+        assert_eq!(pending.observation, PauseObservation::Pending);
+        assert_eq!(pending.next_delay_ms, PAUSE_POLL_INTERVAL_MS);
+        assert!(!pending.expired);
+
+        let confirmed = evaluate_pause_status(r#"{"running":true,"paused":true}"#, 1700);
+        assert_eq!(confirmed.observation, PauseObservation::Confirmed);
+        assert_eq!(confirmed.code, "paused_confirmed");
+    }
+
+    #[test]
+    fn poll_reports_not_running_and_timeout() {
+        let not_running = evaluate_pause_status(r#"{"running":false}"#, 500);
+        assert_eq!(not_running.observation, PauseObservation::NotRunning);
+        assert_eq!(not_running.code, "not_running");
+
+        let timeout = evaluate_pause_status(r#"{"running":true,"paused":false}"#, PAUSE_POLL_TIMEOUT_MS);
+        assert!(timeout.expired);
+        assert_eq!(timeout.code, "pause_timeout");
+
+        let invalid = evaluate_pause_status("not-json", 500);
+        assert_eq!(invalid.observation, PauseObservation::Invalid);
+        assert_eq!(invalid.code, "invalid_status");
     }
 }
