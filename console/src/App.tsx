@@ -9,6 +9,7 @@ import { probeManualTarget, type ManualProbe } from "./manualStore";
 import { validatePairingClaim, type PairingClaim } from "./pairingStore";
 import { buildMjpegEndpoint, streamProfile } from "./streamStore";
 import { eventTypeLabels, initialDevices, initialEvents, roleLabels, stateLabels } from "./data";
+import { buildClipManifest, concatOrder } from "./clipStore";
 import { eventInRange, type EventTimeRange } from "./eventFilter";
 import { canExportSnapshot, canPauseCapture, roleCan } from "./domain";
 import { clearLegalStatus, readLegalStatus, saveLegalStatus, type LegalStatus } from "./firstRun";
@@ -1744,6 +1745,7 @@ function EventDialog({
 }) {
   const [playing, setPlaying] = useState(false);
   const [progress, setProgress] = useState(0);
+  const manifest = event.clipAvailable ? buildClipManifest(event.id, event.prevSeconds) : null;
 
   useEffect(() => {
     if (!playing) return;
@@ -1780,7 +1782,11 @@ function EventDialog({
           </div>
           <div>
             <span>片段</span>
-            <strong>{event.clipAvailable ? `main + prev · 前片 ${event.prevSeconds} 秒` : "片段不可用"}</strong>
+            <strong>
+              {manifest
+                ? `main + prev · 前片 ${manifest.preludeSeconds} 秒 · 总 ${manifest.totalSeconds} 秒`
+                : "片段不可用"}
+            </strong>
           </div>
         </div>
         {event.clipAvailable ? (
@@ -1795,7 +1801,27 @@ function EventDialog({
         ) : (
           <div className="notice warn">设备未提供可读片段；Console 不修复损坏的 MP4，也不伪造回放。</div>
         )}
-        {event.prevSeconds > 0 && event.prevSeconds < 5 && (
+        {manifest && device && (
+          <div className="clip-segments">
+            <div className="clip-segments-head">
+              <strong>片段拼接顺序：前片 → 主片段</strong>
+              <span>https://{device.host}:{device.port}</span>
+            </div>
+            {concatOrder(manifest).map((segment) => (
+              <div className="clip-segment-row" key={segment.part}>
+                <span className={`clip-badge ${segment.part}`}>{segment.part === "prev" ? "前片" : "主片段"}</span>
+                <span>{segment.role} · {segment.durationSeconds} 秒</span>
+                <code>{segment.path}</code>
+              </div>
+            ))}
+            <span className="clip-segments-note">
+              {manifest.preludeComplete
+                ? "前片满 5 秒，可直接拼接。"
+                : `首分片仅 ${manifest.preludeSeconds} 秒，缺口 ${manifest.preludeShortfall} 秒，Console 不补帧。`}
+            </span>
+          </div>
+        )}
+        {event.prevSeconds > 0 && event.prevSeconds < 5 && !manifest && (
           <div className="notice warn">前片不足 5 秒：设备首分片只有 {event.prevSeconds} 秒，无法补足。</div>
         )}
         <div className="dialog-actions">

@@ -1,0 +1,31 @@
+import { describe, expect, it } from "vitest";
+import { buildClipManifest, clipPath, concatOrder } from "./clipStore";
+
+describe("T06718 事件片段清单", () => {
+  it("构造 main/prev 片段地址并计算总时长", () => {
+    const manifest = buildClipManifest(101, 5, 12);
+    expect(clipPath(101, "prev")).toBe("/api/clip?id=101&part=prev");
+    expect(manifest.endpoints).toHaveLength(2);
+    expect(manifest.totalSeconds).toBe(17);
+    expect(manifest.preludeComplete).toBe(true);
+  });
+
+  it("拒绝非法事件 ID，避免拼出越界地址", () => {
+    expect(() => clipPath(0, "main")).toThrow("事件 ID 无效");
+    expect(() => buildClipManifest(-1, 5)).toThrow("事件 ID 无效");
+  });
+});
+
+describe("T06719 前 5 秒拼接", () => {
+  it("首分片 1.8 秒时如实给出缺口且不补帧", () => {
+    const manifest = buildClipManifest(102, 1.8, 12);
+    expect(manifest.preludeSeconds).toBe(1.8);
+    expect(manifest.preludeShortfall).toBe(3.2);
+    expect(manifest.preludeComplete).toBe(false);
+  });
+
+  it("拼接顺序固定前片→主片段", () => {
+    const manifest = buildClipManifest(101, 5, 12);
+    expect(concatOrder(manifest).map((segment) => segment.part)).toEqual(["prev", "main"]);
+  });
+});

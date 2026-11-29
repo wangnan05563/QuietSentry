@@ -1505,6 +1505,53 @@ a {
   transition: width 0.12s linear;
 }
 
+.clip-segments {
+  display: grid;
+  gap: 8px;
+  margin: 10px 0 16px;
+  padding: 12px;
+  border: 1px solid #2c3634;
+  border-radius: 10px;
+  background: #141918;
+  font-size: 12px;
+}
+
+.clip-segments-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  color: #aeb8b5;
+}
+
+.clip-segment-row {
+  display: grid;
+  grid-template-columns: 58px minmax(120px, auto) minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+}
+
+.clip-badge {
+  padding: 2px 7px;
+  border-radius: 5px;
+  text-align: center;
+  background: #26302d;
+}
+
+.clip-badge.main {
+  color: var(--accent);
+}
+
+.clip-segment-row code {
+  overflow: hidden;
+  color: #7e8c88;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.clip-segments-note {
+  color: #8b9894;
+}
+
 .about-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
