@@ -7,7 +7,7 @@ import { discoverDevices, type DiscoveredDevice, type DiscoveryReport } from "./
 import { FirstRunGate } from "./FirstRunGate";
 import { probeManualTarget, type ManualProbe } from "./manualStore";
 import { validatePairingClaim, type PairingClaim } from "./pairingStore";
-import { buildMjpegEndpoint } from "./streamStore";
+import { buildMjpegEndpoint, streamProfile } from "./streamStore";
 import { eventTypeLabels, initialDevices, initialEvents, roleLabels, stateLabels } from "./data";
 import { canExportSnapshot, canPauseCapture, roleCan } from "./domain";
 import { clearLegalStatus, readLegalStatus, saveLegalStatus, type LegalStatus } from "./firstRun";
@@ -15,6 +15,7 @@ import { Icon } from "./icons";
 import type { AuditEntry, Device, DeviceState, Preferences, SecurityEvent } from "./types";
 
 type View = "monitor" | "events" | "devices" | "settings";
+type MonitorLayout = "grid" | "single" | "focus";
 type ModalState =
   | { kind: "about" }
   | { kind: "add" }
@@ -58,7 +59,8 @@ export default function App() {
   const [devices, setDevices] = useState<Device[]>(initialDevices);
   const [events, setEvents] = useState<SecurityEvent[]>(initialEvents);
   const [mode, setMode] = useState<"live" | "cached">("live");
-  const [layout, setLayout] = useState<"grid" | "single">("grid");
+  const [layout, setLayout] = useState<MonitorLayout>("grid");
+  const [focusId, setFocusId] = useState(initialDevices[0]?.id ?? 1);
   const [query, setQuery] = useState("");
   const [eventType, setEventType] = useState("all");
   const [modal, setModal] = useState<ModalState>(null);
@@ -166,12 +168,15 @@ export default function App() {
   };
 
   const handleStreamToggle = (device: Device) => {
+    const next = device.stream === "main" ? "sub" : "main";
+    const profile = streamProfile(next);
     setDevices((current) =>
-      current.map((item) =>
-        item.id === device.id ? { ...item, stream: item.stream === "main" ? "sub" : "main" } : item,
-      ),
+      current.map((item) => (item.id === device.id ? { ...item, stream: next } : item)),
     );
-    showToast(`${device.name}：已切换到${device.stream === "main" ? "子码流" : "主码流"}。`);
+    showToast(
+      `${device.name}：已切换${profile.label} ${profile.resolution}@${profile.fps}fps；MJPEG 端点同步更新，主码流失败时回退子码流。`,
+    );
+    pushAudit(`切换码流 · ${device.name}`, `${profile.label} ${profile.resolution}`);
   };
 
   const handleStreamEndpoint = (device: Device) => {
@@ -183,6 +188,25 @@ export default function App() {
       showToast(`${device.name}：${error instanceof Error ? error.message : String(error)}`);
       pushAudit(`查看 MJPEG 端点 · ${device.name}`, "拒绝：非 HTTPS 端点");
     }
+  };
+
+  const handleLayout = (next: MonitorLayout) => {
+    setLayout(next);
+    if (next === "focus") {
+      const current = devices.find((device) => device.id === focusId);
+      if (!current || current.state === "offline") {
+        const online = devices.find((device) => device.state === "online");
+        if (online) setFocusId(online.id);
+      }
+    }
+    const label = next === "grid" ? "四路 2×2" : next === "single" ? "单列" : "聚焦";
+    pushAudit(`监控布局 · ${label}`);
+  };
+
+  const handleFocus = (device: Device) => {
+    setFocusId(device.id);
+    setLayout("focus");
+    pushAudit(`监控聚焦 · ${device.name}`);
   };
 
   const openEvent = (event: SecurityEvent) => {
@@ -400,7 +424,9 @@ export default function App() {
               streamCount={streamCount}
               cacheUsedGb={prefs.cacheUsedGb}
               onMode={setMode}
-              onLayout={setLayout}
+              onLayout={handleLayout}
+              onFocus={handleFocus}
+              focusId={focusId}
               onAdd={() => setModal({ kind: "add" })}
               onSnapshot={handleSnapshot}
               onStream={handleStreamToggle}
@@ -621,6 +647,8 @@ function MonitorPage({
   cacheUsedGb,
   onMode,
   onLayout,
+  onFocus,
+  focusId,
   onAdd,
   onSnapshot,
   onStream,
@@ -632,12 +660,14 @@ function MonitorPage({
   devices: Device[];
   events: SecurityEvent[];
   mode: "live" | "cached";
-  layout: "grid" | "single";
+  layout: MonitorLayout;
   onlineCount: number;
   streamCount: number;
   cacheUsedGb: number;
   onMode: (mode: "live" | "cached") => void;
-  onLayout: (layout: "grid" | "single") => void;
+  onLayout: (layout: MonitorLayout) => void;
+  onFocus: (device: Device) => void;
+  focusId: number;
   onAdd: () => void;
   onSnapshot: (device: Device) => void;
   onStream: (device: Device) => void;
@@ -694,15 +724,34 @@ function MonitorPage({
               <Segment active={layout === "single"} onClick={() => onLayout("single")}>
                 单列
               </Segment>
+              <Segment active={layout === "focus"} onClick={() => onLayout("focus")}>
+                聚焦
+              </Segment>
             </div>
             <span className="toolbar-note">Esc 关闭弹窗</span>
           </div>
-          <div className={`monitor-grid ${layout === "single" ? "single" : ""}`}>
+          <div className={`monitor-grid ${layout === "single" ? "single" : ""} ${layout === "focus" ? "focus" : ""}`}>
+            {layout === "focus" && (
+              <div className="focus-switcher" role="group" aria-label="聚焦设备">
+                {devices.slice(0, 4).map((device) => (
+                  <button
+                    key={device.id}
+                    type="button"
+                    aria-pressed={device.id === focusId}
+                    onClick={() => onFocus(device)}
+                  >
+                    {device.name} · {stateLabels[device.state]}
+                  </button>
+                ))}
+              </div>
+            )}
             {devices.slice(0, 4).map((device) => (
               <CameraCard
                 key={device.id}
                 device={device}
                 mode={mode}
+                focused={layout === "focus" && device.id === focusId}
+                onFocus={onFocus}
                 onSnapshot={onSnapshot}
                 onStream={onStream}
                 onStreamEndpoint={onStreamEndpoint}
@@ -773,6 +822,8 @@ function Segment({ active, onClick, children }: { active: boolean; onClick: () =
 function CameraCard({
   device,
   mode,
+  focused,
+  onFocus,
   onSnapshot,
   onStream,
   onStreamEndpoint,
@@ -780,6 +831,8 @@ function CameraCard({
 }: {
   device: Device;
   mode: "live" | "cached";
+  focused: boolean;
+  onFocus: (device: Device) => void;
   onSnapshot: (device: Device) => void;
   onStream: (device: Device) => void;
   onStreamEndpoint: (device: Device) => void;
@@ -788,9 +841,10 @@ function CameraCard({
   const offline = device.state === "offline";
   const cached = mode === "cached" || offline || device.state === "paused" || device.state === "masked";
   const canPause = canPauseCapture(device);
+  const profile = streamProfile(device.stream);
 
   return (
-    <article className="camera-card" aria-label={`${device.name}监控画面`}>
+    <article className={`camera-card ${focused ? "is-focus" : ""}`} aria-label={`${device.name}监控画面`}>
       <div className="camera-head">
         <div className="camera-title">
           <strong>{device.name}</strong>
@@ -829,11 +883,22 @@ function CameraCard({
         )}
         <div className="camera-overlay">
           <span className="stream-meta">
-            HTTPS · MJPEG · {device.resolution}
+            HTTPS · MJPEG · {profile.resolution}
             <br />
-            {offline ? "最后在线 13:54" : `${device.fps} fps · 延迟 ${device.latency}`}
+            {offline ? "最后在线 13:54" : `${profile.fps} fps · 延迟 ${device.latency}`}
           </span>
           <div className="camera-actions">
+            {!focused && (
+              <button
+                className="icon-button"
+                type="button"
+                aria-label={`聚焦${device.name}画面`}
+                title="聚焦此画面"
+                onClick={() => onFocus(device)}
+              >
+                <Icon name="fullscreen" />
+              </button>
+            )}
             <button
               className="icon-button"
               type="button"

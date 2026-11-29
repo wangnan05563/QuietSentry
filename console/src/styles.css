@@ -535,6 +535,43 @@ a {
   grid-template-columns: minmax(0, 1fr);
 }
 
+.monitor-grid.focus {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.monitor-grid.focus .camera-card.is-focus {
+  border-color: rgba(32, 198, 168, 0.55);
+  box-shadow: inset 0 0 0 1px rgba(32, 198, 168, 0.28);
+}
+
+.monitor-grid.focus .camera-card:not(.is-focus) {
+  display: none;
+}
+
+.focus-switcher {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 10px 10px;
+}
+
+.focus-switcher button {
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.focus-switcher button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
 .camera-card {
   min-width: 0;
   overflow: hidden;
@@ -672,7 +709,9 @@ a {
 .camera-foot {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 7px;
+  row-gap: 4px;
   min-height: 34px;
   padding: 7px 11px;
   color: var(--muted);
