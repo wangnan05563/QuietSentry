@@ -1241,6 +1241,10 @@ a {
   background: linear-gradient(90deg, #1aa28b, #47e0c5);
 }
 
+.quota-bar.full > span {
+  background: linear-gradient(90deg, #b4453a, #e2725f);
+}
+
 .notice {
   padding: 10px 12px;
   border: 1px solid var(--line);

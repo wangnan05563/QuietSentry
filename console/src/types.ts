@@ -59,5 +59,6 @@ export interface Preferences {
   notifications: boolean;
   cacheQuotaGb: number;
   cacheUsedGb: number;
+  protectedGb?: number;
   role: Role;
 }

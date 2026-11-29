@@ -11,6 +11,7 @@ import { buildMjpegEndpoint, streamProfile } from "./streamStore";
 import { eventTypeLabels, initialDevices, initialEvents, roleLabels, stateLabels } from "./data";
 import { buildClipManifest, buildPreludePlan, concatOrder } from "./clipStore";
 import { saveSnapshot, snapshotReason } from "./snapshotStore";
+import { evaluateCacheQuota, normalizeQuota } from "./cacheQuota";
 import { precheckPause } from "./pauseStore";
 import { eventInRange, type EventTimeRange } from "./eventFilter";
 import { canExportSnapshot, canPauseCapture, roleCan } from "./domain";
@@ -79,6 +80,7 @@ export default function App() {
     notifications: true,
     cacheQuotaGb: 10,
     cacheUsedGb: 2.4,
+    protectedGb: 1.2,
     role: "Owner",
   });
   const toastTimer = useRef<number | null>(null);
@@ -499,7 +501,7 @@ export default function App() {
               auditCount={audit.length}
               auditStore={auditStore}
               onToggle={toggleSetting}
-              onQuota={(value) => setPrefs((current) => ({ ...current, cacheQuotaGb: value }))}
+              onQuota={(value) => setPrefs((current) => ({ ...current, cacheQuotaGb: normalizeQuota(value) }))}
               onClearCache={() => {
                 setPrefs((current) => ({ ...current, cacheUsedGb: 1.2 }));
                 showToast("已清理 1.2 GB 普通缓存；锁定事件与最近 24 小时数据保留。");
@@ -1233,7 +1235,7 @@ function SettingsPage({
   onExportAudit: () => void;
   onExportDiagnostics: () => void;
 }) {
-  const percent = Math.min(100, Math.round((prefs.cacheUsedGb / prefs.cacheQuotaGb) * 100));
+  const quotaStatus = evaluateCacheQuota(prefs.cacheUsedGb, prefs.cacheQuotaGb, prefs.protectedGb ?? 0);
   return (
     <>
       <div className="page-head">
@@ -1273,15 +1275,15 @@ function SettingsPage({
                 {prefs.cacheUsedGb.toFixed(1)} GB / {prefs.cacheQuotaGb} GB
               </span>
             </div>
-            <strong className="quota-value">{percent}%</strong>
+            <strong className="quota-value">{quotaStatus.percent}%</strong>
           </div>
-          <div className="quota-bar" aria-hidden="true">
-            <span style={{ width: `${percent}%` }} />
+          <div className={`quota-bar ${quotaStatus.full ? "full" : ""}`} aria-hidden="true">
+            <span style={{ width: `${quotaStatus.percent}%` }} />
           </div>
-          <div className="notice warn">受保护数据超过配额时停止新缓存并告警，不静默删除。</div>
+          <div className={`notice ${quotaStatus.full ? "danger" : "warn"}`}>{quotaStatus.message}</div>
           <div className="dialog-actions">
-            <button className="button" type="button" onClick={onClearCache}>
-              清理普通缓存
+            <button className="button" type="button" onClick={onClearCache} disabled={!quotaStatus.canClearOrdinary}>
+              清理普通缓存（{quotaStatus.clearableGb.toFixed(1)} GB）
             </button>
           </div>
         </section>
