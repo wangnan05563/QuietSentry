@@ -9,7 +9,7 @@ import { probeManualTarget, type ManualProbe } from "./manualStore";
 import { validatePairingClaim, type PairingClaim } from "./pairingStore";
 import { buildMjpegEndpoint, streamProfile } from "./streamStore";
 import { eventTypeLabels, initialDevices, initialEvents, roleLabels, stateLabels } from "./data";
-import { buildClipManifest, concatOrder } from "./clipStore";
+import { buildClipManifest, buildPreludePlan, concatOrder } from "./clipStore";
 import { eventInRange, type EventTimeRange } from "./eventFilter";
 import { canExportSnapshot, canPauseCapture, roleCan } from "./domain";
 import { clearLegalStatus, readLegalStatus, saveLegalStatus, type LegalStatus } from "./firstRun";
@@ -1746,6 +1746,7 @@ function EventDialog({
   const [playing, setPlaying] = useState(false);
   const [progress, setProgress] = useState(0);
   const manifest = event.clipAvailable ? buildClipManifest(event.id, event.prevSeconds) : null;
+  const preludePlan = event.clipAvailable ? buildPreludePlan(event.prevSeconds) : null;
 
   useEffect(() => {
     if (!playing) return;
@@ -1815,9 +1816,9 @@ function EventDialog({
               </div>
             ))}
             <span className="clip-segments-note">
-              {manifest.preludeComplete
-                ? "前片满 5 秒，可直接拼接。"
-                : `首分片仅 ${manifest.preludeSeconds} 秒，缺口 ${manifest.preludeShortfall} 秒，Console 不补帧。`}
+              {preludePlan && preludePlan.shortfallSeconds === 0
+                ? `前片满 ${preludePlan.targetSeconds} 秒，取前片尾部 → 主片段直接拼接。`
+                : `首分片仅 ${preludePlan?.availableSeconds ?? 0} 秒，缺口 ${preludePlan?.shortfallSeconds ?? 0} 秒；只拼现有前片尾部，不补帧。`}
             </span>
           </div>
         )}

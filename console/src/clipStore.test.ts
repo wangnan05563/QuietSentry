@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildClipManifest, clipPath, concatOrder } from "./clipStore";
+import { buildClipManifest, buildPreludePlan, clipPath, concatOrder } from "./clipStore";
 
 describe("T06718 事件片段清单", () => {
   it("构造 main/prev 片段地址并计算总时长", () => {
@@ -27,5 +27,13 @@ describe("T06719 前 5 秒拼接", () => {
   it("拼接顺序固定前片→主片段", () => {
     const manifest = buildClipManifest(101, 5, 12);
     expect(concatOrder(manifest).map((segment) => segment.part)).toEqual(["prev", "main"]);
+  });
+
+  it("拼接计划只取现有前片尾部，5 秒目标不抹平缺口", () => {
+    const plan = buildPreludePlan(1.8);
+    expect(plan.targetSeconds).toBe(5);
+    expect(plan.sourceTailSeconds).toBe(1.8);
+    expect(plan.shortfallSeconds).toBe(3.2);
+    expect(plan.segments.map((segment) => segment.part)).toEqual(["prev", "main"]);
   });
 });

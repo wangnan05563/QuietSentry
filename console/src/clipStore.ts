@@ -49,6 +49,35 @@ export function buildClipManifest(eventId: number, prevSeconds: number, mainSeco
   };
 }
 
+/** T06719：首分片不足 5 秒时的拼接计划；只取前片尾部，缺口不补帧。 */
+export interface PreludeSegment {
+  part: ClipPart;
+  role: string;
+  durationSeconds: number;
+}
+
+export interface PreludePlan {
+  targetSeconds: number;
+  availableSeconds: number;
+  shortfallSeconds: number;
+  sourceTailSeconds: number;
+  segments: PreludeSegment[];
+}
+
+export function buildPreludePlan(prevSeconds: number): PreludePlan {
+  const availableSeconds = clampPrelude(prevSeconds);
+  return {
+    targetSeconds: PRELUDE_TARGET_SECONDS,
+    availableSeconds,
+    shortfallSeconds: Math.round((PRELUDE_TARGET_SECONDS - availableSeconds) * 10) / 10,
+    sourceTailSeconds: availableSeconds,
+    segments: [
+      { part: "prev", role: "前片尾部", durationSeconds: availableSeconds },
+      { part: "main", role: "主片段", durationSeconds: 12 },
+    ],
+  };
+}
+
 /** T06719：前 5 秒拼接顺序固定为 前片尾部 → 主片段，缺口不补。 */
 export function concatOrder(manifest: ClipManifest): ClipEndpoint[] {
   return [...manifest.endpoints].sort((a, b) => (a.part === "prev" ? -1 : b.part === "prev" ? 1 : 0));
