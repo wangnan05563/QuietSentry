@@ -56,7 +56,7 @@ describe("device rules", () => {
     expect(roleCan("Member", "export_snapshot")).toBe(true);
     expect(roleCan("Guest", "export_snapshot")).toBe(false);
     expect(roleCan("Guest", "export_events")).toBe(false);
-    expect(canExportSnapshot(initialDevices[2])).toBe(true);
+    expect(canExportSnapshot({ ...initialDevices[2], masked: false })).toBe(true);
     expect(canExportSnapshot({ ...initialDevices[2], role: "Guest" })).toBe(false);
     expect(canExportSnapshot({ ...initialDevices[2], masked: true })).toBe(false);
   });

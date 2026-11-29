@@ -67,6 +67,11 @@ export function resetFeedbackSamples(): void {
 }
 
 export function beginEventIngest(receivedAt = beginFeedback()): number {
+  // 兼容两种时钟：内部默认是 performance.now()，外部注入常带 Date.now() 绝对时间。
+  // 直接混用会让 endEventIngest 得到一个巨大的负值，必须归一化到同一时间轴。
+  if (receivedAt > 1e12) {
+    return Math.max(0, performance.now() - (Date.now() - receivedAt));
+  }
   return receivedAt;
 }
 

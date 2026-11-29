@@ -61,4 +61,12 @@ describe("performance metrics", () => {
     expect(report.pass).toBe(false);
     expect(report.note).toContain("不含设备到 Console");
   });
+
+  it("外部 epoch 时间戳归一化到性能时钟，不产生负延迟", () => {
+    const startedAt = beginEventIngest(Date.now());
+    const elapsed = endEventIngest(startedAt);
+    expect(elapsed).toBeGreaterThanOrEqual(0);
+    expect(elapsed).toBeLessThan(1000);
+    expect(eventSummary().max).toBeLessThan(1000);
+  });
 });
