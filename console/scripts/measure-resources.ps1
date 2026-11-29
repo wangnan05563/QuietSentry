@@ -1,11 +1,16 @@
 param(
   [string]$ProcessName = "quietsentry-console",
+  [int]$ProcessId = 0,
   [int]$DurationMinutes = 30,
   [int]$IntervalSeconds = 5
 )
 
 $ErrorActionPreference = "Stop"
-$main = Get-Process -Name $ProcessName -ErrorAction Stop | Select-Object -First 1
+$main = if ($ProcessId -gt 0) {
+  Get-Process -Id $ProcessId -ErrorAction Stop
+} else {
+  Get-Process -Name $ProcessName -ErrorAction Stop | Select-Object -First 1
+}
 $mainStartedAt = $main.StartTime.AddSeconds(-5)
 $cores = [Environment]::ProcessorCount
 $duration = [TimeSpan]::FromMinutes($DurationMinutes)
@@ -18,11 +23,17 @@ function Get-CpuByPid([object[]]$Processes) {
 }
 
 function Get-ProcessTree([System.Diagnostics.Process]$Main) {
-  # Tauri WebView2 children share the app start window and are not discoverable
-  # through .NET Process.Parent; include msedgewebview2 instances started with the app.
+  # Tauri's WebView2 broker exits immediately after spawning the real browser
+  # process, so parent-chain walking cannot reach the webview helpers. Instead
+  # bind WebView2 helpers by the app's startup window. The window is bounded so
+  # helpers from a second console instance started later are never counted in.
+  $startFloor = $Main.StartTime.AddSeconds(-5)
+  $startCeiling = $Main.StartTime.AddSeconds(90)
   $tree = @($Main)
-  $tree += @(Get-Process -Name msedgewebview2 -ErrorAction SilentlyContinue | Where-Object { $_.StartTime -ge $mainStartedAt })
-  return $tree
+  $tree += @(Get-Process -Name msedgewebview2 -ErrorAction SilentlyContinue | Where-Object {
+    $_.StartTime -ge $startFloor -and $_.StartTime -le $startCeiling
+  })
+  return @($tree)
 }
 
 $tree = Get-ProcessTree $main
