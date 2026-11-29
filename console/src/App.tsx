@@ -12,6 +12,7 @@ import { eventTypeLabels, initialDevices, initialEvents, roleLabels, stateLabels
 import { buildClipManifest, buildPreludePlan, concatOrder } from "./clipStore";
 import { saveSnapshot, snapshotReason } from "./snapshotStore";
 import { evaluateCacheQuota, normalizeQuota } from "./cacheQuota";
+import { authorizationSummary, seedAuthorizations } from "./authorization";
 import { auditToText, eventsToCsv } from "./exportStore";
 import { precheckPause } from "./pauseStore";
 import { eventInRange, type EventTimeRange } from "./eventFilter";
@@ -26,6 +27,7 @@ type ModalState =
   | { kind: "about" }
   | { kind: "add" }
   | { kind: "pause"; device: Device }
+  | { kind: "auth"; device: Device }
   | { kind: "event"; event: SecurityEvent }
   | null;
 
@@ -478,6 +480,7 @@ export default function App() {
                   });
               }}
               onRemove={removeLocalDevice}
+              onAuthorize={(device) => setModal({ kind: "auth", device })}
             />
           )}
           {view === "settings" && (
@@ -532,6 +535,9 @@ export default function App() {
       )}
       {modal?.kind === "pause" && (
         <PauseDialog device={modal.device} onClose={() => setModal(null)} onConfirm={confirmPause} />
+      )}
+      {modal?.kind === "auth" && (
+        <AuthorizationDialog device={modal.device} onClose={() => setModal(null)} />
       )}
       {modal?.kind === "event" && (
         <EventDialog
@@ -1086,12 +1092,14 @@ function DevicesPage({
   onView,
   onDiagnose,
   onRemove,
+  onAuthorize,
 }: {
   devices: Device[];
   onAdd: () => void;
   onView: (device: Device) => void;
   onDiagnose: (device: Device) => void;
   onRemove: (device: Device) => void;
+  onAuthorize: (device: Device) => void;
 }) {
   return (
     <>
@@ -1188,6 +1196,9 @@ function DevicesPage({
                 </button>
                 <button className="button" type="button" onClick={() => onDiagnose(device)}>
                   诊断
+                </button>
+                <button className="button" type="button" onClick={() => onAuthorize(device)}>
+                  授权列表
                 </button>
                 <button className="button" type="button" onClick={() => onRemove(device)}>
                   移除本机记录
@@ -1685,6 +1696,49 @@ function AddDeviceDialog({
             </div>
           </form>
         )}
+      </div>
+    </ModalFrame>
+  );
+}
+
+function AuthorizationDialog({ device, onClose }: { device: Device; onClose: () => void }) {
+  const records = seedAuthorizations(device.id, device.authorizedCount);
+  return (
+    <ModalFrame title={`${device.name} · 授权身份`} onClose={onClose} wide>
+      <div className="dialog-body">
+        <div className="notice warn">每台 Android 最多 5 个观看端身份；撤销、限时与到期策略以设备端记录为准。</div>
+        <div className="detail-grid">
+          <div>
+            <span>设备地址</span>
+            <strong>{device.host}:{device.port}</strong>
+          </div>
+          <div>
+            <span>授权身份</span>
+            <strong>{records.length} / 5 · {authorizationSummary(records)}</strong>
+          </div>
+        </div>
+        <div className="table-wrap">
+          <table className="event-table">
+            <thead>
+              <tr>
+                <th scope="col">身份</th>
+                <th scope="col">角色</th>
+                <th scope="col">状态</th>
+                <th scope="col">有效期</th>
+              </tr>
+            </thead>
+            <tbody>
+              {records.map((record) => (
+                <tr key={record.id}>
+                  <td><strong>{record.label}</strong></td>
+                  <td>{roleLabels[record.role]}</td>
+                  <td>{record.current ? "当前本机" : "已授权"}</td>
+                  <td>{record.expiresAt ?? "长期（由设备端管理）"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
     </ModalFrame>
   );
