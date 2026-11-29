@@ -18,6 +18,7 @@ import { precheckPause } from "./pauseStore";
 import { notificationMessage, sendWindowsNotification } from "./notifications";
 import { autostartMessage, readAutostartStatus, setAutostart } from "./autostart";
 import { stateAction, stateLabel } from "./crossStatus";
+import { buildDiagnosticBundle } from "./diagnostics";
 import { eventInRange, type EventTimeRange } from "./eventFilter";
 import { canExportSnapshot, canPauseCapture, roleCan } from "./domain";
 import { clearLegalStatus, readLegalStatus, saveLegalStatus, type LegalStatus } from "./firstRun";
@@ -556,20 +557,35 @@ export default function App() {
               }}
               onExportAudit={() => void exportAudit()}
               onExportDiagnostics={() => {
+                const errorByState: Partial<Record<DeviceState, string>> = {
+                  offline: "E_DEVICE_OFFLINE",
+                  auth_expired: "E_AUTH_EXPIRED",
+                  insecure: "E_INSECURE_HTTP",
+                  error: "E_INTERNAL",
+                };
+                const recentErrors = Array.from(
+                  new Set(devices.map((device) => errorByState[device.state]).filter((code): code is string => Boolean(code))),
+                );
                 downloadText(
                   "quietsentry-diagnostics.txt",
-                  [
-                    "QuietSentry Console PC v1.0 诊断摘要",
-                    "平台：Windows 10/11 x64",
-                    "架构：Tauri 2 + React + TypeScript + Rust core + WebView2",
-                    `设备数：${devices.length}`,
-                    `事件数：${events.length}`,
-                    "凭据：未读取",
-                    "令牌：未包含",
-                  ].join("\n"),
+                  buildDiagnosticBundle({
+                    appVersion: "0.1.0",
+                    platform: "Windows 10/11 x64",
+                    webview: navigator.userAgent.includes("Edg") ? "WebView2" : navigator.userAgent,
+                    devices: devices.map((device) => ({
+                      name: device.name,
+                      host: `${device.host}:${device.port}`,
+                      state: device.state,
+                      securityMode: device.securityMode,
+                      role: device.role,
+                    })),
+                    eventCount: events.length,
+                    auditCount: audit.length,
+                    recentErrors,
+                  }),
                 );
-                pushAudit("生成诊断摘要");
-                showToast("诊断摘要已生成，不含令牌或配对码。");
+                pushAudit("生成脱敏诊断包");
+                showToast("脱敏诊断包已生成，不含凭据、令牌或媒体文件。");
               }}
             />
           )}
