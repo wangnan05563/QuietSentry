@@ -7,6 +7,7 @@ import { discoverDevices, type DiscoveredDevice, type DiscoveryReport } from "./
 import { FirstRunGate } from "./FirstRunGate";
 import { probeManualTarget, type ManualProbe } from "./manualStore";
 import { validatePairingClaim, type PairingClaim } from "./pairingStore";
+import { buildMjpegEndpoint } from "./streamStore";
 import { eventTypeLabels, initialDevices, initialEvents, roleLabels, stateLabels } from "./data";
 import { canExportSnapshot, canPauseCapture, roleCan } from "./domain";
 import { clearLegalStatus, readLegalStatus, saveLegalStatus, type LegalStatus } from "./firstRun";
@@ -171,6 +172,17 @@ export default function App() {
       ),
     );
     showToast(`${device.name}：已切换到${device.stream === "main" ? "子码流" : "主码流"}。`);
+  };
+
+  const handleStreamEndpoint = (device: Device) => {
+    try {
+      const endpoint = buildMjpegEndpoint(device.host, device.port, device.stream);
+      showToast(`${device.name}：${endpoint.url}（HTTPS · MJPEG，证书 pin 通过后播放）`);
+      pushAudit(`查看 MJPEG 端点 · ${device.name}`, endpoint.url);
+    } catch (error) {
+      showToast(`${device.name}：${error instanceof Error ? error.message : String(error)}`);
+      pushAudit(`查看 MJPEG 端点 · ${device.name}`, "拒绝：非 HTTPS 端点");
+    }
   };
 
   const openEvent = (event: SecurityEvent) => {
@@ -392,6 +404,7 @@ export default function App() {
               onAdd={() => setModal({ kind: "add" })}
               onSnapshot={handleSnapshot}
               onStream={handleStreamToggle}
+              onStreamEndpoint={handleStreamEndpoint}
               onPause={(device) => setModal({ kind: "pause", device })}
               onOpenEvent={openEvent}
               onAllEvents={() => setView("events")}
@@ -611,6 +624,7 @@ function MonitorPage({
   onAdd,
   onSnapshot,
   onStream,
+  onStreamEndpoint,
   onPause,
   onOpenEvent,
   onAllEvents,
@@ -627,6 +641,7 @@ function MonitorPage({
   onAdd: () => void;
   onSnapshot: (device: Device) => void;
   onStream: (device: Device) => void;
+  onStreamEndpoint: (device: Device) => void;
   onPause: (device: Device) => void;
   onOpenEvent: (event: SecurityEvent) => void;
   onAllEvents: () => void;
@@ -690,6 +705,7 @@ function MonitorPage({
                 mode={mode}
                 onSnapshot={onSnapshot}
                 onStream={onStream}
+                onStreamEndpoint={onStreamEndpoint}
                 onPause={onPause}
               />
             ))}
@@ -759,12 +775,14 @@ function CameraCard({
   mode,
   onSnapshot,
   onStream,
+  onStreamEndpoint,
   onPause,
 }: {
   device: Device;
   mode: "live" | "cached";
   onSnapshot: (device: Device) => void;
   onStream: (device: Device) => void;
+  onStreamEndpoint: (device: Device) => void;
   onPause: (device: Device) => void;
 }) {
   const offline = device.state === "offline";
@@ -853,6 +871,15 @@ function CameraCard({
           <span className="fingerprint-line">指纹未记录</span>
         )}
         {device.firstFrameMs !== undefined && <span className="frame-metric">首帧 {device.firstFrameMs} ms</span>}
+        <button
+          className="foot-link"
+          type="button"
+          title="查看 HTTPS MJPEG 播放端点"
+          disabled={offline}
+          onClick={() => onStreamEndpoint(device)}
+        >
+          MJPEG 端点
+        </button>
         <span className="role">{roleLabels[device.role]}</span>
       </div>
     </article>

@@ -684,6 +684,20 @@ a {
   color: var(--text-2);
 }
 
+.camera-foot .foot-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+
+.camera-foot .foot-link:disabled {
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
 .fingerprint-line {
   min-width: 0;
   overflow: hidden;
@@ -984,6 +998,14 @@ a {
   margin: 0 0 14px;
   border-color: rgba(255, 107, 107, 0.35);
   background: rgba(255, 107, 107, 0.055);
+}
+
+.insecure-card .notice {
+  margin: 10px 0;
+}
+
+.insecure-card .device-actions {
+  align-items: center;
 }
 
 .device-card-head > div {

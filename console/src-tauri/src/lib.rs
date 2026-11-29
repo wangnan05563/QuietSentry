@@ -6,6 +6,7 @@ mod discovery;
 mod model;
 mod pairing;
 mod security;
+mod stream;
 mod transport;
 
 use tauri::Manager;
@@ -32,6 +33,7 @@ pub fn run() {
             addressing::probe_manual_target,
             pairing::validate_pairing_claim,
             cert_pin::verify_certificate_pin,
+            stream::mjpeg_endpoint,
             transport::transport_policy
         ])
         .run(tauri::generate_context!())
