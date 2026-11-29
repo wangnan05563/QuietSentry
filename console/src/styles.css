@@ -1069,6 +1069,13 @@ a {
   margin-left: auto;
 }
 
+.device-recovery {
+  margin: 8px 0 0;
+  color: #93a39d;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
 .device-facts {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

@@ -17,6 +17,7 @@ import { auditToText, eventsToCsv } from "./exportStore";
 import { precheckPause } from "./pauseStore";
 import { notificationMessage, sendWindowsNotification } from "./notifications";
 import { autostartMessage, readAutostartStatus, setAutostart } from "./autostart";
+import { stateAction, stateLabel } from "./crossStatus";
 import { eventInRange, type EventTimeRange } from "./eventFilter";
 import { canExportSnapshot, canPauseCapture, roleCan } from "./domain";
 import { clearLegalStatus, readLegalStatus, saveLegalStatus, type LegalStatus } from "./firstRun";
@@ -807,7 +808,7 @@ function MonitorPage({
                     aria-pressed={device.id === focusId}
                     onClick={() => onFocus(device)}
                   >
-                    {device.name} · {stateLabels[device.state]}
+                    {device.name} · {stateLabels[device.state]} · {stateAction(device.state)}
                   </button>
                 ))}
               </div>
@@ -919,7 +920,7 @@ function CameraCard({
             {device.host}:{device.port}
           </span>
         </div>
-        <span className={`badge ${stateTone[device.state]}`}>{stateLabels[device.state]}</span>
+        <span className={`badge ${stateTone[device.state]}`} title={`${stateLabel(device.state)}：${stateAction(device.state)}`}>{stateLabels[device.state]}</span>
       </div>
       <div className="camera-stage">
         <CameraScene kind={device.scene} id={device.id} />
@@ -1229,8 +1230,9 @@ function DevicesPage({
                     {device.host}:{device.port}
                   </p>
                 </div>
-                <span className={`badge ${stateTone[device.state]}`}>{stateLabels[device.state]}</span>
+                <span className={`badge ${stateTone[device.state]}`} title={`${stateLabel(device.state)}：${stateAction(device.state)}`}>{stateLabels[device.state]}</span>
               </div>
+              <p className="device-recovery">恢复路径：{stateAction(device.state)}</p>
               <div className="device-facts">
                 <div>
                   <span>角色</span>
