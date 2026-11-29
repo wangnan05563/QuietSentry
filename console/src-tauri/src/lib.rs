@@ -1,6 +1,7 @@
 mod addressing;
 mod audit;
 mod autostart;
+mod boot_metric;
 mod cert_pin;
 mod credentials;
 mod discovery;
@@ -28,6 +29,7 @@ fn show_main_window(app: &tauri::AppHandle) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    boot_metric::mark_process_start();
     tauri::Builder::default()
         .setup(|app| {
             let store = audit::AuditStore::open(app.handle())
@@ -86,9 +88,11 @@ pub fn run() {
             notifications::send_windows_notification,
             autostart::autostart_status,
             autostart::set_autostart,
+            boot_metric::record_boot_metric,
             reconnect::stream_backoff,
             transport::transport_policy
         ])
         .run(tauri::generate_context!())
         .expect("error while running QuietSentry Console");
 }
+

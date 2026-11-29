@@ -379,9 +379,9 @@ a {
 .icon-button {
   display: grid;
   place-items: center;
-  flex: 0 0 40px;
-  width: 40px;
-  height: 40px;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: #151918;
@@ -395,7 +395,7 @@ a {
 }
 
 .mini-button {
-  min-height: 32px;
+  min-height: 44px;
   padding: 4px 9px;
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 8px;
@@ -510,7 +510,7 @@ a {
 }
 
 .segment {
-  min-height: 34px;
+  min-height: 44px;
   padding: 5px 12px;
   border: 0;
   border-radius: 7px;
@@ -692,10 +692,10 @@ a {
 }
 
 .camera-actions .icon-button {
-  flex-basis: 30px;
-  width: 30px;
-  height: 30px;
-  min-height: 30px;
+  flex-basis: 44px;
+  width: 44px;
+  height: 44px;
+  min-height: 44px;
   border-color: rgba(255, 255, 255, 0.18);
   background: rgba(0, 0, 0, 0.42);
   color: #fff;
@@ -724,7 +724,10 @@ a {
 }
 
 .camera-foot .foot-link {
-  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 4px;
   border: 0;
   background: none;
   color: var(--accent);
@@ -912,7 +915,7 @@ a {
 .input,
 .select {
   width: 100%;
-  min-height: 42px;
+  min-height: 44px;
   padding: 9px 11px;
   border: 1px solid var(--line);
   border-radius: 9px;
@@ -983,7 +986,7 @@ a {
 }
 
 .event-table .open-event {
-  min-height: 32px;
+  min-height: 44px;
   padding: 4px 10px;
   font-size: 11px;
 }
@@ -1106,7 +1109,7 @@ a {
 }
 
 .device-actions .button {
-  min-height: 34px;
+  min-height: 44px;
   padding: 5px 11px;
   font-size: 11px;
 }
@@ -1140,7 +1143,7 @@ a {
 
 .discovery-banner .button {
   margin-left: auto;
-  min-height: 34px;
+  min-height: 44px;
   font-size: 11px;
 }
 
@@ -1170,6 +1173,25 @@ a {
   color: var(--text-2) !important;
   font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
   overflow-wrap: anywhere;
+}
+
+.perf-grid {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 7px 16px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.perf-grid span {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.perf-grid strong {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
 }
 
 .setting-row {
@@ -1205,6 +1227,12 @@ a {
   border: 1px solid var(--line-strong);
   border-radius: 999px;
   background: #222827;
+}
+
+.switch::before {
+  content: "";
+  position: absolute;
+  inset: -9px 0;
 }
 
 .switch[aria-checked="true"] {
@@ -1457,7 +1485,7 @@ a {
 
 .discovered-item .button {
   margin-left: auto;
-  min-height: 34px;
+  min-height: 44px;
   padding: 5px 11px;
   font-size: 11px;
 }

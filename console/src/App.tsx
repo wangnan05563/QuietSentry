@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { appendAuditLog, exportAuditLog, hasTauriRuntime, loadAuditLog, readAuditStoreInfo, type AuditStoreInfo } from "./auditStore";
 import { CameraScene } from "./CameraScene";
@@ -19,6 +20,7 @@ import { notificationMessage, sendWindowsNotification } from "./notifications";
 import { autostartMessage, readAutostartStatus, setAutostart } from "./autostart";
 import { stateAction, stateLabel } from "./crossStatus";
 import { buildDiagnosticBundle } from "./diagnostics";
+import { beginFeedback, endFeedback, markBootInteractive, buildPerformanceReport, installPerformanceBridge, beginEventIngest, endEventIngest } from "./performanceMetrics";
 import { eventInRange, type EventTimeRange } from "./eventFilter";
 import { canExportSnapshot, canPauseCapture, roleCan } from "./domain";
 import { clearLegalStatus, readLegalStatus, saveLegalStatus, type LegalStatus } from "./firstRun";
@@ -102,6 +104,34 @@ export default function App() {
       .catch(() => undefined);
     return () => {
       active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      const elapsed = markBootInteractive();
+      if (hasTauriRuntime()) {
+        void invoke("record_boot_metric", { elapsedMs: elapsed }).catch(() => undefined);
+      }
+    });
+    const onPointerDown = () => {
+      const startedAt = beginFeedback();
+      requestAnimationFrame(() => endFeedback(startedAt));
+    };
+    const onIngest = (raw: Event) => {
+      const detail = (raw as CustomEvent<{ event?: SecurityEvent; receivedAt?: number }>).detail;
+      if (!detail?.event) return;
+      const receivedAt = beginEventIngest(detail.receivedAt);
+      setEvents((current) => [detail.event as SecurityEvent, ...current]);
+      requestAnimationFrame(() => endEventIngest(receivedAt));
+    };
+    installPerformanceBridge(window);
+    window.addEventListener("pointerdown", onPointerDown, { passive: true });
+    window.addEventListener("quietsentry:event-ingest", onIngest);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("quietsentry:event-ingest", onIngest);
     };
   }, []);
 
@@ -1311,6 +1341,7 @@ function SettingsPage({
   onExportDiagnostics: () => void;
 }) {
   const quotaStatus = evaluateCacheQuota(prefs.cacheUsedGb, prefs.cacheQuotaGb, prefs.protectedGb ?? 0);
+  const [perf, setPerf] = useState(() => buildPerformanceReport());
   return (
     <>
       <div className="page-head">
@@ -1421,11 +1452,43 @@ function SettingsPage({
             </div>
           </div>
         </section>
+        <section className="panel settings-card" aria-labelledby="performanceSettingsTitle">
+          <h2 id="performanceSettingsTitle">性能自检</h2>
+          <p>门禁值来自 PRD 第 11 章；启动只测本进程首个可交互帧，事件不含设备到 Console 的网络段。</p>
+          <div className="perf-grid">
+            <span>冷启动</span>
+            <strong>{perf.startupMs === null ? "未采样" : `${perf.startupMs.toFixed(0)} ms`}</strong>
+            <span>交互反馈 P95</span>
+            <strong>{perf.feedback.count ? `${perf.feedback.p95.toFixed(0)} ms` : "未采样"}</strong>
+            <span>事件可见 P95</span>
+            <strong>{perf.event.count ? `${perf.event.p95.toFixed(0)} ms` : "未采样"}</strong>
+          </div>
+          <div className={`notice ${perf.pass ? "" : "warn"}`} role="status" aria-live="polite">
+            {perf.pass ? "本轮样本在预算内。" : "样本未全部达到门禁，不能据此宣称验收通过。"}
+          </div>
+          <div className="dialog-actions start">
+            <button className="button" type="button" onClick={() => setPerf(buildPerformanceReport())}>
+              刷新自检
+            </button>
+            <button
+              className="button"
+              type="button"
+              onClick={() => {
+                downloadText(
+                  "quietsentry-performance.json",
+                  JSON.stringify(buildPerformanceReport(), null, 2),
+                  "application/json;charset=utf-8",
+                );
+              }}
+            >
+              导出性能报告
+            </button>
+          </div>
+        </section>
       </div>
     </>
   );
 }
-
 function SettingRow({
   title,
   description,
