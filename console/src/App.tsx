@@ -15,6 +15,7 @@ import { evaluateCacheQuota, normalizeQuota } from "./cacheQuota";
 import { authorizationSummary, revokeAuthorization, seedAuthorizations, type RevokeResult } from "./authorization";
 import { auditToText, eventsToCsv } from "./exportStore";
 import { precheckPause } from "./pauseStore";
+import { notificationMessage, sendWindowsNotification } from "./notifications";
 import { eventInRange, type EventTimeRange } from "./eventFilter";
 import { canExportSnapshot, canPauseCapture, roleCan } from "./domain";
 import { clearLegalStatus, readLegalStatus, saveLegalStatus, type LegalStatus } from "./firstRun";
@@ -382,6 +383,16 @@ export default function App() {
     pushAudit(label, prefs[key] ? "已关闭" : "已开启");
   };
 
+  const testNotification = async () => {
+    const result = await sendWindowsNotification(
+      prefs.notifications,
+      "QuietSentry 测试通知",
+      "系统通知通道可用；关闭窗口后应用仍驻留托盘。",
+    );
+    showToast(notificationMessage(result));
+    pushAudit("测试 Windows 本地通知", result.shown ? "已发送" : `回退：${result.reason}`);
+  };
+
   const approveLegalUse = () => {
     saveLegalStatus("accepted");
     setLegalStatus("accepted");
@@ -508,6 +519,7 @@ export default function App() {
               auditCount={audit.length}
               auditStore={auditStore}
               onToggle={toggleSetting}
+              onTestNotification={() => void testNotification()}
               onQuota={(value) => setPrefs((current) => ({ ...current, cacheQuotaGb: normalizeQuota(value) }))}
               onClearCache={() => {
                 setPrefs((current) => ({ ...current, cacheUsedGb: 1.2 }));
@@ -1237,6 +1249,7 @@ function SettingsPage({
   auditCount,
   auditStore,
   onToggle,
+  onTestNotification,
   onQuota,
   onClearCache,
   onExportAudit,
@@ -1246,6 +1259,7 @@ function SettingsPage({
   auditCount: number;
   auditStore: AuditStoreInfo | null;
   onToggle: (key: "startAtLogin" | "notifications") => void;
+  onTestNotification: () => void;
   onQuota: (value: number) => void;
   onClearCache: () => void;
   onExportAudit: () => void;
@@ -1275,6 +1289,9 @@ function SettingsPage({
               <span>系统通知被拒绝时，应用内仍保留事件</span>
             </div>
             <span className="badge ok">始终可用</span>
+            <button className="button" type="button" onClick={onTestNotification}>
+              测试通知
+            </button>
           </div>
         </section>
         <section className="panel settings-card" aria-labelledby="storageSettingsTitle">

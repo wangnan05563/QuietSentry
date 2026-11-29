@@ -4,6 +4,7 @@ mod cert_pin;
 mod credentials;
 mod discovery;
 mod model;
+mod notifications;
 mod pairing;
 mod pause;
 mod reconnect;
@@ -81,6 +82,7 @@ pub fn run() {
             cert_pin::verify_certificate_pin,
             stream::mjpeg_endpoint,
             snapshot::save_snapshot,
+            notifications::send_windows_notification,
             reconnect::stream_backoff,
             transport::transport_policy
         ])
