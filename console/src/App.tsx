@@ -12,7 +12,7 @@ import { eventTypeLabels, initialDevices, initialEvents, roleLabels, stateLabels
 import { buildClipManifest, buildPreludePlan, concatOrder } from "./clipStore";
 import { saveSnapshot, snapshotReason } from "./snapshotStore";
 import { evaluateCacheQuota, normalizeQuota } from "./cacheQuota";
-import { authorizationSummary, seedAuthorizations } from "./authorization";
+import { authorizationSummary, revokeAuthorization, seedAuthorizations, type RevokeResult } from "./authorization";
 import { auditToText, eventsToCsv } from "./exportStore";
 import { precheckPause } from "./pauseStore";
 import { eventInRange, type EventTimeRange } from "./eventFilter";
@@ -339,6 +339,25 @@ export default function App() {
       });
   };
 
+  const handleRevokeAuthorization = (device: Device, result: RevokeResult) => {
+    pushAudit(`撤销授权 · ${device.name}`, `${result.removed.label} / ${result.code}`, result.message);
+    setDevices((current) =>
+      current.map((item) =>
+        item.id === device.id
+          ? {
+              ...item,
+              authorizedCount: Math.max(0, item.authorizedCount - 1),
+              state: result.disconnect ? "offline" : item.state,
+            }
+          : item,
+      ),
+    );
+    if (result.disconnect && hasTauriRuntime()) {
+      void removeDeviceCredential(String(device.id)).catch(() => undefined);
+    }
+    showToast(`${device.name}：${result.message}`);
+  };
+
   const confirmPause = async () => {
     if (modal?.kind !== "pause") return;
     const device = modal.device;
@@ -537,7 +556,7 @@ export default function App() {
         <PauseDialog device={modal.device} onClose={() => setModal(null)} onConfirm={confirmPause} />
       )}
       {modal?.kind === "auth" && (
-        <AuthorizationDialog device={modal.device} onClose={() => setModal(null)} />
+        <AuthorizationDialog device={modal.device} onClose={() => setModal(null)} onRevoke={handleRevokeAuthorization} />
       )}
       {modal?.kind === "event" && (
         <EventDialog
@@ -1701,8 +1720,21 @@ function AddDeviceDialog({
   );
 }
 
-function AuthorizationDialog({ device, onClose }: { device: Device; onClose: () => void }) {
-  const records = seedAuthorizations(device.id, device.authorizedCount);
+function AuthorizationDialog({
+  device,
+  onClose,
+  onRevoke,
+}: {
+  device: Device;
+  onClose: () => void;
+  onRevoke: (device: Device, result: RevokeResult) => void;
+}) {
+  const [records, setRecords] = useState(() => seedAuthorizations(device.id, device.authorizedCount));
+  const revoke = (id: string) => {
+    const result = revokeAuthorization(records, id);
+    setRecords(result.remaining);
+    onRevoke(device, result);
+  };
   return (
     <ModalFrame title={`${device.name} · 授权身份`} onClose={onClose} wide>
       <div className="dialog-body">
@@ -1725,6 +1757,7 @@ function AuthorizationDialog({ device, onClose }: { device: Device; onClose: () 
                 <th scope="col">角色</th>
                 <th scope="col">状态</th>
                 <th scope="col">有效期</th>
+                <th scope="col"><span className="sr-only">操作</span></th>
               </tr>
             </thead>
             <tbody>
@@ -1734,6 +1767,11 @@ function AuthorizationDialog({ device, onClose }: { device: Device; onClose: () 
                   <td>{roleLabels[record.role]}</td>
                   <td>{record.current ? "当前本机" : "已授权"}</td>
                   <td>{record.expiresAt ?? "长期（由设备端管理）"}</td>
+                  <td>
+                    <button className="mini-button" type="button" onClick={() => revoke(record.id)}>
+                      撤销
+                    </button>
+                  </td>
                 </tr>
               ))}
             </tbody>
