@@ -5,25 +5,56 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$process = Get-Process -Name $ProcessName -ErrorAction Stop | Select-Object -First 1
+$main = Get-Process -Name $ProcessName -ErrorAction Stop | Select-Object -First 1
+$mainStartedAt = $main.StartTime.AddSeconds(-5)
 $cores = [Environment]::ProcessorCount
 $duration = [TimeSpan]::FromMinutes($DurationMinutes)
 $samples = New-Object System.Collections.Generic.List[object]
-$lastCpu = $process.TotalProcessorTime
+
+function Get-CpuByPid([object[]]$Processes) {
+  $map = @{}
+  foreach ($proc in $Processes) { $map[$proc.Id] = $proc.TotalProcessorTime.TotalSeconds }
+  return $map
+}
+
+function Get-ProcessTree([System.Diagnostics.Process]$Main) {
+  # Tauri WebView2 children share the app start window and are not discoverable
+  # through .NET Process.Parent; include msedgewebview2 instances started with the app.
+  $tree = @($Main)
+  $tree += @(Get-Process -Name msedgewebview2 -ErrorAction SilentlyContinue | Where-Object { $_.StartTime -ge $mainStartedAt })
+  return $tree
+}
+
+$tree = Get-ProcessTree $main
+$lastCpuByPid = Get-CpuByPid $tree
 $lastAt = [DateTime]::UtcNow
 $startedAt = [DateTime]::UtcNow
+$lastTreeRefresh = $startedAt
 
-while (([DateTime]::UtcNow - $startedAt) -lt $duration) {
+while (([DateTime]::UtcNow) -lt $startedAt.Add($duration)) {
   Start-Sleep -Seconds $IntervalSeconds
-  $process.Refresh()
-  if ($process.HasExited) { throw "进程已退出，资源采样中止。" }
+  if (([DateTime]::UtcNow - $lastTreeRefresh).TotalSeconds -ge 60) {
+    $tree = Get-ProcessTree $main
+    $lastTreeRefresh = [DateTime]::UtcNow
+  }
+  $live = @($tree | Where-Object { -not $_.HasExited })
+  if (-not $live.Count) { throw "进程已退出，资源采样中止。" }
   $now = [DateTime]::UtcNow
-  $cpuSeconds = ($process.TotalProcessorTime - $lastCpu).TotalSeconds
+  $cpuByPid = Get-CpuByPid $live
+  $cpuSeconds = 0.0
+  foreach ($pidValue in $cpuByPid.Keys) {
+    if ($lastCpuByPid.ContainsKey($pidValue)) { $cpuSeconds += [Math]::Max(0, $cpuByPid[$pidValue] - $lastCpuByPid[$pidValue]) }
+  }
   $elapsed = ($now - $lastAt).TotalSeconds
   $cpuPercent = if ($elapsed -gt 0) { ($cpuSeconds / $elapsed / $cores) * 100 } else { 0 }
-  $workingSetMb = [Math]::Round($process.WorkingSet64 / 1MB, 1)
-  $samples.Add([pscustomobject]@{ at = $now.ToString("o"); cpuPercent = [Math]::Round($cpuPercent, 2); workingSetMb = $workingSetMb })
-  $lastCpu = $process.TotalProcessorTime
+  $workingSetMb = [Math]::Round((($live | Measure-Object WorkingSet64 -Sum).Sum) / 1MB, 1)
+  $samples.Add([pscustomobject]@{
+    at = $now.ToString("o")
+    cpuPercent = [Math]::Round($cpuPercent, 2)
+    workingSetMb = $workingSetMb
+    processCount = $live.Count
+  })
+  $lastCpuByPid = $cpuByPid
   $lastAt = $now
 }
 
@@ -35,9 +66,11 @@ $maxCpu = if ($sortedCpu.Count) { $sortedCpu[-1].cpuPercent } else { 0 }
 $maxMem = if ($sortedMem.Count) { $sortedMem[-1].workingSetMb } else { 0 }
 $report = [ordered]@{
   process = $ProcessName
+  scope = "main + msedgewebview2 siblings started together (webview process tree)"
   cores = $cores
   durationMinutes = $DurationMinutes
   samples = $samples.Count
+  processCount = ($samples | Select-Object -Last 1).processCount
   avgCpuPercent = $avgCpu
   p95CpuPercent = $p95Cpu
   maxCpuPercent = $maxCpu
@@ -47,3 +80,6 @@ $report = [ordered]@{
 }
 $report | ConvertTo-Json -Depth 4
 $samples | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath (Join-Path $PSScriptRoot "resource-samples.json") -Encoding UTF8
+
+
+
