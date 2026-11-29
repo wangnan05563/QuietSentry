@@ -1330,6 +1330,13 @@ function SettingsPage({
           <SettingRow title="Windows 本地通知" description="应用退出或电脑睡眠后不提供云端推送" checked={prefs.notifications} onChange={() => onToggle("notifications")} />
           <div className="setting-row">
             <div className="setting-copy">
+              <strong>签名安装与升级</strong>
+              <span>仅 HTTPS 分发，校验 SHA-256 与 Updater 签名；拒绝降级，安装前保存状态并提示应用退出</span>
+            </div>
+            <span className="badge warn">等待发布证书</span>
+          </div>
+          <div className="setting-row">
+            <div className="setting-copy">
               <strong>事件中心回退</strong>
               <span>系统通知被拒绝时，应用内仍保留事件</span>
             </div>
