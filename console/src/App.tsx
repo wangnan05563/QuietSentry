@@ -16,6 +16,7 @@ import { authorizationSummary, revokeAuthorization, seedAuthorizations, type Rev
 import { auditToText, eventsToCsv } from "./exportStore";
 import { precheckPause } from "./pauseStore";
 import { notificationMessage, sendWindowsNotification } from "./notifications";
+import { autostartMessage, readAutostartStatus, setAutostart } from "./autostart";
 import { eventInRange, type EventTimeRange } from "./eventFilter";
 import { canExportSnapshot, canPauseCapture, roleCan } from "./domain";
 import { clearLegalStatus, readLegalStatus, saveLegalStatus, type LegalStatus } from "./firstRun";
@@ -89,6 +90,18 @@ export default function App() {
   });
   const toastTimer = useRef<number | null>(null);
   const localAuditId = useRef(-1);
+
+  useEffect(() => {
+    let active = true;
+    void readAutostartStatus()
+      .then((status) => {
+        if (active) setPrefs((current) => ({ ...current, startAtLogin: status.enabled }));
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const showToast = useCallback((message: string) => {
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
@@ -376,9 +389,23 @@ export default function App() {
     showToast(`${device.name}：已确认暂停采集。恢复必须在 Android 本机完成。`);
   };
 
-  const toggleSetting = (key: "startAtLogin" | "notifications") => {
+  const toggleSetting = async (key: "startAtLogin" | "notifications") => {
+    if (key === "startAtLogin") {
+      const target = !prefs.startAtLogin;
+      try {
+        const status = await setAutostart(target);
+        setPrefs((current) => ({ ...current, startAtLogin: status.enabled }));
+        showToast(autostartMessage(status));
+        pushAudit("开机启动", status.enabled ? "已注册" : "已移除", status.reason);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        showToast(`开机启动设置失败：${message}`);
+        pushAudit("开机启动", "失败", message);
+      }
+      return;
+    }
     setPrefs((current) => ({ ...current, [key]: !current[key] }));
-    const label = key === "startAtLogin" ? "开机启动" : "Windows 本地通知";
+    const label = "Windows 本地通知";
     showToast(`${label}${prefs[key] ? "已关闭" : "已开启"}。`);
     pushAudit(label, prefs[key] ? "已关闭" : "已开启");
   };

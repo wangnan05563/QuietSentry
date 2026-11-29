@@ -1,5 +1,6 @@
 mod addressing;
 mod audit;
+mod autostart;
 mod cert_pin;
 mod credentials;
 mod discovery;
@@ -83,6 +84,8 @@ pub fn run() {
             stream::mjpeg_endpoint,
             snapshot::save_snapshot,
             notifications::send_windows_notification,
+            autostart::autostart_status,
+            autostart::set_autostart,
             reconnect::stream_backoff,
             transport::transport_policy
         ])
