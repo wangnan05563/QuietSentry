@@ -151,7 +151,7 @@ for (let i = 0; i < 20; i += 1) {
 
 const result = {
   generatedAt: new Date().toISOString(),
-  mode: "Edge/CDP on Vite dev server",
+  mode: "Edge/CDP on Vite preview build",
   feedback: measured.report.feedback,
   event: measured.report.event,
   nfr09Pass: measured.report.feedback.count === 100 && measured.report.feedback.p95 <= 100 && measured.report.feedback.max <= 300,
