@@ -7,6 +7,7 @@ mod model;
 mod pairing;
 mod reconnect;
 mod security;
+mod snapshot;
 mod stream;
 mod transport;
 
@@ -35,6 +36,7 @@ pub fn run() {
             pairing::validate_pairing_claim,
             cert_pin::verify_certificate_pin,
             stream::mjpeg_endpoint,
+            snapshot::save_snapshot,
             reconnect::stream_backoff,
             transport::transport_policy
         ])

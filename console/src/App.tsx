@@ -10,6 +10,7 @@ import { validatePairingClaim, type PairingClaim } from "./pairingStore";
 import { buildMjpegEndpoint, streamProfile } from "./streamStore";
 import { eventTypeLabels, initialDevices, initialEvents, roleLabels, stateLabels } from "./data";
 import { buildClipManifest, buildPreludePlan, concatOrder } from "./clipStore";
+import { saveSnapshot, snapshotReason } from "./snapshotStore";
 import { eventInRange, type EventTimeRange } from "./eventFilter";
 import { canExportSnapshot, canPauseCapture, roleCan } from "./domain";
 import { clearLegalStatus, readLegalStatus, saveLegalStatus, type LegalStatus } from "./firstRun";
@@ -155,7 +156,7 @@ export default function App() {
     );
   };
 
-  const handleSnapshot = (device: Device) => {
+  const handleSnapshot = async (device: Device) => {
     if (device.state === "offline") {
       showToast(`${device.name}：设备离线，无法保存新快照。`);
       pushAudit(`保存快照 · ${device.name}`, "失败：设备离线");
@@ -166,8 +167,16 @@ export default function App() {
       pushAudit(`保存快照 · ${device.name}`, "拒绝：角色无导出权限");
       return;
     }
-    showToast(`${device.name}：快照已保存到应用数据目录。`);
-    pushAudit(`保存快照 · ${device.name}`);
+    const stamp = new Date().toLocaleString("zh-CN", { hour12: false });
+    try {
+      const receipt = await saveSnapshot(device.name, stamp, "");
+      showToast(`${device.name}：快照已保存到 ${receipt.path}`);
+      pushAudit(`保存快照 · ${device.name}`, receipt.filename);
+    } catch (error) {
+      const reason = snapshotReason(error);
+      showToast(`${device.name}：${reason}`);
+      pushAudit(`保存快照 · ${device.name}`, `失败：${reason}`);
+    }
   };
 
   const handleStreamToggle = (device: Device) => {
