@@ -11,6 +11,7 @@ import { buildMjpegEndpoint, streamProfile } from "./streamStore";
 import { eventTypeLabels, initialDevices, initialEvents, roleLabels, stateLabels } from "./data";
 import { buildClipManifest, buildPreludePlan, concatOrder } from "./clipStore";
 import { saveSnapshot, snapshotReason } from "./snapshotStore";
+import { precheckPause } from "./pauseStore";
 import { eventInRange, type EventTimeRange } from "./eventFilter";
 import { canExportSnapshot, canPauseCapture, roleCan } from "./domain";
 import { clearLegalStatus, readLegalStatus, saveLegalStatus, type LegalStatus } from "./firstRun";
@@ -352,10 +353,11 @@ export default function App() {
   const confirmPause = async () => {
     if (modal?.kind !== "pause") return;
     const device = modal.device;
-    if (!canPauseCapture(device)) {
+    const authorization = await precheckPause(device.role, device.state);
+    if (!authorization.allowed) {
       setModal(null);
-      pushAudit(`暂停采集 · ${device.name}`, "拒绝：非 Owner 或设备非在线");
-      showToast(`${device.name}：当前角色无暂停权限，操作已在命令层拒绝。`);
+      pushAudit(`暂停采集 · ${device.name}`, `拒绝：${authorization.code}`);
+      showToast(`${device.name}：${authorization.message}`);
       return;
     }
     await new Promise((resolve) => window.setTimeout(resolve, 700));

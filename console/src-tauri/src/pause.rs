@@ -1,0 +1,111 @@
+use serde::Serialize;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PauseRole {
+    Owner,
+    Member,
+    Guest,
+}
+
+impl PauseRole {
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "Owner" => Some(Self::Owner),
+            "Member" => Some(Self::Member),
+            "Guest" => Some(Self::Guest),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PauseRequest {
+    pub endpoint: String,
+    pub method: &'static str,
+    pub requires_local_recovery: bool,
+}
+
+#[derive(Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PauseAuthorization {
+    pub allowed: bool,
+    pub code: &'static str,
+    pub message: String,
+}
+
+/// 仅 Owner 可在在线设备上发起暂停；恢复永远只能 Android 本机确认。
+pub fn authorize_pause(role: PauseRole, device_state: &str) -> PauseAuthorization {
+    if role != PauseRole::Owner {
+        return PauseAuthorization {
+            allowed: false,
+            code: "owner_required",
+            message: "只有 Owner 可以暂停采集；当前角色仅可查看。".to_string(),
+        };
+    }
+    if device_state != "online" {
+        return PauseAuthorization {
+            allowed: false,
+            code: "device_not_online",
+            message: format!("设备状态为 {device_state}，只有在线设备可以请求暂停。"),
+        };
+    }
+    PauseAuthorization {
+        allowed: true,
+        code: "ok",
+        message: "允许发起暂停；必须轮询 /api/status 确认 paused=true。".to_string(),
+    }
+}
+
+pub fn pause_request(host: &str, port: u16) -> Result<PauseRequest, String> {
+    if host.trim().is_empty() {
+        return Err("host_required: 设备地址为空".to_string());
+    }
+    if !(1..=65535).contains(&port) {
+        return Err("port_invalid: 设备端口无效".to_string());
+    }
+    if matches!(port, 80 | 8080) {
+        return Err("http_only: 不允许向 HTTP-only 端口发送暂停指令".to_string());
+    }
+    Ok(PauseRequest {
+        endpoint: format!("https://{host}:{port}/api/pause"),
+        method: "POST",
+        requires_local_recovery: true,
+    })
+}
+
+#[tauri::command]
+pub fn pause_precheck(role: String, device_state: String) -> Result<PauseAuthorization, String> {
+    let parsed = PauseRole::parse(&role).ok_or_else(|| format!("invalid_role: 未知角色 {role}"))?;
+    Ok(authorize_pause(parsed, &device_state))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn owner_online_can_pause() {
+        let verdict = authorize_pause(PauseRole::Owner, "online");
+        assert!(verdict.allowed);
+        assert_eq!(verdict.code, "ok");
+    }
+
+    #[test]
+    fn offline_paused_or_other_state_rejected() {
+        for state in ["offline", "paused", "masked", "auth_expired", "insecure"] {
+            let verdict = authorize_pause(PauseRole::Owner, state);
+            assert!(!verdict.allowed);
+            assert_eq!(verdict.code, "device_not_online");
+        }
+    }
+
+    #[test]
+    fn pause_request_requires_https_port() {
+        let request = pause_request("192.168.1.42", 8443).unwrap();
+        assert_eq!(request.endpoint, "https://192.168.1.42:8443/api/pause");
+        assert!(request.requires_local_recovery);
+        assert!(pause_request("192.168.1.42", 8080).unwrap_err().starts_with("http_only"));
+        assert!(pause_request("", 8443).unwrap_err().starts_with("host_required"));
+    }
+}

@@ -5,6 +5,7 @@ mod credentials;
 mod discovery;
 mod model;
 mod pairing;
+mod pause;
 mod reconnect;
 mod security;
 mod snapshot;
@@ -34,6 +35,7 @@ pub fn run() {
             discovery::discover_devices,
             addressing::probe_manual_target,
             pairing::validate_pairing_claim,
+            pause::pause_precheck,
             cert_pin::verify_certificate_pin,
             stream::mjpeg_endpoint,
             snapshot::save_snapshot,
