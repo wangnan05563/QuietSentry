@@ -80,11 +80,22 @@ if ($sdkLib) {
 # ---------- 3. 产物目录 ----------
 $targetDir = $null
 try {
-    $meta = & cargo metadata --format-version 1 --no-deps --manifest-path (Join-Path $PSScriptRoot '..\src-tauri\Cargo.toml') --quiet | ConvertFrom-Json
-    $targetDir = $meta.target_directory
+    # cargo 只从当前工作目录向上查找 .cargo/config.toml，与 --manifest-path 无关。
+    # 本脚本可能从任意目录调用，必须先切到 console/，否则 target-dir 会退回
+    # src-tauri\target 默认值，掩盖外置配置没有生效的事实。
+    Push-Location (Split-Path -Parent $PSScriptRoot)
+    try {
+        $meta = & cargo metadata --format-version 1 --no-deps --manifest-path src-tauri\Cargo.toml --quiet | ConvertFrom-Json
+        $targetDir = $meta.target_directory
+    } finally {
+        Pop-Location
+    }
 } catch { }
 if ($targetDir) {
     Write-Ok "Rust 产物目录 $targetDir"
+    if ($targetDir -like '*console\src-tauri\target*') {
+        Write-Host "  ..  产物落在仓库内默认位置：外置配置 console\.cargo\config.toml 未生效" -ForegroundColor Yellow
+    }
 } else {
     Write-Host "  ..  无法解析 cargo 产物目录（cargo 不可用？）" -ForegroundColor Yellow
 }
