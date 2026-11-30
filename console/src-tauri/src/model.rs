@@ -1,3 +1,7 @@
+// 模型层：类型契约由单元测试锁定（serde 命名、校验规则），设备记录/事件缓存
+// 等命令将在后续任务接线。接线完成前对非测试构建放宽 dead_code，接线后删除本行。
+#![allow(dead_code)]
+
 use serde::{Deserialize, Serialize};
 
 pub fn valid_device_id(value: &str) -> bool {

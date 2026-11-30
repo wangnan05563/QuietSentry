@@ -21,12 +21,15 @@ pub struct PairingClaim {
     pub one_time: bool,
 }
 
+// 配对失败记账：限制同一目标的连续失败次数，配对限流任务接线后启用。
+#[allow(dead_code)]
 #[derive(Debug, Clone)]
 pub struct PairingAttemptBook {
     failures: HashMap<String, u32>,
     max_failures: u32,
 }
 
+#[allow(dead_code)]
 impl PairingAttemptBook {
     pub fn new(max_failures: u32) -> Self {
         Self { failures: HashMap::new(), max_failures }

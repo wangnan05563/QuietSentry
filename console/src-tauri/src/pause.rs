@@ -57,6 +57,8 @@ pub fn authorize_pause(role: PauseRole, device_state: &str) -> PauseAuthorizatio
     }
 }
 
+// 组装暂停请求端点：暂停下发任务接线后启用（PauseRequest 随之启用）。
+#[allow(dead_code)]
 pub fn pause_request(host: &str, port: u16) -> Result<PauseRequest, String> {
     if host.trim().is_empty() {
         return Err("host_required: 设备地址为空".to_string());
@@ -101,6 +103,8 @@ pub struct PausePollStep {
 }
 
 /// 解析设备 /api/status：只有 paused=true 才算成功；not running 不能伪装成功。
+/// 暂停轮询任务接线后启用（PauseObservation/PausePollStep/轮询常量随之启用）。
+#[allow(dead_code)]
 pub fn evaluate_pause_status(body: &str, elapsed_ms: u64) -> PausePollStep {
     let expired = elapsed_ms >= PAUSE_POLL_TIMEOUT_MS;
     let parsed = serde_json::from_str::<serde_json::Value>(body).ok();

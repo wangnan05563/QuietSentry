@@ -33,12 +33,15 @@ pub fn build_mjpeg_endpoint(host: &str, port: u16, stream: &str) -> Result<Mjpeg
     })
 }
 
+// MJPEG 分帧解析器：单元测试已锁定跨 chunk 分帧行为，流式拉流任务接线后启用。
+#[allow(dead_code)]
 #[derive(Debug, Default)]
 pub struct MjpegBoundaryParser {
     boundary: Vec<u8>,
     buffer: Vec<u8>,
 }
 
+#[allow(dead_code)]
 impl MjpegBoundaryParser {
     pub fn new(boundary: &str) -> Self {
         Self {

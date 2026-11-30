@@ -69,6 +69,8 @@ pub fn evaluate_certificate_pin(expected: &str, observed: &str) -> CertificateVe
     }
 }
 
+// 指纹不匹配时是否允许用户显式确认后重连：证书固定任务接线后启用。
+#[allow(dead_code)]
 pub fn allow_repin(verdict: &CertificateVerdict, explicit_user_confirmation: bool) -> bool {
     !verdict.trusted && verdict.requires_user_reverification && explicit_user_confirmation
 }
