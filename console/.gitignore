@@ -1,8 +1,13 @@
 node_modules/
 dist/
 dist-exe/
+# Rust 产物已由 .cargo/config.toml 外置到公共构建缓存盘，这里只兜底配置缺失的情况
 src-tauri/target/
 src-tauri/gen/
+# 本机路径相关：target-dir 指向哪块盘由各机器自己决定，配置不入库
+.cargo/config.toml
+src-tauri/.cargo/config.toml
+# 历史遗留的本地工具链缓存与临时工作目录，出现即视为残留
 .cargo-home/
 .winsdk/
 .toolchain/

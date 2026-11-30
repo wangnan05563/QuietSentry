@@ -16,11 +16,27 @@ if ([string]::IsNullOrWhiteSpace($UpdaterPrivateKey)) {
 $console = Split-Path -Parent $PSScriptRoot
 Push-Location $console
 try {
+  # 先确认原生工具链齐备：缺 Windows SDK 时 cargo 要到链接阶段才报
+  # LNK1181: 无法打开输入文件"kernel32.lib"，前面几分钟编译全白费。
+  & (Join-Path $PSScriptRoot 'check-build-env.ps1')
+
   $env:TAURI_SIGNING_PRIVATE_KEY = $UpdaterPrivateKey
   npm run tauri build -- --bundles nsis,msi
   if ($LASTEXITCODE -ne 0) { throw "Tauri 构建失败，保留旧版本。" }
 
-  $candidates = Get-ChildItem -Path (Join-Path $console "src-tauri\target\release\bundle") -Recurse -File |
+  # 产物目录不再固定为 src-tauri\target：cargo 的 target-dir 已由
+  # console/.cargo/config.toml 指到公共构建缓存盘。这里向 cargo 要真实路径，
+  # 避免改配置后脚本还在老地方找安装包。
+  $targetDir = $null
+  try {
+    $meta = & cargo metadata --format-version 1 --no-deps --manifest-path (Join-Path $console "src-tauri\Cargo.toml") --quiet | ConvertFrom-Json
+    $targetDir = $meta.target_directory
+  } catch {
+    $targetDir = $null
+  }
+  if (-not $targetDir) { $targetDir = Join-Path $console "src-tauri\target" }
+
+  $candidates = Get-ChildItem -Path (Join-Path $targetDir "release\bundle") -Recurse -File |
     Where-Object { $_.Extension -in ".msi", ".exe" -and $_.Name -notmatch "\.sig$" }
   if (-not $candidates) { throw "未找到 NSIS/MSI 安装包，构建产物不完整。" }
 

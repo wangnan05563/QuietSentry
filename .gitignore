@@ -39,3 +39,14 @@ captures/
 # 系统与编辑器临时文件
 .DS_Store
 Thumbs.db
+
+# ---------- 构建、验证与清理过程产物 ----------
+# 清理审计与报告；cleanup-config.yaml 是规则配置，仍需入库
+/cleanup-logs/
+/.cleanup-quarantine/
+
+# console 侧工具链/包缓存残留：工具链本体与下载缓存应放全局
+# （~/.cargo、rustup、GRADLE_USER_HOME、E:\Android），不得在工作空间里再存一份
+/console/.cargo-home/
+/console/.winsdk/
+/console/.toolchain/

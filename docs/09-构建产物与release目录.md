@@ -138,3 +138,52 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\clean.ps1
   但不会更新顶层交付物；需要安装或发布前，请先运行上面的构建入口。
 - 首次改用新布局时，历史残留的 `app/build`、`.gradle`、`.kotlin`、`.scannerwork` 不会被自动迁移，
   执行一次 `scripts\清理构建产物.bat` 即可清干净。
+
+## 7 console（Tauri / Rust）侧：工具链归属与产物位置
+
+Android 侧的原则是「工具全局、产物收口、整目录可删」。console 侧此前违反了这一条，已按同一原则整改。
+
+| 类别 | 归属 | 位置 |
+| --- | --- | --- |
+| JDK 17 / Android SDK / Gradle 发行版 | 全局公共目录 | `E:\Android\jdk17`、`E:\Android\sdk`、`E:\Android\gradle-8.9` |
+| Gradle 依赖缓存 | 全局共用（多项目共享） | `GRADLE_USER_HOME=D:\code\Data_Gradle` |
+| Gradle 项目缓存 / Kotlin 会话缓存 | 项目内可删产物 | `release/.build/gradle`、`release/.build/kotlin` |
+| Rust 工具链（rustup/cargo） | 全局公共目录 | `~/.rustup`、`~/.cargo` |
+| Rust `target`（编译产物） | 公共构建缓存盘，按项目分目录 | `D:\code\build-cache\quietsentry-console\target` |
+| 前端依赖 | 项目内（npm 要求，无法共享） | `console/node_modules` |
+| 前端构建产物 | 项目内可删产物 | `console/dist`、`console/dist-exe` |
+
+### 7.1 target 目录外置
+
+`console/.cargo/config.toml` 与 `console/src-tauri/.cargo/config.toml` 各放一份同名配置，
+`[build] target-dir` 指向公共缓存盘。
+
+两份必须同时存在：cargo 只从**当前工作目录**向上查找 `.cargo/config.toml`，不看
+`--manifest-path` 所在目录。`npm run tauri *` 的工作目录是 `console/`，
+`cd src-tauri && cargo *` 的工作目录是 `console/src-tauri/`，两条路径各需要一份。
+
+不要用符号链接把 target 搬到别的盘：此前 `src-tauri/target` 曾是指向 `C:\Temp\qs-target2`
+的软链接，目标目录被删后链接悬空（且 MSYS 风格路径 `/c/Temp/...` 原生工具无法解析），
+下一次 `cargo build` 直接失败。配置项由 cargo 自己解析，不存在这个问题。
+
+相关脚本不再硬编码产物路径：`console/scripts/build-signed.ps1` 改为向
+`cargo metadata` 查询 `target_directory`，配置换盘后无需改脚本。
+
+### 7.2 已清理的历史残留
+
+| 目录 | 大小 | 性质 | 处置 |
+| --- | --- | --- | --- |
+| `console/.cargo-home` | 901 MB | 本地 `CARGO_HOME` 覆盖产生的 registry 缓存，与全局 `~/.cargo` 重复 | 删除，回归全局缓存 |
+| `console/.winsdk` | 861 MB | 非 MSVC（gnu）目标编译时 `windows` crate 拉取的 `microsoft.windows.sdk.cpp` NuGet 包 | 删除；默认工具链已为 msvc |
+| `console/.toolchain` | 277 MB | 名字是工具链，实际是 T06700–T06736 的任务日志、浏览器 profile、临时探针脚本 | result 文档与证据归档到 `QuietSentry-archive/console-tasks`，其余删除 |
+| `verify-output/`（根） | 180 MB | 设备验证采样与旧 APK | 整体移出到 `QuietSentry-archive/verify-output-20261130` |
+
+`cleanup-config.yaml` 原先把这三个目录写进 `preserve_roots`，等于让清理脚本把它们当资产保护，
+是它们反复长回来的根因；现已移出保留清单，并改为 `cache_dirs` 规则。
+
+### 7.3 console/package.json 的自引用依赖
+
+原依赖 `"quiet-sentry": "file:.."` 把仓库根当成 npm 包，在 `node_modules/quiet-sentry`
+下建了一个指向整个工作空间的软链接。Vite / tsc 解析依赖时会顺着它扫到仓库根，
+把 Android 源码、构建缓存一并纳入扫描范围。该依赖没有任何代码引用，已删除。
+

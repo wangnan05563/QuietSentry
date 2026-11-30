@@ -1,0 +1,255 @@
+workspace:
+  root: "."
+  script_dir: "scripts"
+  docs_dir: "docs"
+  logs_dir: "cleanup-logs"
+  frontend_dir: "console"
+  # 扫描面只覆盖「可重建产物」目录。Gradle 项目缓存已随 qs.buildDir 收进
+  # release/.build，工作空间根下不再产生 .gradle；Rust target 已外置到公共缓存盘。
+  scan_roots:
+    - "release/.build"
+    - "console/dist"
+    - "console/verify-output"
+
+root_allowlist:
+  extensions: [".md", ".json", ".properties", ".example", ".html", ".kts", ".jks"]
+  files: ["README.md", "LICENSE", "package.json", "package-lock.json", ".gitignore", "cleanup-config.yaml"]
+  allowed_root_scripts: []
+
+preserve_roots:
+  - "app/src/"
+  - "console/src/"
+  - "console/src-tauri/src/"
+  - "console/scripts/"
+  - "docs/"
+  - "scripts/"
+  - "site/"
+  - "store/"
+  - "tools/"
+  - "verify-output/"
+  - "console/verify-output/"
+  - "console/dist-exe/"
+  - "console/node_modules/"
+
+preserve_paths:
+  dirs: []
+  files:
+    - "console/scripts/resource-samples.json"
+    - "console/scripts/startup-samples.json"
+  mirror_to_gitignore: false
+
+semantic_divergence:
+  enabled: true
+  ambiguous_names: ["build", "dist", "out", "target", "release", "bin"]
+  reference_sources:
+    extensions: [".json", ".kts", ".ts", ".rs", ".ps1", ".md"]
+    exclude_dirs: ["node_modules/", ".git/", "target/"]
+  diverge_signals: ["has_vcs_tracked_members", "contains_handwritten_file", "referenced_by_manifest"]
+  on_ambiguous: "review"
+  report_findings: true
+
+script_extensions: [".py", ".ps1", ".bat", ".sh", ".js", ".mjs"]
+script_exclude_dirs: ["src/", "tests/", "scripts/", "node_modules/"]
+
+garbage_patterns:
+  redirect_artifacts: []
+  tmp_suffixes: ["*.tmp", "*.bak", "*.orig", "*.swp"]
+  os_junk: ["Thumbs.db", ".DS_Store"]
+  build_intermediates: ["*.tsbuildinfo"]
+  test_outputs: []
+  coverage_artifacts: []
+  # 缓存类目录一律可删：工具链本体与包缓存应放全局（~/.cargo、rustup、GRADLE_USER_HOME），
+  # 不该在工作空间里再存一份。历史遗留曾出现 .cargo-home / .winsdk / .toolchain，
+  # 已经清理，这里保留规则防止再次长回来。
+  cache_dirs: [".gradle/", "console/.cargo-home/", "console/.winsdk/", "console/.toolchain/"]
+  cache_dir_subtree_exclusions: {}
+  runtime_logs: []
+  frontend_build_temp: ["console/dist/"]
+  tool_caches: []
+
+detection:
+  enabled: false
+  infer_confidence_threshold: 0.9
+  auto_add_inferred_to_gitignore: false
+
+actions:
+  tiers:
+    delete: {min_confidence: 0.95, method: remove, require_confirm: false}
+    quarantine: {min_confidence: 0.8, method: move, require_confirm: false}
+    review: {min_confidence: 0, method: report_only, require_confirm: true}
+  force_review_when: ["git_tracked", "in_preserve_roots", "in_preserve_paths", "ambiguous_dir_name", "is_data_store", "declared_dependency_dir"]
+
+quarantine:
+  enabled: true
+  dir: "D:/code/otherProjects/QuietSentry-cleanup-quarantine"
+  retention_hours: 168
+  recent_file_max_age_hours: 24
+  write_manifest: true
+  write_restore_script: true
+  manifest_fields: ["original_path", "size", "mtime", "sha256", "quarantined_at", "expires"]
+  gitignore: true
+  gitignore_pattern: "/.cleanup-quarantine/"
+
+evidence_gate:
+  enabled: true
+  applies_to_name_patterns: ["data", "*db*", "*store*", "*models*", "verify-output"]
+  required_checks: ["zero_code_reference", "content_inventory", "git_ignored", "explicit_user_confirm"]
+  on_insufficient_evidence: keep_and_report
+
+recovery:
+  enabled: true
+  irreversibility_factors: ["not_vcs_tracked", "no_snapshot_available", "delete_bypasses_trash"]
+  quarantine_if_factors_at_least: 2
+  on_irrecoverable: stop_and_report
+
+ignored_audit:
+  enabled: true
+  report_only: true
+  stale_days: 30
+  exclude_dirs: ["node_modules/", ".git/", ".cargo-home/", ".toolchain/", ".winsdk/"]
+
+diagnostics:
+  reference_scan:
+    enabled: true
+    extensions: [".json", ".kts", ".ts", ".tsx", ".rs", ".ps1", ".bat", ".md"]
+    exclude_dirs: ["node_modules/", ".git/", "dist/", "target/"]
+    exclude_self_output: true
+  encoding_check: {enabled: false, report_only: true}
+  config_drift_check:
+    enabled: true
+    checks: ["changelog_path_exists", "file_existence_checks_present"]
+    on_drift: report
+  path_normalization:
+    enabled: true
+    normalize: normcase_then_normpath
+    resolve_relative_against: workspace.root
+    duplicate_policy: item
+
+service_indicators:
+  pid_files: []
+  ports: [5173, 1420]
+  process_names: ["node", "java"]
+  command_line_probe:
+    enabled: true
+    include_patterns: ["QuietSentry", "quiet-sentry"]
+    exclude_patterns: ["qoder", "language server"]
+    on_unavailable: treat_as_unknown
+  file_occupancy_probes: [".gradle/file-system.probe", "console/dist/index.html", "console/tsconfig.app.tsbuildinfo", "console/tsconfig.node.tsbuildinfo"]
+  quiescence_evidence:
+    enabled: true
+    last_write_max_age_minutes: 30
+    ports_idle: true
+    require_exclusive_open: true
+    min_signals: 2
+
+stability_check:
+  enabled: true
+  wait_seconds: 5
+  max_recurrence: 1
+  recurrence_patterns: ["*.tsbuildinfo", ".gradle/"]
+  recurrence_action: warn
+  hold_queue_report: true
+
+sizing:
+  method: python_scandir
+  timeout_seconds: 120
+  continue_on_timeout: true
+  exclude_dirs: ["node_modules/", ".git/", ".cargo-home/", ".toolchain/", ".winsdk/"]
+
+capability_probe:
+  enabled: true
+  on_missing: report_and_degrade
+  probes:
+    - {name: hash_tool, fallback: python_hashlib}
+    - {name: vcs_cli, fallback: manual_review}
+  degraded_verification:
+    enabled: true
+    methods: [parse_check, targeted_unit_run, diff_against_baseline]
+    must_declare_gaps: true
+
+platform:
+  current: windows
+  file_hash:
+    windows: 'Get-FileHash -LiteralPath "{path}" -Algorithm SHA256'
+  remove_file:
+    windows: 'Remove-Item -LiteralPath "{path}" -Force'
+  remove_dir:
+    windows: 'Remove-Item -LiteralPath "{path}" -Recurse -Force'
+  file_occupancy_check:
+    windows: 'try { $s=[System.IO.File]::Open("{path}","Open","Read","None"); $s.Close(); "not locked" } catch { "locked" }'
+
+execution:
+  remove_method: platform_command
+  verify_without_bytecode: true
+  max_files_per_batch: 50
+  parallel_delete: false
+  locked_file_strategy: report
+  assert_exists_before_create: true
+  assert_target_absent_on_move: true
+  file_write_backend: tool
+
+audit:
+  hash_algorithm: sha256
+  targets_file: "cleanup-logs/cleanup-targets.txt"
+  backup_log_format: "cleanup-{YYYYMMDD-HHmmss}.log"
+  hash_dir_members: true
+  hash_policy:
+    quarantine: full
+    delete: full_or_sampled
+    full_max_bytes: 1048576
+  reverify_at_execute: true
+
+verification:
+  command: "npm --prefix console test"
+  venv_python: ""
+  file_existence_checks: ["build.gradle.kts", "settings.gradle.kts", "package.json", "console/package.json", "console/src-tauri/tauri.conf.json", "README.md"]
+  optional_generated_checks: [".gradle/", "console/dist/"]
+  on_failure: ["检查 cleanup-logs 中的哈希与隔离清单", "从隔离区恢复"]
+  test_command: "npm --prefix console test"
+  ignore_rule_checks: [".gradle/", "console/dist/", "console/*.tsbuildinfo", "cleanup-logs/"]
+
+report:
+  formats: [markdown, json]
+  output_dir: "cleanup-logs"
+  sections: [summary_before_after, by_category, disposition_buckets, not_cleaned_risky, recurrence_prevention, audit_trail, verification]
+  require_reason_for_skipped: true
+  filename_template: "cleanup-report-{YYYYMMDD}"
+  size_metric: logical_bytes
+  also_report_disk_usage: false
+  group_by: item
+  dedup_by: normalized_abs_path
+
+dependency_check:
+  enabled: true
+  auto_remove: false
+
+archive:
+  changelog_path: "docs/CHANGELOG.md"
+  gitignore_path: ".gitignore"
+  precommit_path: ".pre-commit-config.yaml"
+  auto_update_gitignore: true
+  auto_update_precommit: false
+  gitignore_group_comments: ["# ---------- 构建、验证与清理过程产物 ----------"]
+  anchor_ignore_untracked_leftovers: false
+  gitattributes_path: ".gitattributes"
+
+git_integration:
+  enabled: true
+  auto_commit: false
+  tracked_ignored_detect: "git ls-files -ci --exclude-standard"
+  tracked_ignored_disposition: report_only
+  commit_pathspec_only: true
+  wip_precheck: true
+
+safety:
+  require_stopped_service: true
+  dry_run: false
+  min_confidence_to_delete: 0.95
+  max_files_per_batch: 50
+  large_file_threshold_mb: 5
+  max_non_regenerable_share: 0
+  flatten_directories: true
+  empty_dir_cleanup: true
+  special_filename_handling: safe
+  verify_after_each_batch: true
+  soft_delete_suffix: ".trash"
