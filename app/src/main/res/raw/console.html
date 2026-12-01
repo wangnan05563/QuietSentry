@@ -2,16 +2,25 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>QuietSentry 控制台</title>
 <style>
   :root { color-scheme: dark; }
   body { margin: 0; background: #0f1115; color: #e6e8ec; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
-  header { padding: 16px 20px; border-bottom: 1px solid #232733; display: flex; align-items: center; gap: 12px; }
+  /* 安全区自适应：顶部为状态栏/刘海预留（env 不支持时回退 0，标准屏布局不变） */
+  header {
+    padding: calc(env(safe-area-inset-top, 0px) + 16px) calc(env(safe-area-inset-right, 0px) + 20px) 16px calc(env(safe-area-inset-left, 0px) + 20px);
+    border-bottom: 1px solid #232733; display: flex; align-items: center; gap: 12px;
+  }
   header h1 { font-size: 17px; margin: 0; font-weight: 600; }
   .pill { font-size: 12px; padding: 3px 9px; border-radius: 999px; background: #1c2230; color: #8d96a8; }
   .pill.on { background: #123524; color: #4ade80; }
-  main { padding: 20px; display: grid; gap: 20px; max-width: 960px; }
+  main {
+    padding: 20px;
+    padding-left: calc(env(safe-area-inset-left, 0px) + 20px);
+    padding-right: calc(env(safe-area-inset-right, 0px) + 20px);
+    display: grid; gap: 20px; max-width: 960px;
+  }
   .card { background: #161a22; border: 1px solid #232733; border-radius: 12px; padding: 16px; }
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 14px; }
   .metric .k { font-size: 12px; color: #8d96a8; }
@@ -22,7 +31,11 @@
   button:hover { background: #2a3143; }
   button.danger { border-color: #7f2b2b; background: #2a1416; color: #ff9c9c; }
   .muted { color: #8d96a8; font-size: 13px; }
-  footer { padding: 0 20px 28px; color: #6b7488; font-size: 12px; max-width: 960px; }
+  /* 底部操作区避开 Home Indicator/手势区；左右规避横屏挖孔 */
+  footer {
+    padding: 0 calc(env(safe-area-inset-right, 0px) + 20px) calc(env(safe-area-inset-bottom, 0px) + 28px) calc(env(safe-area-inset-left, 0px) + 20px);
+    color: #6b7488; font-size: 12px; max-width: 960px;
+  }
 </style>
 </head>
 <body>
