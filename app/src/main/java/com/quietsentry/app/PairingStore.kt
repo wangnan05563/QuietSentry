@@ -204,6 +204,9 @@ class PairingStore(context: Context) {
 
     @Synchronized
     fun revokeAll() {
+        // 缓存必须与存储同步清空：同一进程里设置页与 HTTP 服务各持一个 PairingStore 实例，
+        // 只删存储的话另一实例还会拿旧缓存继续放行被撤销的令牌。
+        grantsCache = emptyList()
         prefs.edit().remove(KEY_GRANTS).apply()
     }
 
@@ -262,25 +265,15 @@ class PairingStore(context: Context) {
     fun sessionCipher(grant: Grant): SecretKeySpec = SecretKeySpec(grant.key, "AES")
 
     private fun saveGrant(grant: Grant) {
-        val array = readJsonArray(KEY_GRANTS)
         // 同指纹重复配对时替换旧令牌：一台设备只应有一条有效会话，避免撤销后旧令牌仍然可用
-        val cleaned = JSONArray()
-        for (i in 0 until array.length()) {
-            val obj = array.getJSONObject(i)
-            if (obj.optString("fingerprint") != grant.fingerprint) cleaned.put(obj)
-        }
-        cleaned.put(JSONObject().apply {
-            put("token", grant.token)
-            put("role", grant.role.raw)
-            put("fingerprint", grant.fingerprint)
-            put("key", android.util.Base64.encodeToString(grant.key, android.util.Base64.NO_WRAP))
-            put("expiresAt", grant.expiresAt)
-            put("joinedAt", grant.joinedAt)
-        })
-        prefs.edit().putString(KEY_GRANTS, cleaned.toString()).apply()
+        val cleaned = readGrants().filterNot { it.fingerprint == grant.fingerprint } + grant
+        writeGrants(cleaned)
     }
 
     private fun readGrants(): List<Grant> {
+        // /api/status、/api/events 等每个认证请求都要查一次授权；
+        // 若每次都读 SharedPreferences 并解析 JSON，高频轮询会把磁盘读放大成固定开销。
+        grantsCache?.let { return it }
         val array = readJsonArray(KEY_GRANTS)
         val result = ArrayList<Grant>(array.length())
         for (i in 0 until array.length()) {
@@ -297,10 +290,12 @@ class PairingStore(context: Context) {
                 joinedAt = obj.optLong("joinedAt"),
             )
         }
+        grantsCache = result
         return result
     }
 
     private fun writeGrants(grants: List<Grant>) {
+        grantsCache = grants
         val array = JSONArray()
         for (grant in grants) {
             array.put(JSONObject().apply {
@@ -327,6 +322,13 @@ class PairingStore(context: Context) {
         const val KEY_CODE_USED = "pair_code_used"
         const val KEY_GRANTS = "grants"
         const val KEY_INVITES = "invites"
+
+        /**
+         * 授权列表的进程级缓存：设置页与 HTTP 服务各自 new 一个 PairingStore，
+         * 但底层是同一个 SharedPreferences，缓存必须共享，撤销才能对两边同时生效。
+         */
+        @Volatile
+        var grantsCache: List<Grant>? = null
 
         /** 二维码/配对码有效期：够用户从相机端走到观看端，又不至于长期留在相册截图里 */
         const val PAIR_CODE_TTL_MS = 5 * 60 * 1000L

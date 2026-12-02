@@ -173,6 +173,7 @@ class EventStore(context: Context) : SQLiteOpenHelper(
         lockedOnly: Boolean,
         onlyDeleted: Boolean = false,
         limit: Int = 200,
+        before: Long? = null,
     ): List<Event> {
         val cond = StringBuilder("$COL_DELETED_AT IS " + if (onlyDeleted) "NOT NULL" else "NULL")
         val args = ArrayList<String>()
@@ -182,6 +183,12 @@ class EventStore(context: Context) : SQLiteOpenHelper(
         }
         if (unreadOnly) cond.append(" AND $COL_READ=0")
         if (lockedOnly) cond.append(" AND $COL_LOCKED=1")
+        // 游标分页：带上上一页最后一条的 occurredAt，下一页直接从这里继续，
+        // 不再每次从最新一条开始扫描后在内存里丢弃前面几条。
+        if (before != null) {
+            cond.append(" AND $COL_OCCURRED_AT<?")
+            args += before.toString()
+        }
         return query(cond.toString(), args.toTypedArray(), "$COL_OCCURRED_AT DESC", limit)
     }
 
@@ -281,6 +288,7 @@ class EventStore(context: Context) : SQLiteOpenHelper(
         db.execSQL(CREATE_TABLE)
         db.execSQL(CREATE_TYPE_INDEX)
         db.execSQL(CREATE_SYNC_INDEX)
+        db.execSQL(CREATE_TIMELINE_INDEX)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -295,6 +303,12 @@ class EventStore(context: Context) : SQLiteOpenHelper(
             db.execSQL("ALTER TABLE $TABLE ADD COLUMN $COL_CLIP_OFFSET INTEGER NOT NULL DEFAULT 0")
             db.execSQL("ALTER TABLE $TABLE ADD COLUMN $COL_PREV_CLIP TEXT")
             db.execSQL("ALTER TABLE $TABLE ADD COLUMN $COL_PREV_CLIP_URI TEXT")
+        }
+        // v3→v4：默认时间轴（不带 type）此前只能全表扫描 + 排序，事件积累到数千行后
+        // /api/events 会随数据量线性变慢；补一条以 (deleted_at, occurred_at) 为前缀的索引，
+        // 让 IS NULL 等值前缀直接提供有序扫描，数据量再大也只需读 LIMIT 条。
+        if (oldVersion < 4) {
+            db.execSQL(CREATE_TIMELINE_INDEX)
         }
     }
 
@@ -383,7 +397,7 @@ class EventStore(context: Context) : SQLiteOpenHelper(
     companion object {
         private const val TAG = "EventStore"
         private const val DB_NAME = "events.db"
-        private const val DB_VERSION = 3
+        private const val DB_VERSION = 4
         private const val TABLE = "events"
 
         private const val COL_ID = "_id"
@@ -446,5 +460,11 @@ class EventStore(context: Context) : SQLiteOpenHelper(
 
         private const val CREATE_SYNC_INDEX =
             "CREATE INDEX idx_events_synced ON $TABLE($COL_SYNCED, $COL_OCCURRED_AT)"
+
+        // 默认时间轴（不带 type 筛选）拿不到 idx_events_type_occurred 的有序性：
+        // 该索引左前缀是 type，无法直接按 occurred_at 排序。这条索引专供
+        // “未删除 + 按发生时间倒序”这一主查询，避免全表扫描。
+        private const val CREATE_TIMELINE_INDEX =
+            "CREATE INDEX IF NOT EXISTS idx_events_timeline ON $TABLE($COL_DELETED_AT, $COL_OCCURRED_AT DESC)"
     }
 }

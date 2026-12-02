@@ -19,6 +19,7 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.SocketTimeoutException
 import java.net.URLDecoder
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
@@ -49,6 +50,16 @@ class DeviceServer(
      */
     private val thirdParty = ConcurrentHashMap.newKeySet<Socket>()
     private val viewers = AtomicInteger()
+    /** 正在下载的片段数；单个片段 63MB，并发下载会挤占轮询与直播带宽 */
+    private val clipSlots = AtomicInteger()
+    /**
+     * 本次请求是否允许复用连接。writeHead 被多层调用，逐层传参会污染所有签名；
+     * 用 ThreadLocal 把决定限定在同一个工作线程内（每个连接独占一个线程直到空闲超时）。
+     */
+    private val keepAlive = ThreadLocal.withInitial { false }
+
+    /** 正在推流的直播连接；用于区分「真在看」与「已断开但写失败尚未回收」的僵尸连接 */
+    private val liveSockets = ConcurrentHashMap.newKeySet<Socket>()
 
     @Volatile
     private var running = false
@@ -145,8 +156,13 @@ class DeviceServer(
             val client = try {
                 socket.accept()
             } catch (e: IOException) {
-                if (running) Log.w(TAG, "accept failed", e)
-                break
+                // 换网/断连等瞬态错误会让 accept 抛一次 IOException。若直接退出，
+                // 端口仍在 LISTEN 却无人 accept，服务会永久无响应（实测需重启应用才恢复）。
+                // 只要监听套接字未关闭且服务仍在运行，就退避后重试。
+                if (!running || socket.isClosed) break
+                Log.w(TAG, "accept failed, retry", e)
+                runCatching { Thread.sleep(ACCEPT_RETRY_DELAY_MS) }
+                continue
             }
             clients += client
             pool.execute {
@@ -166,11 +182,40 @@ class DeviceServer(
     private fun handle(socket: Socket) {
         socket.soTimeout = READ_TIMEOUT_MS
         val input = BufferedInputStream(socket.getInputStream())
-        val request = Request.parse(input) ?: return
         val output = socket.getOutputStream()
-        route(socket, request, output)
-        output.flush()
+        try {
+            // 同一连接内连续处理多个请求：观看端每 2 秒轮询一次状态，
+            // 若每次都重建 TCP，仅 TIME_WAIT 就会把连接表堆到数千条（实测峰值 6937）。
+            while (running) {
+                val request = try {
+                    Request.parse(input)
+                } catch (_: SocketTimeoutException) {
+                    // 空闲超时：客户端已经用完连接但没有发 close，正常收尾
+                    return
+                } catch (_: IOException) {
+                    return
+                } ?: return
+                keepAlive.set(wantsKeepAlive(request))
+                var reuse = false
+                try {
+                    route(socket, request, output)
+                    output.flush()
+                    // writeHead 遇到无法界定长度的响应（如 content:// 流）会把标记降为 false
+                    reuse = keepAlive.get()
+                } finally {
+                    keepAlive.remove()
+                }
+                // 直播是 multipart 长流，响应写完连接就该结束，不能进入下一轮解析
+                if (!reuse || request.path == "/api/live") return
+            }
+        } finally {
+            keepAlive.remove()
+        }
     }
+
+    /** 默认复用连接；只有客户端明确要求 close 才断开（HTTP/1.1 语义） */
+    private fun wantsKeepAlive(req: Request): Boolean =
+        req.header("connection")?.lowercase() != "close"
 
     private fun route(socket: Socket, req: Request, out: OutputStream) {
         when {
@@ -322,13 +367,20 @@ class DeviceServer(
         val type = req.query["type"]?.let { EventType.fromRaw(it) }
         val onlyDeleted = req.query["deleted"] == "1"
         val since = req.query["since"]?.toLongOrNull()
+        // 游标分页：客户端用上一页返回的 nextCursor 继续拉取，避免大事件量下每次全量重扫
+        val before = req.query["before"]?.toLongOrNull()
         // EventStore 的筛选支持类型/未读/锁定；since 只在这里做一次轻量过滤，
         // 事件量级（本地保留 7 天）远小于需要下推到 SQL 的规模
-        val list = events.timeline(type, false, false, onlyDeleted, limit)
-            .filter { since == null || it.occurredAt > since }
+        val page = events.timeline(type, false, false, onlyDeleted, limit, before)
+        val list = page.filter { since == null || it.occurredAt > since }
         val array = JSONArray()
         list.forEach { array.put(eventJson(it)) }
-        respond(out, 200, JSONObject().put("events", array).toString())
+        // 只有在数据库侧取满一页时才给游标：过滤后变少不代表还有下一页，
+        // 否则客户端会多发一次必然为空的请求。
+        val nextCursor = if (page.size >= limit) page.lastOrNull()?.occurredAt else null
+        val body = JSONObject().put("events", array)
+        if (nextCursor != null) body.put("nextCursor", nextCursor)
+        respond(out, 200, body.toString())
     }
 
     private fun eventJson(event: Event): JSONObject = JSONObject()
@@ -364,10 +416,20 @@ class DeviceServer(
         val part = req.query["part"] ?: "main"
         val file = if (part == "prev") event.prevClip else event.clip
         val uri = if (part == "prev") event.prevClipUri else event.clipUri
-        when {
-            file != null && file.isFile -> streamFile(req, out, file)
-            uri != null -> streamContent(req, out, Uri.parse(uri))
-            else -> respond(out, 404, errorBody("clip_not_found"))
+        // 单个片段可达 63MB，多个观看端同时点播会打满局域网并拖慢轮询；
+        // 限制同时下载数，超出的直接告知稍后重试，而不是让所有请求一起变慢。
+        if (clipSlots.incrementAndGet() > MAX_CLIP_DOWNLOADS) {
+            clipSlots.decrementAndGet()
+            return respond(out, 429, errorBody("clip_busy"))
+        }
+        try {
+            when {
+                file != null && file.isFile -> streamFile(req, out, file)
+                uri != null -> streamContent(req, out, Uri.parse(uri))
+                else -> respond(out, 404, errorBody("clip_not_found"))
+            }
+        } finally {
+            clipSlots.decrementAndGet()
         }
     }
 
@@ -401,7 +463,7 @@ class DeviceServer(
         // 这条路径不受“集成未开启”的 404 限制，否则关闭第三方集成会连带打断自有观看端
         val grant = grantOf(req)
         if (grant == null && !requireIntegration(socket, req, out, requireEnabled = false)) return
-        if (!admitViewer(out)) return
+        if (!admitViewer(socket, out)) return
         try {
             // 直播是长连接：请求读取超时在这里没有意义，写超时才由 Socket 层拦截
             socket.soTimeout = 0
@@ -421,20 +483,52 @@ class DeviceServer(
         } catch (e: IOException) {
             // 观看端主动断开是最常见的结束方式，不当作错误
         } finally {
-            viewers.decrementAndGet()
+            // 用 remove 的返回值保证只回收一次：admit 阶段可能已把僵尸连接移出集合
+            if (liveSockets.remove(socket)) viewers.decrementAndGet()
         }
     }
 
     /** 并发上限：第 6 人明确收到提示与上限值，而不是无声地转圈（PRD FR-08 异常：并发已满） */
-    private fun admitViewer(out: OutputStream): Boolean {
-        if (viewers.incrementAndGet() <= MAX_VIEWERS) return true
+    private fun admitViewer(socket: Socket, out: OutputStream): Boolean {
+        if (viewers.incrementAndGet() <= MAX_VIEWERS) {
+            liveSockets += socket
+            return true
+        }
         viewers.decrementAndGet()
+        // 超限时先剔除「已断开但还没被写失败回收」的连接：观看端快速切换画质/重连时，
+        // 旧连接的 TCP 已经断开，服务端却要等下一次写帧失败才回收，这中间会误报“并发已满”。
+        // 只探测并清理真正断开的连接，绝不能踢掉仍在观看的人。
+        val dead = liveSockets.filter { it !== socket && !isSocketAlive(it) }
+        if (dead.isNotEmpty()) {
+            dead.forEach { stale ->
+                if (liveSockets.remove(stale)) viewers.decrementAndGet()
+                runCatching { stale.close() }
+            }
+            // 等被关闭连接的工作线程走完 finally，再复核一次名额
+            Thread.sleep(50)
+            if (viewers.incrementAndGet() <= MAX_VIEWERS) {
+                liveSockets += socket
+                return true
+            }
+            viewers.decrementAndGet()
+        }
         respond(
             out,
             429,
             JSONObject().put("error", "too_many_viewers").put("maxViewers", MAX_VIEWERS).toString()
         )
         return false
+    }
+
+    /**
+     * TCP 层存活探测：对端已断开时 sendUrgentData 会抛异常，仍在线则只多发 1 字节带外数据。
+     * 注意对端刚发 FIN 时第一次写往往仍成功（数据被对端内核丢弃），必须间隔后再写一次，
+     * 第二次才会因 RST 失败——单次探测会把「已关闭」误判成「只是空闲」。
+     */
+    private fun isSocketAlive(socket: Socket): Boolean {
+        if (!runCatching { socket.sendUrgentData(0) }.isSuccess) return false
+        Thread.sleep(20)
+        return runCatching { socket.sendUrgentData(0) }.isSuccess
     }
 
     private fun writeStreamHead(out: OutputStream) {
@@ -574,7 +668,9 @@ class DeviceServer(
         if (!CaptureService.isRunning) return respond(out, 409, errorBody("not_running"))
         if (req.bodyBytes.isEmpty()) return respond(out, 400, errorBody("empty_audio"))
         val wasIdle = !TalkPlayer.isPlaying()
-        if (!TalkPlayer.feed(req.bodyBytes)) return respond(out, 503, errorBody("talk_failed"))
+        // 只入队不阻塞：音频写入由 TalkPlayer 的消费线程完成，
+        // 否则一块 64KB PCM 会占用 HTTP 工作线程约 2 秒，5 路对讲即可占满线程池。
+        if (!TalkPlayer.enqueue(req.bodyBytes)) return respond(out, 429, errorBody("talk_busy"))
         if (wasIdle) {
             AuditLog.record(context, AuditLog.DETERRENT, "对讲开始 role=${grant.role.raw}")
             // 相机端唯一常驻可见面是前台通知；只在开始时刷新，逐块刷新会把通知变成噪声源
@@ -951,13 +1047,15 @@ class DeviceServer(
         length: Long?,
         extra: Map<String, String> = emptyMap(),
     ) {
+        // 没有 Content-Length 的响应只能靠关闭连接界定边界，不能承诺复用
+        if (length == null) keepAlive.set(false)
         val builder = StringBuilder()
         builder.append("HTTP/1.1 ").append(status).append(' ').append(reason(status)).append("\r\n")
         builder.append("Content-Type: ").append(contentType).append("\r\n")
         if (length != null) builder.append("Content-Length: ").append(length).append("\r\n")
         extra.forEach { (key, value) -> builder.append(key).append(": ").append(value).append("\r\n") }
         builder.append("Cache-Control: no-store\r\n")
-        builder.append("Connection: close\r\n\r\n")
+        builder.append(if (keepAlive.get()) "Connection: keep-alive\r\n\r\n" else "Connection: close\r\n\r\n")
         out.write(builder.toString().toByteArray(Charsets.UTF_8))
     }
 
@@ -1092,11 +1190,17 @@ class DeviceServer(
         /** 8081 起避开常见的 8080 冲突；段内全占用才失败，观看端通过 mDNS 拿到真实端口 */
         private val PORT_RANGE = 8080..8099
         private val TLS_PORT_RANGE = 8443..8462
-        private const val BACKLOG = 16
-        private const val MAX_THREADS = 8
+        private const val BACKLOG = 64
+        // keep-alive 后每个空闲连接会占用一个线程直到 15s 超时，8 个线程不足以同时承载
+        // 5 个观看端长连接 + 直播 + 第三方拉流；20 在 8 核设备上仍有充足余量
+        private const val MAX_THREADS = 20
 
         /** PRD FR-08：单台摄像头并发观看上限 5 人 */
         private const val MAX_VIEWERS = 5
+        /** accept 抛瞬态 IOException 后的退避间隔，避免空转抢 CPU */
+        private const val ACCEPT_RETRY_DELAY_MS = 200L
+        /** 同时下载片段的上限：两个 63MB 流已足够打满百兆局域网 */
+        private const val MAX_CLIP_DOWNLOADS = 2
 
         private const val READ_TIMEOUT_MS = 15_000
 
