@@ -229,6 +229,7 @@ class MainActivity : AppCompatActivity() {
         }
         dialog.findViewById<TextView>(R.id.more_sheet_close).setOnClickListener { dialog.dismiss() }
         dialog.show()
+        SafeAreaInsets.applyTo(dialog)
     }
 
     /** 弹层单行：标题 15sp + 说明 12sp，最小高度 64dp，整行可点，点击区远大于 44dp */
