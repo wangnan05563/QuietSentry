@@ -1,0 +1,74 @@
+{
+  "single": {
+    "status": 200,
+    "first_frame_ms": 736.2,
+    "frames": 54,
+    "fps": 8.95,
+    "bytes": 1120661,
+    "mbps": 1.49,
+    "elapsed_s": 6.04
+  },
+  "lanes": [
+    {
+      "lane": 0,
+      "status": 200,
+      "first_frame_ms": 34.0,
+      "frames": 61,
+      "fps": 10.13,
+      "bytes": 1258779,
+      "mbps": 1.67,
+      "elapsed_s": 6.02
+    },
+    {
+      "lane": 1,
+      "status": 200,
+      "first_frame_ms": 34.2,
+      "frames": 61,
+      "fps": 10.13,
+      "bytes": 1260239,
+      "mbps": 1.67,
+      "elapsed_s": 6.02
+    },
+    {
+      "lane": 2,
+      "status": 200,
+      "first_frame_ms": 36.1,
+      "frames": 61,
+      "fps": 10.15,
+      "bytes": 1255859,
+      "mbps": 1.67,
+      "elapsed_s": 6.01
+    },
+    {
+      "lane": 3,
+      "status": 200,
+      "first_frame_ms": 30.1,
+      "frames": 61,
+      "fps": 10.16,
+      "bytes": 1260239,
+      "mbps": 1.68,
+      "elapsed_s": 6.01
+    },
+    {
+      "lane": 4,
+      "status": 200,
+      "first_frame_ms": 33.3,
+      "frames": 61,
+      "fps": 10.16,
+      "bytes": 1255859,
+      "mbps": 1.67,
+      "elapsed_s": 6.0
+    }
+  ],
+  "overflow": {
+    "status": 429,
+    "first_frame_ms": 140.2,
+    "frames": 0,
+    "fps": 0.0,
+    "bytes": 188,
+    "mbps": 0.01,
+    "elapsed_s": 0.14
+  },
+  "ok_lanes": 5,
+  "rejected_lanes": 0
+}

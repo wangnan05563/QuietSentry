@@ -45,6 +45,15 @@ Thumbs.db
 /cleanup-logs/
 /.cleanup-quarantine/
 
+# ---------- 性能测试 ----------
+# 配对令牌与私钥：绝不能入库，泄漏等于把设备钥匙提交到仓库
+perf/.secrets/
+# 原始采样与日志属于运行产物，可用配置脚本复跑重生成；报告（*.md）与结论 JSON 保留
+perf/results/*.jsonl
+perf/results/*.csv
+perf/logs/
+perf/__pycache__/
+
 # console 侧工具链/包缓存残留：工具链本体与下载缓存应放全局
 # （~/.cargo、rustup、GRADLE_USER_HOME、E:\Android），不得在工作空间里再存一份
 /console/.cargo-home/

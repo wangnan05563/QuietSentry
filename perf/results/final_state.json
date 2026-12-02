@@ -1,0 +1,28 @@
+{
+  "pause": {
+    "code": 409,
+    "ms": 1284.2,
+    "body": "{\"error\":\"not_running\"}"
+  },
+  "status_after_pause": {
+    "code": 200,
+    "ms": 18.8,
+    "body": "{\"mode\":\"idle\",\"battery\":70,\"charging\":true,\"thermal\":3,\"storageFreeMb\":12325,\"version\":\"0.1.0-20261125.4\",\"watching\":0,\"maxViewers\":5,\"grants\":1,\"live\":false,\"frameCached\":true,\"lastEventAt\":17960929"
+  },
+  "paused_flag": null,
+  "info_after_pause": {
+    "code": 200,
+    "ms": 22.2,
+    "body": "{\"id\":\"9A:0C:B0:2E:83:3E:A6:CA\",\"name\":\"SM-G9980\",\"model\":\"SM-G9980\",\"appVersion\":\"0.1.0-20261125.4\",\"port\":8080,\"tlsPort\":8443,\"tlsFingerprint\":\"7F:12:49:A9:C7:87:C7:F5\",\"mode\":\"idle\",\"live\":false,\"f"
+  },
+  "leave": {
+    "code": 200,
+    "ms": 16.6,
+    "body": "{\"ok\":true}"
+  },
+  "status_after_leave": {
+    "code": 401,
+    "ms": 10.5,
+    "body": "{\"error\":\"unauthorized\"}"
+  }
+}

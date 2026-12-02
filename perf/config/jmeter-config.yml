@@ -1,0 +1,196 @@
+# ============================================================================
+# QuietSentry 设备端 API 性能测试配置
+# 目标：Android 真机 SM-G9980 上的 DeviceServer（手写 HTTP/1.1，Connection: close）
+# 说明：端点、阈值、线程档全部来自本文件；引擎脚本不含业务常量。
+# ============================================================================
+
+mode: python_replay
+
+jmeter:
+  bin: ""
+  java_home: ""
+  jvm_args: ["-Xms256m", "-Xmx1024m"]
+  properties_file: ""
+  cli_extra_args: ""
+
+# 目标不在本机、也不由技能拉起：沙箱关闭，资源采样由 perf/tools/monitor_android.py 以 adb 旁路采集
+sandbox:
+  enabled: false
+  cwd: ""
+  startup_cmd: ""
+  pkg: ""
+  port: 0
+  health_path: "/api/info"
+  health_retries: 10
+  port_kill_retries: 0
+  port_kill_wait_ms: 500
+  require_new_instance: false
+  env_overrides: {}
+  preflight:
+    enabled: true
+    rate_limit_burst: 0
+    burst_path: "/api/info"
+    abort_on_rate_limit: false
+    login_warmup: true
+    login_url: "/api/info"
+    login_method: "GET"
+    login_body: ""
+    login_max_retries: 20
+  min_output_lines: 5
+  process_match:
+    mode: ""
+    pid_file: ""
+    name: ""
+    cmd_substr: ""
+  lifecycle:
+    never_global_kill: true
+    kill_tree: false
+    kill_retries: 3
+    kill_wait_ms: 300
+
+resource_monitor:
+  enabled: false
+  match:
+    mode: ""
+    pid_file: ""
+    name: ""
+    cmd_substr: ""
+  sample_interval_sec: 2
+  duration_samples: 0
+  metrics: ["rss_mb", "cpu_percent"]
+  output_csv: "perf/results/android_resource.csv"
+  alert:
+    enabled: true
+    max_rss_mb: 1024
+    on_exceed: warn
+
+target:
+  # 业务真实链路是局域网 WiFi。DHCP 会换 IP（实测 .23→.37），高并发下 WiFi 还会因
+  # 省电策略进入高延迟（实测 25ms→2400ms）；压测前必须 awake + stayon，否则数据不可比。
+  # 设备经 DHCP 换网后会变 IP（实测 .23 → .37 → 192.168.1.166 → 10.29.233.217）；
+  # 跑容量前先用 `adb shell ip -f inet addr show wlan0` 确认，并同步这一行。
+  base_url: "http://10.29.233.217:8080"
+  default_timeout_sec: 15
+  ramp_stagger: true
+  fixed_headers:
+    Accept: "*/*"
+  auth:
+    # DeviceServer 只认 X-Auth-Token（头）或 ?token=（query），不是 Bearer
+    type: header
+    header_name: "X-Auth-Token"
+    token_source: file
+    token_env: ""
+    token_file: "perf/.secrets/token.txt"
+    token_literal: ""
+    cookie_name: ""
+    udv_names: ["API_TOKEN"]
+
+# 阶段按「基线 → 阶梯压力 → 稳定性」顺序启用；每份 JMX 对应一个阶段
+phases:
+  - { name: "baseline", jmx: "../jmx/baseline_reads.jmx", enabled: true, threads_override: null, duration_override: null }
+  - { name: "clip_transfer", jmx: "../jmx/clip_transfer.jmx", enabled: true, threads_override: null, duration_override: 30 }
+  - { name: "stress_2", jmx: "../jmx/stress_T2.jmx", enabled: true, threads_override: null, duration_override: 60 }
+  - { name: "stress_4", jmx: "../jmx/stress_T4.jmx", enabled: true, threads_override: null, duration_override: 60 }
+  - { name: "stress_8", jmx: "../jmx/stress_T8.jmx", enabled: true, threads_override: null, duration_override: 60 }
+  - { name: "stress_10", jmx: "../jmx/stress_T10.jmx", enabled: true, threads_override: null, duration_override: 45 }
+  - { name: "stress_12", jmx: "../jmx/stress_T12.jmx", enabled: true, threads_override: null, duration_override: 45 }
+  - { name: "stress_16", jmx: "../jmx/stress_T16.jmx", enabled: true, threads_override: null, duration_override: 60 }
+  - { name: "stress_32", jmx: "../jmx/stress_T32.jmx", enabled: true, threads_override: null, duration_override: 60 }
+  # 稳定性：预期负载（5 个观看端）持续 4 小时
+  - { name: "soak_mixed", jmx: "../jmx/soak_mixed.jmx", enabled: true, threads_override: null, duration_override: 14400 }
+
+scenarios:
+  enabled: true
+  output_jmx_dir: "../jmx"
+  default_protocol: "http"
+  default_method: "GET"
+  fixtures:
+    event_limit: "50"
+    clip_id: "32"
+    clip_part: "main"
+    quality: "main"
+    talk_body: '{"probe":1}'
+  thread_profiles:
+    base1:  { threads: 1,  ramp: 1,  duration: 60 }
+    load2:  { threads: 2,  ramp: 2,  duration: 60 }
+    load4:  { threads: 4,  ramp: 2,  duration: 60 }
+    load8:  { threads: 8,  ramp: 3,  duration: 60 }
+    load10: { threads: 10, ramp: 4,  duration: 45 }
+    load12: { threads: 12, ramp: 4,  duration: 45 }
+    load16: { threads: 16, ramp: 4,  duration: 60 }
+    load32: { threads: 32, ramp: 6,  duration: 60 }
+    soak5:  { threads: 5,  ramp: 5,  duration: 14400 }
+  list:
+    # 单端点基线：每个端点单独一份，量化首包与稳态延迟
+    - name: "baseline_reads"
+      profile: "base1"
+      samplers:
+        - { name: "info",     path: "/api/info", method: "GET" }
+        - { name: "status",   path: "/api/status", method: "GET" }
+        - { name: "events",   path: "/api/events", method: "GET", params: { limit: "{{event_limit}}" } }
+        - { name: "snapshot", path: "/api/snapshot", method: "GET" }
+        - { name: "thumbnail_missing", path: "/api/thumbnail", method: "GET", params: { id: "{{clip_id}}" } }
+    # 大文件传输单独成场景：单个片段约 63MB，混进小请求会让其它端点的 P95 被带宽拖偏
+    - name: "clip_transfer"
+      profile: "base1"
+      samplers:
+        - { name: "clip_download", path: "/api/clip", method: "GET", params: { id: "{{clip_id}}", part: "{{clip_part}}" } }
+    # 观看端真实混合读：状态轮询 + 时间轴 + 快照，按线程档展开
+    - name: "stress_T{n}"
+      profile: "load{n}"
+      loop: [2, 4, 8, 10, 12, 16, 32]
+      samplers:
+        - { name: "status",   path: "/api/status", method: "GET" }
+        - { name: "events",   path: "/api/events", method: "GET", params: { limit: "{{event_limit}}" } }
+        - { name: "snapshot", path: "/api/snapshot", method: "GET" }
+    # 稳定性：预期负载（5 个观看端）持续 4 小时
+    - name: "soak_mixed"
+      profile: "soak5"
+      samplers:
+        - { name: "status",   path: "/api/status", method: "GET" }
+        - { name: "events",   path: "/api/events", method: "GET", params: { limit: "{{event_limit}}" } }
+        - { name: "snapshot", path: "/api/snapshot", method: "GET" }
+
+defect_rules:
+  # 000=连接失败/重置（服务端 accept 或线程池饱和的直接证据），405=路由缺失
+  defect_codes: ["000", "405"]
+  defect_prefixes: ["5"]
+  # 401/403/404/409/429 在控制类端点属业务预期，不计缺陷；仍在错误率中单列
+  expected_codes: ["401", "403", "404", "409", "429"]
+  assertion_mismatch_is_defect: false
+
+comparison:
+  enabled: false
+  baseline_jtl: ""
+  key_endpoints:
+    - { title: "设备状态轮询", method: "GET", path_substr: "/api/status" }
+    - { title: "事件时间轴",   method: "GET", path_substr: "/api/events" }
+    - { title: "实时快照",     method: "GET", path_substr: "/api/snapshot" }
+  baseline_integrity:
+    enforce_same_endpoints: true
+    doc_fallback_allowed: true
+
+analysis:
+  enabled: false
+  inputs: []
+  endpoint_groups:
+    - { title: "读接口", label_match: "status|events|snapshot|info|clip|thumbnail" }
+  percentiles: [50, 90, 95, 99]
+  output_report: "perf/results/comparison_report.md"
+
+report:
+  formats: ["markdown"]
+  output_dir: "perf/results"
+  percentiles: [50, 90, 95, 99]
+  endpoint_table: true
+  group_label_prefixes: []
+
+results:
+  output_dir: "perf/results"
+  format: csv
+  keep_count: 10
+
+logging:
+  level: INFO
+  file: "perf/logs/perf.log"
+  verbose: false

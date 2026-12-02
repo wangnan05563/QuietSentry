@@ -1,0 +1,195 @@
+{
+  "info": {
+    "code": 200,
+    "ms": 1097.7,
+    "bytes": 288,
+    "body": "{\"id\":\"9A:0C:B0:2E:83:3E:A6:CA\",\"name\":\"SM-G9980\",\"model\":\"SM-G9980\",\"appVersion\":\"0.1.0-20261125.4\",\"port\":8080,\"tlsPort\":8443,\"tlsFingerprint\":\"7F:12:49:A9:C7:87:C7:F5\",\"mode\":\"idle\",\"live\":false,\"f"
+  },
+  "pair_bad_json": {
+    "code": 400,
+    "ms": 18.8,
+    "bytes": 20,
+    "body": "{\"error\":\"bad_json\"}"
+  },
+  "pair_missing_key": {
+    "code": 400,
+    "ms": 15.7,
+    "bytes": 30,
+    "body": "{\"error\":\"missing_public_key\"}"
+  },
+  "pair_bad_code": {
+    "code": 403,
+    "ms": 37.9,
+    "bytes": 24,
+    "body": "{\"error\":\"invalid_code\"}"
+  },
+  "status_no_token": {
+    "code": 401,
+    "ms": 15.6,
+    "bytes": 24,
+    "body": "{\"error\":\"unauthorized\"}"
+  },
+  "status_bad_token": {
+    "code": 401,
+    "ms": 17.2,
+    "bytes": 24,
+    "body": "{\"error\":\"unauthorized\"}"
+  },
+  "leave_bad_token": {
+    "code": 401,
+    "ms": 16.1,
+    "bytes": 24,
+    "body": "{\"error\":\"unauthorized\"}"
+  },
+  "revoke_missing_target": {
+    "code": 200,
+    "ms": 29.0,
+    "bytes": 11,
+    "body": "{\"ok\":true}"
+  },
+  "revoke_bad_json": {
+    "code": 400,
+    "ms": 20.3,
+    "bytes": 20,
+    "body": "{\"error\":\"bad_json\"}"
+  },
+  "siren": {
+    "code": 409,
+    "ms": 54.6,
+    "bytes": 23,
+    "body": "{\"error\":\"not_running\"}"
+  },
+  "siren_stop": {
+    "code": 200,
+    "ms": 52.2,
+    "bytes": 11,
+    "body": "{\"ok\":true}"
+  },
+  "torch": {
+    "code": 409,
+    "ms": 18.1,
+    "bytes": 23,
+    "body": "{\"error\":\"not_running\"}"
+  },
+  "torch_stop": {
+    "code": 200,
+    "ms": 16.9,
+    "bytes": 11,
+    "body": "{\"ok\":true}"
+  },
+  "torch_cooldown": {
+    "code": 409,
+    "ms": 90.3,
+    "bytes": 23,
+    "body": "{\"error\":\"not_running\"}"
+  },
+  "talk_64k": {
+    "code": 409,
+    "ms": 178.4,
+    "bytes": 23,
+    "body": "{\"error\":\"not_running\"}"
+  },
+  "talk_empty": {
+    "code": 409,
+    "ms": 123.0,
+    "bytes": 23,
+    "body": "{\"error\":\"not_running\"}"
+  },
+  "web_disabled": {
+    "code": 404,
+    "ms": 26.3,
+    "bytes": 21,
+    "body": "{\"error\":\"not_found\"}"
+  },
+  "integration_disabled": {
+    "code": 404,
+    "ms": 26.8,
+    "bytes": 21,
+    "body": "{\"error\":\"not_found\"}"
+  },
+  "onvif_disabled": {
+    "code": 404,
+    "ms": 22.9,
+    "bytes": 21,
+    "body": "{\"error\":\"not_found\"}"
+  },
+  "integration_disable_unauth": {
+    "code": 404,
+    "ms": 59.6,
+    "bytes": 21,
+    "body": "{\"error\":\"not_found\"}"
+  },
+  "clip_full": {
+    "code": 200,
+    "ms": 10207.8,
+    "bytes": 63563755,
+    "body": "\u0000\u0000\u0000\u0018ftypmp42\u0000\u0000\u0000\u0000isommp42\u0000\u0000\u0000\u0001mdat\u0000\u0000\u0000\u0000\u0003ɷ�!z��\u001d/�\u001f+Y�PY 6淹V�x��R�RR�Z*(z����8��Ⱥ\u001cq������g��l�T����7����K��p�ag\u001b\u0011�o+��ꅏ\u0006^w���!�2|���#L\\�\u000f�;��Q)W\u0010�L}�����]��\n�1�S�ٟ!�˯��nb\u00192\n\u0000�9H�\u0005*��[2\u000bp� \"\u0012P",
+    "elapsed_s": 10.22,
+    "mbps": 49.8
+  },
+  "live_single": {
+    "first_byte_ms": 25.8,
+    "frames_in_window": 1,
+    "bytes": 3011,
+    "seconds": 3.05,
+    "status": 200,
+    "kbps": 7.9
+  },
+  "live_5lanes": {
+    "lanes": [
+      {
+        "lane": 4,
+        "first_byte_ms": 69.3,
+        "frames_in_window": 0,
+        "bytes": 188,
+        "seconds": 0.07,
+        "status": 429,
+        "kbps": 21.5
+      },
+      {
+        "lane": 1,
+        "first_byte_ms": 126.7,
+        "frames_in_window": 1,
+        "bytes": 3011,
+        "seconds": 4.17,
+        "status": 200,
+        "kbps": 5.8
+      },
+      {
+        "lane": 0,
+        "first_byte_ms": 130.7,
+        "frames_in_window": 1,
+        "bytes": 3011,
+        "seconds": 4.17,
+        "status": 200,
+        "kbps": 5.8
+      },
+      {
+        "lane": 2,
+        "first_byte_ms": 91.7,
+        "frames_in_window": 1,
+        "bytes": 3011,
+        "seconds": 4.15,
+        "status": 200,
+        "kbps": 5.8
+      },
+      {
+        "lane": 3,
+        "first_byte_ms": 71.0,
+        "frames_in_window": 1,
+        "bytes": 3011,
+        "seconds": 4.13,
+        "status": 200,
+        "kbps": 5.8
+      }
+    ],
+    "overflow": {
+      "first_byte_ms": 100.5,
+      "frames_in_window": 0,
+      "bytes": 188,
+      "seconds": 0.1,
+      "status": 429,
+      "kbps": 14.9
+    }
+  }
+}
