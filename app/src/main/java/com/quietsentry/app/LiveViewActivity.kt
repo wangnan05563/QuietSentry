@@ -69,6 +69,36 @@ class LiveViewActivity : AppCompatActivity() {
     private val uiHandler = Handler(Looper.getMainLooper())
     private val deterrentTick = Runnable { tickDeterrent() }
 
+    /**
+     * 设备端是否处于省电降载。降载时相机端会停推实时流，
+     * 若仍显示通用的“重连中”，用户会以为是网络故障；用真实原因替换提示。
+     */
+    @Volatile
+    private var deviceThrottled = false
+
+    private val statusPoll = object : Runnable {
+        override fun run() {
+            val host = device.host
+            val port = device.port
+            val token = device.token
+            // 网络请求必须离开主线程；结果只用于更新提示，失败静默保持上一次状态
+            Thread {
+                val status = runCatching { DeviceHttp.status(host, port, token) }.getOrNull()
+                if (status != null && status.throttled != deviceThrottled) {
+                    onUi {
+                        deviceThrottled = status.throttled
+                        if (deviceThrottled &&
+                            (liveState == LiveStreamer.State.CONNECTING || liveState == LiveStreamer.State.RETRY)
+                        ) {
+                            statusText.setText(R.string.live_status_throttled)
+                        }
+                    }
+                }
+            }.start()
+            uiHandler.postDelayed(this, STATUS_POLL_MS)
+        }
+    }
+
     /** 威慑倒计时：`this` 在 SAM 转换里指向 Activity，自我重投必须走具名方法 */
     private fun tickDeterrent() {
         val remainingSec = (deterrentDeadlineMs - System.currentTimeMillis() + 999) / 1000
@@ -155,6 +185,8 @@ class LiveViewActivity : AppCompatActivity() {
             hide(WindowInsetsCompat.Type.systemBars())
         }
         statusText.text = getString(R.string.live_state_connecting)
+        // 降载可能在观看过程中发生，进入后按固定间隔轻量查询一次设备状态
+        uiHandler.postDelayed(statusPoll, STATUS_POLL_MS)
 
         // 横屏时刘海在屏幕左/右短边：系统栏虽然已隐藏，但挖孔区仍会盖住顶部“关闭”与底部按钮。
         // 只避让 displayCutout 一类，不用整屏 systemBars 内边距，否则画面会被重新压回安全区、失去全屏意义。
@@ -213,6 +245,7 @@ class LiveViewActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        uiHandler.removeCallbacks(statusPoll)
         stopTalk()
         if (::streamer.isInitialized) streamer.release()
         super.onDestroy()
@@ -298,6 +331,13 @@ class LiveViewActivity : AppCompatActivity() {
                 counterText.text = ""
                 showFallbackSnapshot()
             }
+        }
+        // 降载期间相机端停推流，“连接中/重连中”会让人误判成网络故障；
+        // 只在这两个状态替换成真实原因，离线/人数已满仍保留各自文案。
+        if (deviceThrottled &&
+            (state == LiveStreamer.State.CONNECTING || state == LiveStreamer.State.RETRY)
+        ) {
+            statusText.setText(R.string.live_status_throttled)
         }
     }
 
@@ -549,5 +589,7 @@ class LiveViewActivity : AppCompatActivity() {
         private const val MAX_VIEWERS = 5
         // 兜底快照节流窗口：比重连间隔长一个量级，离线期间不至于每轮重连都拉一次图
         private const val FALLBACK_THROTTLE_MS = 10_000L
+        // 降载状态轮询间隔：降载由温度/电量决定，变化缓慢，15 秒足够且几乎不产生流量
+        private const val STATUS_POLL_MS = 15_000L
     }
 }

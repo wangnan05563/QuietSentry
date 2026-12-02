@@ -330,6 +330,8 @@
     <string name="live_status_unauthorized">授权已失效，请重新配对</string>
     <string name="live_status_busy">观看人数已满（最多 %1$d 人）</string>
     <string name="live_status_retry">画面中断，正在重连…</string>
+    <!-- 降载时相机端会停推实时流，通用“重连中”会让用户以为网络故障；这里说明真实原因 -->
+    <string name="live_status_throttled">设备过热或电量偏低，已进入省电降载</string>
     <string name="live_retry_count">第 %1$d 次重连</string>
     <string name="live_last_seen">最近画面 · 最后在线 %1$s</string>
     <string name="live_snapshot_saved">截图已保存到相册</string>
