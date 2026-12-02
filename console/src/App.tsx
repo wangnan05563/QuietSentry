@@ -29,6 +29,15 @@ import { UpdatePage } from "./UpdatePage";
 import type { AuditEntry, Device, DeviceState, Preferences, SecurityEvent } from "./types";
 
 type View = "monitor" | "events" | "devices" | "settings" | "update";
+
+/** 全部合法视图，用于 hash 深链校验。 */
+const VALID_VIEWS: readonly View[] = ["monitor", "events", "devices", "settings", "update"];
+
+/** 从 URL hash 读取初始视图（如 #events），非法值回退监控页。 */
+export function readViewFromHash(hash: string = window.location.hash): View {
+  const raw = hash.replace(/^#/, "");
+  return (VALID_VIEWS as readonly string[]).includes(raw) ? (raw as View) : "monitor";
+}
 type MonitorLayout = "grid" | "single" | "focus";
 type ModalState =
   | { kind: "about" }
@@ -70,7 +79,18 @@ function downloadText(filename: string, text: string, mime = "text/plain;charset
 }
 
 export default function App() {
-  const [view, setView] = useState<View>("monitor");
+  const [view, setView] = useState<View>(readViewFromHash);
+  const navigate = useCallback((next: View) => {
+    setView(next);
+    if (window.location.hash !== `#${next}`) {
+      history.replaceState(null, "", `#${next}`);
+    }
+  }, []);
+  useEffect(() => {
+    const onHashChange = () => setView(readViewFromHash());
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, []);
   const [legalStatus, setLegalStatus] = useState<LegalStatus>(() => readLegalStatus());
   const [devices, setDevices] = useState<Device[]>(initialDevices);
   const [events, setEvents] = useState<SecurityEvent[]>(initialEvents);
@@ -486,7 +506,7 @@ export default function App() {
       <a className="skip-link" href="#main">
         跳到主要内容
       </a>
-      <Sidebar view={view} onNavigate={setView} unreadCount={unreadCount} deviceCount={devices.length} />
+      <Sidebar view={view} onNavigate={navigate} unreadCount={unreadCount} deviceCount={devices.length} />
       <main className="main" id="main" tabIndex={-1}>
         <header className="topbar">
           <div className="topbar-title">
