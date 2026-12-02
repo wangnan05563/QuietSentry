@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- 更新包固定落在 Context.getExternalFilesDir(DIRECTORY_DOWNLOADS) -->
+    <external-files-path
+        name="updates"
+        path="Download/" />
+</paths>

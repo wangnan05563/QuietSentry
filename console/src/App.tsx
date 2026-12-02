@@ -25,9 +25,10 @@ import { eventInRange, type EventTimeRange } from "./eventFilter";
 import { canExportSnapshot, canPauseCapture, roleCan } from "./domain";
 import { clearLegalStatus, readLegalStatus, saveLegalStatus, type LegalStatus } from "./firstRun";
 import { Icon } from "./icons";
+import { UpdatePage } from "./UpdatePage";
 import type { AuditEntry, Device, DeviceState, Preferences, SecurityEvent } from "./types";
 
-type View = "monitor" | "events" | "devices" | "settings";
+type View = "monitor" | "events" | "devices" | "settings" | "update";
 type MonitorLayout = "grid" | "single" | "focus";
 type ModalState =
   | { kind: "about" }
@@ -42,6 +43,7 @@ const viewTitles: Record<View, string> = {
   events: "事件中心",
   devices: "设备管理",
   settings: "设置",
+  update: "在线更新",
 };
 
 const stateTone: Record<DeviceState, string> = {
@@ -619,6 +621,13 @@ export default function App() {
               }}
             />
           )}
+          {view === "update" && (
+            <UpdatePage
+              currentVersion="0.1.0"
+              onAudit={pushAudit}
+              onToast={showToast}
+            />
+          )}
           <footer className="footer">
             <span>QuietSentry Console · PC v1.0</span>
             <span>无产品账号 · 无云中继 · 仅本地局域网</span>
@@ -710,6 +719,7 @@ function Sidebar({
         <NavButton icon="clock" label="事件" count={unreadCount} active={view === "events"} onClick={() => onNavigate("events")} />
         <NavButton icon="phone" label="设备" count={deviceCount} active={view === "devices"} onClick={() => onNavigate("devices")} />
         <NavButton icon="settings" label="设置" active={view === "settings"} onClick={() => onNavigate("settings")} />
+        <NavButton icon="download" label="在线更新" active={view === "update"} onClick={() => onNavigate("update")} />
       </nav>
       <div className="sidebar-bottom">
         <div className="local-card">
@@ -731,7 +741,7 @@ function NavButton({
   active,
   onClick,
 }: {
-  icon: "monitor" | "clock" | "phone" | "settings";
+  icon: "monitor" | "clock" | "phone" | "settings" | "download";
   label: string;
   count?: number;
   active: boolean;

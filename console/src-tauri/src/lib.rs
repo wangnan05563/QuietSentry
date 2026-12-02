@@ -7,6 +7,7 @@ mod credentials;
 mod discovery;
 mod model;
 mod notifications;
+mod online_update;
 mod pairing;
 mod pause;
 mod reconnect;
@@ -86,6 +87,7 @@ pub fn run() {
             stream::mjpeg_endpoint,
             snapshot::save_snapshot,
             notifications::send_windows_notification,
+            online_update::online_update_install,
             autostart::autostart_status,
             autostart::set_autostart,
             boot_metric::record_boot_metric,

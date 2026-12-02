@@ -1961,3 +1961,62 @@ a {
     width: 100%;
   }
 }
+
+/* T06952 在线更新：与设置卡片共用布局，只补充版本/资产行 */
+.update-card .update-version {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 8px 0 6px;
+}
+
+.update-release {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.update-release strong {
+  font-size: 20px;
+  letter-spacing: 0.02em;
+}
+
+.update-assets {
+  display: grid;
+  gap: 8px;
+  padding: 0;
+  margin: 12px 0;
+  list-style: none;
+}
+
+.update-assets li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+}
+
+.update-assets code {
+  margin-left: auto;
+  color: var(--muted);
+}
+
+.update-notes {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.update-notes pre {
+  max-height: 220px;
+  margin: 8px 0 0;
+  overflow: auto;
+  color: var(--muted);
+  font: inherit;
+  white-space: pre-wrap;
+}

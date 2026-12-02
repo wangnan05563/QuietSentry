@@ -5,12 +5,15 @@ import android.app.TimePickerDialog
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.text.InputType
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.TextView
@@ -49,9 +52,14 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var integrationAddress: TextView
     private lateinit var updateButton: Button
     private lateinit var updateVersion: TextView
+    private lateinit var updateProgress: ProgressBar
 
-    /** 最近一次检查到的新版本；手动点“打开发布页”时不再发第二次请求 */
+    /** 最近一次检查到的新版本；下载与“打开发布页”都复用它，不再发第二次请求 */
     private var pendingRelease: UpdateChecker.Release? = null
+    private var pendingDownload: UpdateDownloader.Record? = null
+    private var downloadPoll: Runnable? = null
+    private var awaitingInstallPermission = false
+    private val downloadHandler = Handler(Looper.getMainLooper())
 
     private var quiet = AlertPolicy.Quiet(false, 0, 0)
     private var plan = AlertPolicy.DetectPlan(false, 8 * 60, 22 * 60)
@@ -157,7 +165,16 @@ class SettingsActivity : AppCompatActivity() {
         updateVersion.text =
             getString(R.string.settings_update_version, UpdateChecker.current(this).versionName)
         updateButton = findViewById(R.id.settings_update_check)
-        updateButton.setOnClickListener { checkUpdate(silent = false) }
+        updateButton.setOnClickListener {
+            val release = pendingRelease
+            if (release != null && UpdateChecker.isNewer(UpdateChecker.current(this).versionName, release.version)) {
+                startUpdate(release)
+            } else {
+                checkUpdate(silent = false)
+            }
+        }
+        updateProgress = findViewById(R.id.settings_update_progress)
+        pendingDownload = UpdateDownloader.lastRecord(this)
 
         quiet = AlertPolicy.quiet(this)
         quietSwitch.setOnCheckedChangeListener { _, checked ->
@@ -205,6 +222,12 @@ class SettingsActivity : AppCompatActivity() {
         super.onResume()
         // 监听端口可能在本页创建之后才就绪（服务随 App 启动），回到前台时重算一次地址
         if (::integrationAddress.isInitialized) renderIntegration()
+        resumePendingDownload()
+    }
+
+    override fun onDestroy() {
+        downloadPoll?.let(downloadHandler::removeCallbacks)
+        super.onDestroy()
     }
 
     /**
@@ -510,11 +533,17 @@ class SettingsActivity : AppCompatActivity() {
                 if (release != null && UpdateChecker.isNewer(version, release.version)) {
                     pendingRelease = release
                     updateVersion.text = getString(R.string.settings_update_version, version)
+                    // 检测到新版本后，主按钮直接变成“立即更新”，用户不必再点一次检查
+                    updateButton.setText(R.string.settings_update_install)
                     showUpdateAvailable(version, release)
                 } else {
+                    pendingRelease = null
+                    updateButton.setText(R.string.settings_update_check)
                     updateVersion.text = getString(R.string.settings_update_latest, version)
                 }
             }.onFailure { error ->
+                pendingRelease = null
+                updateButton.setText(R.string.settings_update_check)
                 updateVersion.text = if (error is UpdateChecker.NoRepoException) {
                     getString(R.string.settings_update_unbuilt, version)
                 } else {
@@ -527,7 +556,8 @@ class SettingsActivity : AppCompatActivity() {
     private fun showUpdateAvailable(current: String, release: UpdateChecker.Release) {
         // 发布说明可能很长，对话框只展示前 500 字，完整内容交给发布页
         val notes = release.notes.trim().take(500)
-        AlertDialog.Builder(this)
+        val hasApk = !release.apkUrl.isNullOrBlank() && UpdateDownloader.isTrustedApkUrl(release.apkUrl)
+        val builder = AlertDialog.Builder(this)
             .setTitle(getString(R.string.settings_update_available_title, release.version))
             .setMessage(
                 getString(
@@ -537,11 +567,160 @@ class SettingsActivity : AppCompatActivity() {
                     notes.ifEmpty { getString(R.string.settings_update_no_notes) }
                 )
             )
-            .setPositiveButton(R.string.settings_update_open) { _, _ ->
-                pendingRelease?.let(::openReleasePage)
+            .setPositiveButton(
+                if (hasApk) R.string.settings_update_install else R.string.settings_update_open
+            ) { _, _ ->
+                if (hasApk) startUpdate(release) else openReleasePage(release)
             }
-            .setNegativeButton(android.R.string.cancel, null)
+            .setNegativeButton(R.string.settings_update_later, null)
+        if (hasApk) {
+            builder.setNeutralButton(R.string.settings_update_open) { _, _ -> openReleasePage(release) }
+        }
+        builder.show()
+    }
+
+    /** 点击“立即更新”后的入口：先确认安装权限，再交给系统下载器 */
+    private fun startUpdate(release: UpdateChecker.Release) {
+        val url = release.apkUrl.orEmpty()
+        if (!UpdateDownloader.isTrustedApkUrl(url)) {
+            Toast.makeText(this, R.string.settings_update_no_apk, Toast.LENGTH_LONG).show()
+            openReleasePage(release)
+            return
+        }
+        if (!UpdateDownloader.canInstall(this)) {
+            pendingRelease = release
+            awaitingInstallPermission = true
+            showInstallPermission()
+            return
+        }
+        enqueueDownload(release)
+    }
+
+    private fun showInstallPermission() {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.settings_update_permission_title)
+            .setMessage(R.string.settings_update_permission_message)
+            .setPositiveButton(R.string.settings_update_permission_open) { _, _ ->
+                startActivity(
+                    Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:$packageName")
+                    )
+                )
+            }
+            .setNegativeButton(android.R.string.cancel) { _, _ ->
+                awaitingInstallPermission = false
+                pendingRelease = null
+            }
+            .setCancelable(false)
             .show()
+    }
+
+    private fun enqueueDownload(release: UpdateChecker.Release) {
+        awaitingInstallPermission = false
+        val id = try {
+            UpdateDownloader.enqueue(this, release)
+        } catch (error: Exception) {
+            Toast.makeText(this, R.string.settings_update_download_failed, Toast.LENGTH_LONG).show()
+            return
+        }
+        pendingDownload = UpdateDownloader.Record(id, release.version, release.apkUrl.orEmpty())
+        updateProgress.visibility = ProgressBar.VISIBLE
+        updateProgress.max = 100
+        updateProgress.progress = 0
+        updateVersion.text = getString(R.string.settings_update_downloading, 0)
+        pollDownload(id)
+    }
+
+    private fun pollDownload(id: Long) {
+        downloadPoll?.let(downloadHandler::removeCallbacks)
+        val record = pendingDownload ?: return
+        val progress = UpdateDownloader.query(this, id)
+        when (progress.status) {
+            android.app.DownloadManager.STATUS_RUNNING,
+            android.app.DownloadManager.STATUS_PENDING,
+            android.app.DownloadManager.STATUS_PAUSED -> {
+                updateProgress.visibility = ProgressBar.VISIBLE
+                updateProgress.progress = progress.percent
+                updateVersion.text = getString(R.string.settings_update_downloading, progress.percent)
+                val again = Runnable { pollDownload(id) }
+                downloadPoll = again
+                downloadHandler.postDelayed(again, 600L)
+            }
+
+            android.app.DownloadManager.STATUS_SUCCESSFUL -> {
+                updateProgress.progress = 100
+                updateVersion.text = getString(R.string.settings_update_verifying)
+                val finish = Runnable { finishDownload(record) }
+                downloadPoll = finish
+                downloadHandler.postDelayed(finish, 200L)
+            }
+
+            else -> {
+                updateProgress.visibility = ProgressBar.GONE
+                updateVersion.text = getString(R.string.settings_update_download_failed)
+                updateButton.setText(R.string.settings_update_check)
+                UpdateDownloader.clear(this)
+                pendingDownload = null
+            }
+        }
+    }
+
+    private fun finishDownload(record: UpdateDownloader.Record) {
+        updateProgress.visibility = ProgressBar.GONE
+        val apk = UpdateDownloader.apkFile(this, record.version)
+        if (!UpdateDownloader.hasSameSigner(this, apk)) {
+            apk.delete()
+            UpdateDownloader.clear(this)
+            pendingDownload = null
+            updateVersion.text = getString(R.string.settings_update_signature_bad)
+            updateButton.setText(R.string.settings_update_check)
+            Toast.makeText(this, R.string.settings_update_signature_bad, Toast.LENGTH_LONG).show()
+            return
+        }
+        updateVersion.text = getString(R.string.settings_update_ready, record.version)
+        AlertDialog.Builder(this)
+            .setTitle(R.string.settings_update_install_prompt)
+            .setMessage(getString(R.string.settings_update_install_message, record.version))
+            .setPositiveButton(R.string.settings_update_install_now) { _, _ ->
+                UpdateDownloader.install(this, apk)
+                UpdateDownloader.clear(this)
+                pendingDownload = null
+            }
+            .setNegativeButton(R.string.settings_update_later, null)
+            .show()
+    }
+
+    /** 从系统设置授权返回、或下载在后台完成后，回到本页继续原流程 */
+    private fun resumePendingDownload() {
+        if (awaitingInstallPermission && UpdateDownloader.canInstall(this)) {
+            val release = pendingRelease
+            awaitingInstallPermission = false
+            if (release != null) {
+                enqueueDownload(release)
+                return
+            }
+        }
+        val record = pendingDownload ?: return
+        if (!UpdateChecker.isNewer(UpdateChecker.current(this).versionName, record.version)) {
+            UpdateDownloader.clear(this)
+            pendingDownload = null
+            updateProgress.visibility = ProgressBar.GONE
+            updateButton.setText(R.string.settings_update_check)
+            return
+        }
+        when (UpdateDownloader.query(this, record.id).status) {
+            android.app.DownloadManager.STATUS_SUCCESSFUL -> finishDownload(record)
+            android.app.DownloadManager.STATUS_FAILED -> {
+                UpdateDownloader.clear(this)
+                pendingDownload = null
+                updateProgress.visibility = ProgressBar.GONE
+                updateVersion.text = getString(R.string.settings_update_download_failed)
+                updateButton.setText(R.string.settings_update_check)
+            }
+
+            else -> pollDownload(record.id)
+        }
     }
 
     private fun openReleasePage(release: UpdateChecker.Release) {

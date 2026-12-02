@@ -422,6 +422,15 @@
             android:textColor="@color/qs_text_muted"
             android:textSize="@dimen/qs_text_status" />
 
+        <ProgressBar
+            android:id="@+id/settings_update_progress"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/qs_space_6"
+            android:max="100"
+            android:visibility="gone" />
+
         <Button
             android:id="@+id/settings_update_check"
             android:layout_width="match_parent"

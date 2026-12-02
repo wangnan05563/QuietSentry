@@ -30,6 +30,9 @@
         android:maxSdkVersion="28" />
     <!-- 重启后发“设备已重启”提醒：只读广播，不自动启动采集（PRD FR-13） -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- 应用内更新（T06951）：下载完成后把 APK 交给系统安装器；
+         未知来源开关仍由用户逐次确认，不在安装时绕过系统提示 -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
         android:allowBackup="false"
@@ -114,6 +117,18 @@
             android:name=".SettingsActivity"
             android:exported="false"
             android:screenOrientation="portrait" />
+
+        <!-- 更新包放在应用专属 external-files/Download，只有 FileProvider 能把它交给安装器；
+             不接受 file:// 直传，避免把私有目录暴露成全局可读 -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
 
         <service
             android:name=".CaptureService"
