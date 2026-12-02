@@ -375,9 +375,16 @@ class CaptureService : LifecycleService() {
         // 不能变成停止检测——否则用户会以为值守还在，实际整段时间都录不到事件
         val throttled = GuardRuntime.throttled
         if (!throttled) {
-            LanFrameHub.publish(image)
-            // RTSP/NVR 拉流复用同一帧：降载档一起停推，省电的代价落在推流而不是检测上
-            H264Streamer.publish(image)
+            // 无人观看且未开第三方集成时，JPEG 编码是纯开销（快照只需要缓存帧）。
+            // 降频到 1/3：既保留快照与状态可用，又把常驻编码 CPU 压下来——
+            // 这是规避 Android「300 秒窗口 CPU 超限」杀进程的关键一环。
+            val idlePreview = LanServerHost.watchingCount() == 0 && !LanIntegration.isEnabled(this)
+            if (!idlePreview || frameCount % IDLE_PUBLISH_SKIP == 0) {
+                LanFrameHub.publish(image)
+            }
+            // RTSP/NVR 拉流与 HTTP 观看者无关：只要存在 sink 就必须供帧，
+            // 不能被上面的“无人观看降频”一并跳过，否则关闭集成后 RTSP 会黑屏。
+            if (H264Streamer.hasSinks()) H264Streamer.publish(image)
         }
         val skipForThrottle = throttled && frameCount % THROTTLE_FRAME_SKIP != 0
         val skipForCapability = frameCount % detection.detectEveryNFrames != 0
@@ -1093,6 +1100,8 @@ class CaptureService : LifecycleService() {
 
         /** 降载档隔一帧分析：帧率减半仍能捕捉运动起始，又实实在在省下一半推理电量 */
         private const val THROTTLE_FRAME_SKIP = 2
+        /** 无人观看时每 3 帧发布一次预览帧：保留快照可用，同时避免每帧 JPEG 编码空烧 CPU */
+        private const val IDLE_PUBLISH_SKIP = 3
 
         /** 远程动作提示在通知栏停留的时长：与警笛/手电的 10 秒自动停止对齐 */
         private const val REMOTE_LABEL_MS = 10_000L

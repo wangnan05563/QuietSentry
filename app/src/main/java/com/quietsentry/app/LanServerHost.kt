@@ -52,6 +52,9 @@ object LanServerHost {
     @Synchronized
     fun port(): Int = server?.port ?: 0
 
+    /** 当前实时观看人数；采集侧据此决定是否降频 JPEG 编码（无人看时编码纯属浪费） */
+    fun watchingCount(): Int = server?.watchingCount() ?: 0
+
     /** 断开第三方（Basic 认证）连接；自有观看端不受影响，见 DeviceServer.kickThirdParty */
     fun kickThirdParty(): Int = server?.kickThirdParty() ?: 0
 

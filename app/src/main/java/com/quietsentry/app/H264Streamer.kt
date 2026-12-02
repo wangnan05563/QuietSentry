@@ -69,6 +69,9 @@ object H264Streamer {
         sinks.remove(sink)
     }
 
+    /** 没有 RTSP/NVR 拉流端时，编码器继续跑只是白烧 CPU；调用方据此决定是否 publish */
+    fun hasSinks(): Boolean = sinks.isNotEmpty()
+
     /**
      * SDP 的 sprop-parameter-sets 需要裸 SPS/PPS。
      * 编码器第一帧之后才有参数集，未就绪时返回 null，让 RTSP 层先回 SDP 再在 PLAY 期补发。

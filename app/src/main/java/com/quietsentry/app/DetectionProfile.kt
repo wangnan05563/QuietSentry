@@ -45,8 +45,10 @@ object DetectionProfile {
             // 低端机把分析路降到 VGA：分块均值算法在 320x240 上已经足够判断“有没有动”，
             // 继续跑 640x480 只会让每帧采样点数翻倍，换不来更高的判定质量
             Tier.LOW -> Profile(tier, 320, 240, detectEveryNFrames = 2, humanDetection = false)
-            Tier.MID -> Profile(tier, 640, 480, detectEveryNFrames = 1, humanDetection = true)
-            Tier.HIGH -> Profile(tier, 640, 480, detectEveryNFrames = 1, humanDetection = true)
+            // 中高端机也隔帧检测：30fps 下仍有 15 次/秒，人走过画面持续数百毫秒不会漏检，
+            // 但检测 CPU 直接减半——这是长期值守不被系统判为「CPU 超限」的必要余量
+            Tier.MID -> Profile(tier, 640, 480, detectEveryNFrames = 2, humanDetection = true)
+            Tier.HIGH -> Profile(tier, 640, 480, detectEveryNFrames = 2, humanDetection = true)
         }
     }
 
