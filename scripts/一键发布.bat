@@ -21,6 +21,7 @@ rem  用法：
 rem    双击 一键发布.bat                 （自动构建 + 自动 tag + 发布）
 rem    一键发布.bat -NoUpload           （只构建与校验，不发布）
 rem    一键发布.bat -SkipBuild          （复用 release/ 现有产物发布）
+rem    一键发布.bat -SkipPc             （只发 Android，跳过 PC 安装包）
 rem    一键发布.bat -CheckOnly          （只做前置检查，不构建不发布）
 rem ============================================================
 

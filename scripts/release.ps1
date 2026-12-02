@@ -1,10 +1,12 @@
 ﻿param(
     [switch]$SkipBuild,
     [switch]$Draft,
-    [switch]$NoUpload
+    [switch]$NoUpload,
+    [switch]$SkipPc
 )
 
-# 一键发布：推进 patch -> 签名构建 APK 与 AAB -> 校验签名 -> 创建 GitHub Release。
+# 一键发布：推进 patch -> 签名构建 APK 与 AAB -> 校验签名 -> 构建 PC exe 安装包
+# （console / Tauri）-> 创建 GitHub Release。
 # 任何一步失败都保留已生成产物，退出码非 0，交由人工判断而不是静默发布半成品。
 . (Join-Path $PSScriptRoot 'build-lib.ps1')
 
@@ -63,7 +65,9 @@ function New-ReleaseNotes {
         [Parameter(Mandatory)][string]$VersionName,
         [Parameter(Mandatory)][string]$Tag,
         [string]$ApkName = '',
-        [string]$AabName = ''
+        [string]$AabName = '',
+        [string]$ExeName = '',
+        [string]$PortableName = ''
     )
 
     $generator = Join-Path $PSScriptRoot 'gen-release-notes.py'
@@ -77,7 +81,7 @@ function New-ReleaseNotes {
     $notesFile = Join-Path (Get-ReleaseDir) "release-notes-$VersionName.md"
     # python 会把 "release notes -> ..." 打到 stdout；这里必须吞掉，
     # 否则函数返回值会变成「日志 + 路径」数组，后面 ReadAllText 报 Illegal characters in path
-    $null = & $python.Source $generator $Tag $notesFile $ApkName $AabName
+    $null = & $python.Source $generator $Tag $notesFile $ApkName $AabName $ExeName $PortableName
     if ($LASTEXITCODE -ne 0) { throw "发布记录生成失败（python 退出码 $LASTEXITCODE）" }
     if (-not (Test-Path -LiteralPath $notesFile)) { throw "发布记录未生成：$notesFile" }
 
@@ -136,6 +140,45 @@ try {
     Write-Ok "APK $([math]::Round($apkInfo.Length / 1MB, 2)) MB：$($apkInfo.FullName)"
     Write-Ok "AAB $([math]::Round($aabInfo.Length / 1MB, 2)) MB：$($aabInfo.FullName)"
 
+    # ---- PC exe 安装包（console / Tauri）----
+    # Android 构建已在前一步把 patch 推进到位，PC 侧读同一份根 package.json，
+    # 保证同一批产物版本号一致。PC 构建只向 release/ 追加产物，不清空顶层。
+    $pcExe = $null
+    $pcPortable = $null
+    if ($SkipPc) {
+        Write-Note '已指定 -SkipPc：跳过 PC 安装包'
+    } else {
+        Write-Step 'PC 安装包（console / Tauri）'
+        $pcBuilt = $null
+        if ($SkipBuild) {
+            # -SkipBuild 复用现有产物：PC 清单齐全且产物在盘上就直接复用；
+            # 与 Android 侧「缺失即报错」不同，PC 缺失时补一次构建，保证发布一定有一套
+            $pcBuilt = Read-PcManifest
+            if ($pcBuilt) {
+                Write-Note "复用 PC 打包产物：$($pcBuilt.VersionName)（构建于 $($pcBuilt.BuiltAt)，commit $($pcBuilt.Commit)）"
+            } else {
+                Write-Note 'release/ 里没有可复用的 PC 产物，现补一次 PC 构建'
+            }
+        }
+        if (-not $pcBuilt) {
+            & (Join-Path $PSScriptRoot 'build-pc.ps1')
+            if ($LASTEXITCODE -ne 0) { throw 'PC 安装包构建失败' }
+            $pcBuilt = Read-PcManifest
+        }
+        if (-not $pcBuilt) { throw 'PC 安装包清单缺失：release\pc-build-info.json 不存在或登记的产物不全' }
+        $pcExe = $pcBuilt.SetupExe
+        $pcPortable = $pcBuilt.Portable
+        if ($pcBuilt.VersionName -ne $versionName) {
+            Write-Note "PC 安装包版本 $($pcBuilt.VersionName) 与 Android 版本 $versionName 不一致，发布前请核对"
+        }
+        $pcExeInfo = Get-Item -LiteralPath $pcExe
+        Write-Ok "PC 安装包 $([math]::Round($pcExeInfo.Length / 1MB, 2)) MB：$($pcExeInfo.FullName)"
+        if ($pcPortable) {
+            $pcPInfo = Get-Item -LiteralPath $pcPortable
+            Write-Ok "PC 便携版 $([math]::Round($pcPInfo.Length / 1MB, 2)) MB：$($pcPInfo.FullName)"
+        }
+    }
+
     if ($NoUpload) {
         Write-Note '已指定 -NoUpload：产物留在本地，未创建 GitHub Release'
         exit 0
@@ -149,12 +192,19 @@ try {
     }
 
     # 发布记录由 python 生成 UTF-8 文件，不再用 git log | Out-String 拼字符串
-    $notesFile = New-ReleaseNotes -VersionName $versionName -Tag $tag -ApkName $apkInfo.Name -AabName $aabInfo.Name
+    $exeAssetName = if ($pcExe) { (Get-Item -LiteralPath $pcExe).Name } else { '' }
+    $portableAssetName = if ($pcPortable) { (Get-Item -LiteralPath $pcPortable).Name } else { '' }
+    $notesFile = New-ReleaseNotes -VersionName $versionName -Tag $tag `
+        -ApkName $apkInfo.Name -AabName $aabInfo.Name `
+        -ExeName $exeAssetName -PortableName $portableAssetName
 
     $gh = Get-Command gh -ErrorAction SilentlyContinue
     if ($gh) {
         Write-Step "使用 gh 发布 $tag 到 $slug"
-        $ghArgs = @('release', 'create', $tag, $apk, $aab, '--title', $tag, '--notes-file', $notesFile, '--repo', $slug)
+        $ghArgs = @('release', 'create', $tag, $apk, $aab)
+        if ($pcExe) { $ghArgs += $pcExe }
+        if ($pcPortable) { $ghArgs += $pcPortable }
+        $ghArgs += @('--title', $tag, '--notes-file', $notesFile, '--repo', $slug)
         if ($Draft) { $ghArgs += '--draft' }
         & $gh.Source @ghArgs
         if ($LASTEXITCODE -ne 0) { throw 'gh release create 失败' }
@@ -199,6 +249,12 @@ try {
         @{ Path = $apk; Name = $apkInfo.Name; Type = 'application/vnd.android.package-archive' },
         @{ Path = $aab; Name = $aabInfo.Name; Type = 'application/octet-stream' }
     )
+    if ($pcExe) {
+        $assets += @{ Path = $pcExe; Name = $exeAssetName; Type = 'application/x-msdownload' }
+    }
+    if ($pcPortable) {
+        $assets += @{ Path = $pcPortable; Name = $portableAssetName; Type = 'application/x-msdownload' }
+    }
     foreach ($asset in $assets) {
         Write-Note "上传 $($asset.Name)"
         & $curl.Source -sS -X POST `

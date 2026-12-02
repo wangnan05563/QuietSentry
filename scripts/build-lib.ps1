@@ -532,6 +532,54 @@ function Get-AdbSerials {
 # 打包构建（build.ps1）与一键发布（release.ps1）共用这一段：依赖检查、版本推进、
 # Gradle 调用、产物复制到 release/、写构建清单。以前两边各写一份，改一处忘一处
 # 就会出现「按钮打的包和一键发布发的包不是一回事」。
+# ---------- PC 安装包清单（console / Tauri） ----------
+# PC 侧与 Android 侧共用 release/ 顶层：Android 构建负责清空顶层，PC 构建只追加
+# 自己的安装包，并用独立清单 pc-build-info.json 登记，两边互不覆盖。
+# 一键发布按 Android 构建在前、PC 构建在后的顺序编排，保证同一批产物版本一致。
+function Write-PcManifest {
+    param([Parameter(Mandatory)][hashtable]$Data)
+    $dir = Get-ReleaseDir
+    if (-not (Test-Path -LiteralPath $dir)) {
+        New-Item -ItemType Directory -Path $dir -Force | Out-Null
+    }
+    $json = $Data | ConvertTo-Json -Depth 5
+    $file = Join-Path $dir 'pc-build-info.json'
+    [System.IO.File]::WriteAllText($file, $json, (New-Object System.Text.UTF8Encoding($false)))
+    return $file
+}
+
+function Read-PcManifest {
+    # 发布侧复用 PC 产物前先读清单：登记的文件被删、版本对不上都要说清楚，
+    # 避免把上个版本的安装包当成这一批发出去。
+    $file = Join-Path (Get-ReleaseDir) 'pc-build-info.json'
+    if (-not (Test-Path -LiteralPath $file)) { return $null }
+    $data = Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json
+
+    $setup = ''
+    $portable = ''
+    $missing = @()
+    foreach ($item in @($data.artifacts)) {
+        if (-not $item.file) { continue }
+        $path = Join-Path (Get-ReleaseDir) $item.file
+        if (-not (Test-Path -LiteralPath $path)) { $missing += $path; continue }
+        if ($item.type -eq 'portable') { $portable = $path } else { $setup = $path }
+    }
+    if ($missing.Count -gt 0) {
+        Write-Note "PC 清单登记的产物已不存在（release/ 可能被清过）：$($missing -join '、')"
+        return $null
+    }
+    if (-not $setup) { Write-Note 'PC 清单里没有安装包（setup exe）'; return $null }
+
+    [pscustomobject]@{
+        VersionName = [string]$data.versionName
+        BuiltAt     = [string]$data.builtAt
+        Commit      = [string]$data.commit
+        Dirty       = [bool]$data.dirty
+        SetupExe    = $setup
+        Portable    = $portable
+    }
+}
+
 function Get-GitHead {
     $head = ''
     $dirty = $false

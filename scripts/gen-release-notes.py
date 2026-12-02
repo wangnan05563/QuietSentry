@@ -7,7 +7,7 @@
 再被原样发到 GitHub，GitHub 上就是一大片问号/方块。python 直接用 UTF-8 读 git 输出、
 以 UTF-8 写文件，整条链路只剩一种编码。
 
-用法：python gen-release-notes.py <tag> <output_md> [apk_name] [aab_name]
+用法：python gen-release-notes.py <tag> <output_md> [apk_name] [aab_name] [exe_name] [portable_name]
 """
 
 import os
@@ -57,6 +57,8 @@ def main():
     out_path = sys.argv[2]
     apk_name = sys.argv[3] if len(sys.argv) > 3 else ""
     aab_name = sys.argv[4] if len(sys.argv) > 4 else ""
+    exe_name = sys.argv[5] if len(sys.argv) > 5 else ""
+    portable_name = sys.argv[6] if len(sys.argv) > 6 else ""
 
     repo = sh("git remote get-url origin") or "(unknown)"
     branch = sh("git rev-parse --abbrev-ref HEAD") or "master"
@@ -83,6 +85,14 @@ def main():
             )
     if aab_name:
         assets.append("- `" + aab_name + "` — Google Play 上架包（AAB）\n")
+    if exe_name:
+        assets.append(
+            "- `" + exe_name + "` — Windows 安装包（NSIS，x64，exe 安装版）\n"
+        )
+    if portable_name:
+        assets.append(
+            "- `" + portable_name + "` — Windows 免安装便携版（需系统已安装 WebView2）\n"
+        )
     if not assets:
         assets.append("- （本次未记录附件名）\n")
 
