@@ -6,8 +6,140 @@
     <meta name="theme-color" content="#000000" />
     <meta name="color-scheme" content="dark" />
     <title>QuietSentry Console</title>
+    <!--
+      启动过渡层的关键样式内联在文档里：WebView2 画出首帧就是深色品牌画面，
+      不会先闪一下白底再等 JS/CSS 包下载。品牌色与 styles.css 的 --bg / --accent 对齐。
+    -->
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: #000;
+      }
+
+      #boot-splash {
+        position: fixed;
+        inset: 0;
+        z-index: 2147483000;
+        display: grid;
+        place-items: center;
+        background:
+          radial-gradient(circle at 50% 34%, rgba(32, 198, 168, 0.14), transparent 56%),
+          radial-gradient(circle at 50% 96%, rgba(18, 168, 142, 0.08), transparent 46%),
+          #000;
+        color: #f5f7f6;
+        font-family: system-ui, -apple-system, "Segoe UI", "Noto Sans SC", sans-serif;
+        opacity: 1;
+        transition: opacity 0.26s ease;
+      }
+
+      #boot-splash.is-leaving {
+        opacity: 0;
+        pointer-events: none;
+      }
+
+      .bs-stack {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        transform: translateY(-2vh);
+      }
+
+      .bs-mark {
+        width: 78px;
+        height: 86px;
+        filter: drop-shadow(0 10px 26px rgba(32, 198, 168, 0.28));
+      }
+
+      .bs-title {
+        margin-top: 18px;
+        font-size: 25px;
+        font-weight: 600;
+        letter-spacing: 0.012em;
+      }
+
+      .bs-kicker {
+        margin-top: 7px;
+        font-size: 10.5px;
+        font-weight: 500;
+        letter-spacing: 0.3em;
+        text-indent: 0.3em;
+        color: #8c9793;
+      }
+
+      .bs-track {
+        position: relative;
+        width: 156px;
+        height: 3px;
+        margin-top: 30px;
+        overflow: hidden;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.08);
+      }
+
+      .bs-bar {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        width: 42%;
+        border-radius: inherit;
+        background: linear-gradient(90deg, rgba(32, 198, 168, 0), #3de0c1 42%, rgba(32, 198, 168, 0));
+        animation: bs-sweep 1.15s ease-in-out infinite;
+      }
+
+      .bs-note {
+        margin-top: 13px;
+        font-size: 12px;
+        color: #6f7b77;
+      }
+
+      /* 进度条是全屏里唯一的动效：即使系统冻结合成帧，品牌区也保持可见，不会只剩一张黑屏 */
+      @keyframes bs-sweep {
+        0% {
+          transform: translateX(-115%);
+        }
+        100% {
+          transform: translateX(345%);
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        #boot-splash {
+          transition: none;
+        }
+
+        .bs-bar {
+          width: 100%;
+          opacity: 0.4;
+          animation: none;
+        }
+      }
+    </style>
   </head>
   <body>
+    <div id="boot-splash" role="status" aria-live="polite" aria-label="QuietSentry Console 正在启动">
+      <div class="bs-stack">
+        <svg class="bs-mark" viewBox="0 0 72 80" aria-hidden="true" focusable="false">
+          <defs>
+            <linearGradient id="bs-shield" x1="0" y1="0" x2="0.35" y2="1">
+              <stop offset="0" stop-color="#2fe0c0" />
+              <stop offset="1" stop-color="#0fa88f" />
+            </linearGradient>
+          </defs>
+          <path
+            d="M14 4.5H58Q66 4.5 66 12.5V38.5Q66 62.5 36 76Q6 62.5 6 38.5V12.5Q6 4.5 14 4.5Z"
+            fill="url(#bs-shield)"
+          />
+          <circle cx="36" cy="38.5" r="13.5" fill="#ffffff" />
+          <circle cx="36" cy="38.5" r="8.8" fill="#12b89b" />
+          <circle cx="36" cy="38.5" r="4.8" fill="#ffffff" />
+        </svg>
+        <div class="bs-title">QuietSentry</div>
+        <div class="bs-kicker">CONSOLE</div>
+        <div class="bs-track"><span class="bs-bar"></span></div>
+        <div class="bs-note">正在加载本地控制台…</div>
+      </div>
+    </div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

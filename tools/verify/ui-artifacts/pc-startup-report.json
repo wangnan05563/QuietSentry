@@ -1,0 +1,126 @@
+{
+  "exe": "D:\\code\\build-cache\\quietsentry-console\\target\\release\\quietsentry-console.exe",
+  "exeMtime": "2026-12-02 22:58:23",
+  "peSubsystem": 2,
+  "peSubsystemName": "GUI",
+  "checks": {
+    "splashFrameRendered": true,
+    "splashShotMs": 50,
+    "splashCornerRgb": [
+      49,
+      53,
+      57
+    ],
+    "splashFrameDark": true,
+    "transitionDelta": 212.85,
+    "whiteFlashMs": 0,
+    "noLongWhiteFlash": true,
+    "framesDiffer": true,
+    "noConsoleWindow": true,
+    "mainFrameRendered": true,
+    "aliveAfterWindowClose": true,
+    "windowHiddenAfterClose": true,
+    "noConsoleWindowAfterClose": true
+  },
+  "frames": [
+    {
+      "brightness": 7.67,
+      "contrast": 29.81,
+      "offsetMs": 50,
+      "cornerRgb": [
+        49,
+        53,
+        57
+      ]
+    },
+    {
+      "brightness": 7.67,
+      "contrast": 29.81,
+      "offsetMs": 200,
+      "cornerRgb": [
+        49,
+        53,
+        57
+      ]
+    },
+    {
+      "brightness": 7.67,
+      "contrast": 29.81,
+      "offsetMs": 350,
+      "cornerRgb": [
+        49,
+        53,
+        57
+      ]
+    },
+    {
+      "brightness": 7.67,
+      "contrast": 29.81,
+      "offsetMs": 500,
+      "cornerRgb": [
+        49,
+        53,
+        57
+      ]
+    },
+    {
+      "brightness": 7.67,
+      "contrast": 29.81,
+      "offsetMs": 750,
+      "cornerRgb": [
+        49,
+        53,
+        57
+      ]
+    },
+    {
+      "brightness": 7.67,
+      "contrast": 29.81,
+      "offsetMs": 1000,
+      "cornerRgb": [
+        49,
+        53,
+        57
+      ]
+    },
+    {
+      "brightness": 7.67,
+      "contrast": 29.81,
+      "offsetMs": 1500,
+      "cornerRgb": [
+        49,
+        53,
+        57
+      ]
+    },
+    {
+      "brightness": 220.44,
+      "contrast": 65.4,
+      "offsetMs": 2500,
+      "cornerRgb": [
+        49,
+        53,
+        57
+      ]
+    }
+  ],
+  "windows": {
+    "main": {
+      "hwnd": 9508016,
+      "title": "QuietSentry Console",
+      "class": "Tauri Window",
+      "rect": [
+        0,
+        0,
+        1942,
+        1106
+      ],
+      "width": 1942,
+      "height": 1106
+    }
+  },
+  "windowSeenMs": 790,
+  "foreground": true,
+  "bootMetric": null,
+  "pass": true
+}
