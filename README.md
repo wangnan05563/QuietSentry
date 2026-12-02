@@ -67,7 +67,7 @@ drawer. QuietSentry gives it a second life as a watch camera:
 | Guard (screen stays off) | Device list | Live view |
 | --- | --- | --- |
 | <img src="store/screenshots/phone/02-guard.png" width="230" /> | <img src="store/screenshots/phone/04-device-list.png" width="230" /> | <img src="store/screenshots/phone/01-live-view.png" width="230" /> |
-| Capture continues while the screen is black | LAN discovery, sorted by status, alert stacked on offline | MJPEG live view with talk / siren / flashlight |
+| Capture continues while the screen is black | LAN discovery: card with status, battery and latest event | MJPEG live view with talk / siren / flashlight |
 
 ### Windows console (optional)
 
@@ -334,7 +334,7 @@ under the terms of the Apache-2.0. There is no proprietary edition and no paid t
 | 值守（息屏） | 设备列表 | 实时画面 |
 | --- | --- | --- |
 | <img src="store/screenshots/phone/02-guard.png" width="230" /> | <img src="store/screenshots/phone/04-device-list.png" width="230" /> | <img src="store/screenshots/phone/01-live-view.png" width="230" /> |
-| 屏幕全黑，采集继续，通知栏可确认 | 局域网自动发现，按状态排序，离线与告警叠加 | MJPEG 实时画面，对讲 / 警笛 / 手电一键触发 |
+| 屏幕全黑，采集继续，通知栏可确认 | 局域网自动发现，卡片显示状态、电量与最近事件 | MJPEG 实时画面，对讲 / 警笛 / 手电一键触发 |
 
 ### Windows 监控台（可选）
 
