@@ -248,7 +248,7 @@ class DeviceServer(
             "/api/pair" -> handlePair(req, out)
             "/api/leave" -> handleLeave(req, out)
             "/api/revoke" -> handleRevoke(req, out)
-            // 远程暂停（PRD FR-14）：Owner/Member 都可请求，Guest 不能
+            // 远程暂停（PRD FR-14 / PC-FR-08）：仅 Owner；Member/Guest 一律 403 owner_required
             "/api/pause" -> handlePause(req, out)
             // 双向语音与威慑（PRD FR-16）：对讲 / 警笛 / 手电，同属远程控制，Guest 不可用
             "/api/talk" -> handleTalk(req, out)
@@ -652,7 +652,13 @@ class DeviceServer(
 
     /** 观看端请求暂停采集：暂停动作由 CaptureService 在服务内完成，服务没在跑就没有可暂停的对象 */
     private fun handlePause(req: Request, out: OutputStream) {
-        requireGrant(req, out) ?: return
+        val grant = requireGrant(req, out) ?: return
+        // PRD FR-14 / PC-FR-08：远程暂停仅 Owner。暂停后设备不会自动恢复（FR-14 状态机），
+        // 恢复必须本机确认，等于单方面改变设备运行状态——与权限矩阵“Member 不能修改
+        // 设备与安全设置”一致。Member/Guest 返回 403 owner_required，与 /api/revoke 同口径。
+        if (grant.role != PairingStore.Role.OWNER) {
+            return respond(out, 403, errorBody("owner_required"))
+        }
         // 盲目返回 200 会让观看端提示“已暂停成功”，而设备其实早就停了——必须如实告诉它没有在采集
         if (!CaptureService.isRunning) return respond(out, 409, errorBody("not_running"))
         val intent = Intent(context, CaptureService::class.java)

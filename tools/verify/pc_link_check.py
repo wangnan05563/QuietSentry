@@ -16,7 +16,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-BASE = "https://192.168.1.166:8443"  # 真机 Wi-Fi 直连（真实局域网链路）
+import os
+BASE = os.environ.get("QS_BASE", "https://192.168.1.166:8443")  # 真机 Wi-Fi 直连（真实局域网链路）；模拟器走 adb forward 后设 QS_BASE=https://127.0.0.1:8443
 import ssl
 CTX = ssl._create_unverified_context()
 
@@ -110,24 +111,39 @@ def main():
     print(f"{'PASS' if mjpeg else 'FAIL'} MJPEG实时流     /api/live                [{status}] {ms}ms jpeg_in_stream={mjpeg} first_chunk={len(body)}")
     report["checks"].append({"check": "mjpeg_live", "ok": mjpeg, "status": status, "ms": ms, "first_chunk": len(body)})
 
-    # 6. 远程暂停/恢复（可逆指令）
+    # 6. 远程暂停（PRD FR-14 / PC-FR-08：仅 Owner）
+    # Owner：pause -> 200 -> mode=paused；二次请求 200。Member/Guest：403 owner_required（D1 修复后行为），
+    # 设备模式不应变化；恢复本来就无远程端点（须本机确认）。
+    role = (report.get("grant") or {}).get("role") or grant.get("role") or ""
     ms1, s1, b1 = req("/api/pause", token=token, data={})
     print("  pause 响应:", s1, b1[:120])
     time.sleep(1.5)
     _, s2, body2 = req("/api/status", token=token)
     print("  暂停后状态:", s2, body2[:160])
     paused = json.loads(body2).get("mode") if body2.startswith(b"{") else None
-    ms2, s3, b3 = req("/api/pause", token=token, data={})
-    print("  resume 响应:", s3, b3[:120])
-    time.sleep(1.5)
-    _, s4, body4 = req("/api/status", token=token)
-    print("  恢复后状态:", s4, body4[:160])
-    resumed = json.loads(body4).get("mode") if body4.startswith(b"{") else None
-    ok = s1 == 200 and paused == "paused" and s3 == 200 and resumed != "paused"
-    print(f"{'PASS' if ok else 'FAIL'} 远程暂停/恢复   /api/pause               pause=[{s1}]->mode={paused} resume=[{s3}]->mode={resumed}")
-    report["checks"].append({"check": "remote_pause_resume", "ok": ok,
-                             "pauseStatus": s1, "pausedMode": paused, "resumeStatus": s3, "resumedMode": resumed,
-                             "pauseMs": ms1, "resumeMs": ms2})
+    owner_flow = role == "owner"
+    if owner_flow:
+        ms2, s3, b3 = req("/api/pause", token=token, data={})
+        print("  二次 pause 响应:", s3, b3[:120], "(无恢复端点是 PRD 设计：已暂停再暂停会 409 not_running)")
+        time.sleep(1.5)
+        _, s4, body4 = req("/api/status", token=token)
+        print("  之后状态:", s4, body4[:160])
+        resumed = json.loads(body4).get("mode") if body4.startswith(b"{") else None
+        # 恢复无远程端点（FR-14：本机确认恢复），所以只断言首次 pause 生效
+        ok = s1 == 200 and paused == "paused"
+        detail = f"pause=[{s1}]->mode={paused} pause2=[{s3}]->mode={resumed}"
+    else:
+        err = ""
+        try:
+            err = json.loads(b1).get("error", "")
+        except Exception:
+            pass
+        ok = s1 == 403 and err == "owner_required" and paused != "paused"
+        ms2 = ms1
+        detail = f"member pause=[{s1}] err={err} mode={paused}"
+    print(f"{'PASS' if ok else 'FAIL'} 远程暂停({role or '?'})  /api/pause               {detail}")
+    report["checks"].append({"check": "remote_pause", "ok": ok, "role": role,
+                             "pauseStatus": s1, "pausedMode": paused, "pauseMs": ms1, "detail": detail})
 
     # 7. 异常路径
     ms, status, body = req("/api/status")
