@@ -1,0 +1,84 @@
+{
+  "ws_discovery": {
+    "from": "10.205.175.175",
+    "xaddrs": "http://10.205.175.175:8080/onvif/device_service"
+  },
+  "get_system_date_time": {
+    "code": 401,
+    "ms": 832.3,
+    "fault": false,
+    "detail": ""
+  },
+  "get_device_information": {
+    "code": 200,
+    "ms": 21.3,
+    "fault": false,
+    "detail": ""
+  },
+  "get_capabilities": {
+    "code": 200,
+    "ms": 21.2,
+    "fault": false,
+    "detail": ""
+  },
+  "get_services": {
+    "code": 200,
+    "ms": 16.4,
+    "fault": false,
+    "detail": ""
+  },
+  "get_profiles": {
+    "code": 200,
+    "ms": 33.1,
+    "fault": false,
+    "detail": "main,sub"
+  },
+  "get_stream_uri_main": {
+    "code": 200,
+    "ms": 26.5,
+    "fault": false,
+    "detail": "\n                "
+  },
+  "get_stream_uri_sub": {
+    "code": 200,
+    "ms": 22.7,
+    "fault": false,
+    "detail": "\n                "
+  },
+  "get_snapshot_uri": {
+    "code": 200,
+    "ms": 12.9,
+    "fault": false,
+    "detail": ""
+  },
+  "get_event_properties": {
+    "code": 200,
+    "ms": 20.4,
+    "fault": false,
+    "detail": ""
+  },
+  "create_subscription": {
+    "code": 200,
+    "ms": 18.8,
+    "fault": false,
+    "detail": ""
+  },
+  "pull_messages": {
+    "code": 200,
+    "ms": 16.2,
+    "fault": false,
+    "detail": ""
+  },
+  "renew": {
+    "code": 200,
+    "ms": 20.6,
+    "fault": false,
+    "detail": ""
+  },
+  "unsubscribe": {
+    "code": 200,
+    "ms": 13.5,
+    "fault": false,
+    "detail": ""
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "web": {
+    "code": 200,
+    "ms": 769.7,
+    "bytes": 5874,
+    "sample": "<!DOCTYPE html>\n<html lang=\"zh-CN\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1, viewport-fit=cover\">\n<titl"
+  },
+  "integration_state": {
+    "code": 200,
+    "ms": 23.3,
+    "bytes": 267,
+    "sample": "{\"enabled\":true,\"username\":\"admin\",\"mode\":\"idle\",\"live\":false,\"frameCached\":true,\"paused\":false,\"masked\":false,\"viewers\":0,\"maxViewers\":5,\"bitrateKbps\":443,\"thi"
+  },
+  "bad_credentials": {
+    "code": 401,
+    "ms": 14.4,
+    "bytes": 24,
+    "sample": "{\"error\":\"unauthorized\"}"
+  },
+  "onvif_capabilities": {
+    "code": 200,
+    "ms": 23.2,
+    "bytes": 1137,
+    "sample": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\"\n            xmlns:tds=\"http://www.onvif.org/ver10/device/ws"
+  },
+  "onvif_profiles": {
+    "code": 200,
+    "ms": 17.7,
+    "bytes": 1786,
+    "sample": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\"\n            xmlns:tds=\"http://www.onvif.org/ver10/device/ws"
+  },
+  "onvif_stream_uri": {
+    "code": 200,
+    "ms": 13.9,
+    "bytes": 771,
+    "sample": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\"\n            xmlns:tds=\"http://www.onvif.org/ver10/device/ws"
+  },
+  "onvif_pull_messages": {
+    "code": 200,
+    "ms": 12.9,
+    "bytes": 345,
+    "sample": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\">\n  <s:Body>\n    <s:Fault>\n      <s:Code><s:Value>s:Sender</"
+  }
+}

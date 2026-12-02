@@ -414,22 +414,39 @@ private fun readLine(input: InputStream): String? {
     return builder.toString()
 }
 
-/** 本机 IPv4，供 SDP 的 o=/c= 与 ONVIF 的 XAddrs 使用 */
+/**
+ * 本机 IPv4，供 SDP 的 o=/c= 与 ONVIF 的 XAddrs 使用。
+ *
+ * 不能直接返回枚举到的第一个网卡：多网卡设备上顺序不固定，实测默认路由在蜂窝时
+ * 会先返回 rmnet 的 CGNAT 地址——局域网客户端拿到这个地址连不上。
+ * 因此按“局域网可信度”分级：WiFi/热点/有线优先，蜂窝（rmnet/ccmni/pdp）最后。
+ */
 internal fun lanIp(): String {
     try {
+        val candidates = ArrayList<Pair<Int, String>>()
         val interfaces = NetworkInterface.getNetworkInterfaces()
         while (interfaces.hasMoreElements()) {
             val nif = interfaces.nextElement()
             if (!nif.isUp || nif.isLoopback) continue
+            val name = nif.name.lowercase()
+            val rank = when {
+                name.startsWith("wlan") || name.startsWith("swlan") ||
+                    name.startsWith("ap") || name.startsWith("wifi") -> 0
+                name.startsWith("eth") || name.startsWith("en") -> 1
+                name.startsWith("rmnet") || name.startsWith("ccmni") ||
+                    name.startsWith("pdp") || name.startsWith("wwan") -> 3
+                else -> 2
+            }
             val addresses = nif.inetAddresses
             while (addresses.hasMoreElements()) {
                 val address = addresses.nextElement()
                 if (address is Inet4Address && !address.isLoopbackAddress) {
-                    val host = address.hostAddress
-                    if (host != null) return host
+                    address.hostAddress?.let { candidates += rank to it }
                 }
             }
         }
+        // 同级别取枚举中的第一个，保持行为可预期
+        return candidates.minByOrNull { it.first }?.second ?: "127.0.0.1"
     } catch (e: Exception) {
         // 取不到时退回回环：SDP 只是客户端提示，实际链路仍是已建立的 TCP 连接
     }

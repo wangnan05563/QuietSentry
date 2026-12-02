@@ -234,7 +234,7 @@ class DeviceServer(
             "/api/events" -> handleEvents(req, out)
             "/api/thumbnail" -> handleThumbnail(req, out)
             "/api/clip" -> handleClip(req, out)
-            "/api/snapshot" -> handleSnapshot(req, out)
+            "/api/snapshot" -> handleSnapshot(socket, req, out)
             "/api/live" -> handleLive(socket, req, out)
             // 第三方集成（PRD FR-15）：仅集成开启时可访问，鉴权走 Basic 或配对令牌
             "/web" -> handleConsole(socket, req, out)
@@ -437,9 +437,13 @@ class DeviceServer(
      * 快照兜底（PRD FR-08 异常）：连接超时时观看端先展示最近画面再重试。
      * 相机还没出帧（停止值守/黑屏记录模式）时退回最近一条事件的缩略图，
      * 这两者都拿不到才报 404，让观看端明确显示“设备未在直播”。
+     *
+     * 第三方 Web 控制台用 <img src> 取快照，浏览器只会带 Basic 头；
+     * 只认配对令牌会让控制台画面永远 401（实测），因此与 /api/live 同一口径放行第三方凭据。
      */
-    private fun handleSnapshot(req: Request, out: OutputStream) {
-        requireGrant(req, out, allowGuest = true) ?: return
+    private fun handleSnapshot(socket: Socket, req: Request, out: OutputStream) {
+        val grant = grantOf(req)
+        if (grant == null && !requireIntegration(socket, req, out)) return
         val main = req.query["quality"] == "main"
         val frame = LanFrameHub.snapshot(main)?.second
         if (frame != null) {

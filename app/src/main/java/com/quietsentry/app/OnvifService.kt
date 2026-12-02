@@ -5,7 +5,9 @@ import android.os.Build
 import android.util.Log
 import java.net.DatagramPacket
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.MulticastSocket
+import java.net.NetworkInterface
 
 /**
  * ONVIF Profile S 的最小实现（PRD FR-15：Frigate / Home Assistant 发现设备并拉流）。
@@ -48,7 +50,22 @@ object OnvifService {
         }
         runCatching {
             socket.reuseAddress = true
-            socket.joinGroup(InetAddress.getByName(MULTICAST_ADDRESS))
+            // joinGroup(InetAddress) 只加入系统默认网卡：默认路由在蜂窝时实测加到了 rmnet_data7，
+            // 热点/WiFi 侧发来的 Probe 收不到，NVR 自动发现全部失效。
+            // 因此遍历所有支持组播的网卡逐一加入；一个都加入不了才退回默认网卡。
+            val group = InetAddress.getByName(MULTICAST_ADDRESS)
+            var joined = 0
+            val interfaces = NetworkInterface.getNetworkInterfaces()
+            while (interfaces.hasMoreElements()) {
+                val nif = interfaces.nextElement()
+                if (!nif.isUp || nif.isLoopback || !nif.supportsMulticast()) continue
+                if (!nif.inetAddresses.hasMoreElements()) continue
+                val ok = runCatching {
+                    socket.joinGroup(InetSocketAddress(group, DISCOVERY_PORT), nif)
+                }.isSuccess
+                if (ok) joined++
+            }
+            if (joined == 0) socket.joinGroup(group)
         }.onFailure { Log.w(TAG, "join multicast failed", it) }
         discoverySocket = socket
         discoveryThread = Thread({ discoveryLoop(socket, httpPortProvider) }, "onvif-discovery").apply {
@@ -80,7 +97,10 @@ object OnvifService {
             if (appContext?.let { LanIntegration.isEnabled(it) } != true) continue
             val httpPort = httpPortProvider()
             if (httpPort <= 0) continue
-            val reply = probeMatch(ip(), httpPort).toByteArray(Charsets.UTF_8)
+            // 严格客户端（onvif-zeep/HA）按 RelatesTo 匹配请求，写死占位值会让探测结果被丢弃
+            val relatesTo = Regex("<(?:[A-Za-z0-9]+:)?MessageID[^>]*>([^<]+)<")
+                .find(text)?.groupValues?.get(1)?.trim()
+            val reply = probeMatch(ip(), httpPort, escapeXml(relatesTo)).toByteArray(Charsets.UTF_8)
             val response = DatagramPacket(reply, reply.size, packet.address, packet.port)
             runCatching { socket.send(response) }
         }
@@ -88,20 +108,26 @@ object OnvifService {
 
     private fun ip(): String = lanIp()
 
+    /** 探测报文来自网络，写进回包前必须转义，避免构造出畸形 XML */
+    private fun escapeXml(value: String?): String? = value
+        ?.replace("&", "&amp;")
+        ?.replace("<", "&lt;")
+        ?.replace(">", "&gt;")
+
     private fun endpointUuid(): String {
         val seed = "${Build.MODEL}-${Build.FINGERPRINT}-${ip()}"
         val hash = seed.hashCode().toLong() and 0xFFFFFFFFL
         return String.format("urn:uuid:%08x-0000-1000-8000-000000000000", hash)
     }
 
-    private fun probeMatch(ip: String, httpPort: Int): String = """
+    private fun probeMatch(ip: String, httpPort: Int, relatesTo: String?): String = """
         <?xml version="1.0" encoding="UTF-8"?>
         <env:Envelope xmlns:env="http://www.w3.org/2003/05/soap-envelope"
                       xmlns:d="http://schemas.xmlsoap.org/ws/2005/04/discovery"
                       xmlns:a="http://schemas.xmlsoap.org/ws/2004/08/addressing">
           <env:Header>
-            <a:MessageID>urn:uuid:${System.nanoTime()}</a:MessageID>
-            <a:RelatesTo>urn:uuid:probe</a:RelatesTo>
+            <a:MessageID>urn:uuid:${java.util.UUID.randomUUID()}</a:MessageID>
+            <a:RelatesTo>${relatesTo ?: "urn:uuid:${java.util.UUID.randomUUID()}"}</a:RelatesTo>
             <a:To>http://schemas.xmlsoap.org/ws/2004/08/addressing/role/anonymous</a:To>
           </env:Header>
           <env:Body>
