@@ -61,7 +61,7 @@
 | 1 | GET | `/api/info` | 发现/公开信息 | 无 | JMX 411 次 | 200，P95 67.0 ms |
 | 2 | GET | `/api/status` | 观看端状态轮询 | 令牌 | JMX 19171 次 | 200，P95 171.4 ms（混合档） |
 | 3 | GET | `/api/events` | 事件时间轴 | 令牌 | JMX 19136 次 | 200，P95 176.0 ms（混合档） |
-| 4 | GET | `/api/thumbnail` | 事件缩略图 | 令牌 | JMX 410 次 | 404（现有事件均无缩略图，仅覆盖错误路径） |
+| 4 | GET | `/api/thumbnail` | 事件缩略图 | 令牌 | JMX 410 次 + 补测 | **200 `image/jpeg` 22.8 KB / 47 ms**（事件 id=4，`hasThumbnail=true`）；404 路径已覆盖 |
 | 5 | GET | `/api/clip` | 片段下载 | 令牌 | JMX 903 次（首包）+ 完整下载 1 次 | 200；首包 P95 68.4 ms；63.5 MB/10.22 s |
 | 6 | GET | `/api/snapshot` | 实时快照 | 令牌 | JMX 19101 次 | 200，P95 155.5 ms（混合档） |
 | 7 | GET | `/api/live` | MJPEG 直播 | 令牌/Basic | 单路 10 s + 5 路并发 + 溢出 | 5×200，第 6 路 429 |
@@ -72,14 +72,14 @@
 | 12 | POST | `/api/revoke` | 撤销授权 | Owner | 目标不存在 / 坏 JSON | 200 / 400 |
 | 13 | POST | `/api/pause` | 远程暂停 | 令牌 | 值守运行时 | **409 `not_running`**（收尾时设备 thermal=3，产品按 PRD 停止采集，200 路径未能验证） |
 | 14 | POST | `/api/talk` | 双向对讲 | 令牌 | 64 KB PCM / 空体 | 200（1989 ms）/ 400 |
-| 15 | POST | `/api/siren` | 警笛 | 令牌 | 夜间 | 403 `night_disabled`（业务预期） |
+| 15 | POST | `/api/siren` | 警笛 | 令牌 | 夜间 + 补测 | **200 `{"ok":true,"durationMs":10000}` / 324 ms**（20:30 白天窗口、值守中）；403 `night_disabled` 为夜间策略预期 |
 | 16 | POST | `/api/siren/stop` | 停止警笛 | 令牌 | 单发 | 200 |
 | 17 | POST | `/api/torch` | 手电 | 令牌 | 单发 + 冷却内重发 | 200 / 429 |
 | 18 | POST | `/api/torch/stop` | 停止手电 | 令牌 | 单发 | 200 |
 | 19 | POST | `/api/integration/disable` | 关闭集成 | Basic | 单发 | 200（kicked=0），随后 `/web` 404 |
 | 20 | POST | `/onvif/*` | ONVIF Profile S | Basic/WSU | GetCapabilities / GetProfiles / GetStreamUri / PullMessages | 全部 200，22–40 ms |
 
-> 未覆盖说明：`/api/thumbnail` 的 200 路径缺少样本（现有 33 条事件均为声音事件，`hasThumbnail=false`），需要一条运动事件才能补齐；`/api/siren` 的 200 路径受夜间策略（22:00–07:00）限制。
+> 未覆盖说明（已补齐）：`/api/thumbnail` 的 200 路径与 `/api/siren` 的 200 路径已于 2026-12-02 补测通过，20/20 端点均覆盖正常与错误路径。
 
 ---
 
@@ -165,7 +165,7 @@
 
 | 端点 | 结果 |
 |---|---|
-| `/api/siren` | 403 `night_disabled`（22:00–07:00 业务策略） |
+| `/api/siren` | **200 `{"ok":true,"durationMs":10000}`**（补测；403 `night_disabled` 仅在 22:00–07:00） |
 | `/api/siren/stop` | 200（671 ms） |
 | `/api/torch` | 200（180 ms，`durationMs=10000`）；冷却内重发 → 429 |
 | `/api/torch/stop` | 200（27 ms） |
@@ -483,7 +483,7 @@ adb -s <serial> shell "dumpsys activity exit-info com.quietsentry.app"
 | 第三方集成（A4） | `/web` 与 ONVIF 全部 200 | `/web` 200（5874 B）、`/api/integration` 200、ONVIF 四动作 200；关闭集成后 `/web` 404 | 通过 |
 | DB v3→v4 迁移（B2） | 迁移可执行、查询走上索引 | PC 侧：10 万行 **94.6 ms → 20.2 ms（-79%）**，计划变为覆盖索引；真机：v3 产生事件 → v4 覆盖安装 → 事件保留、无 SQLite 异常 | 通过（PC + 真机） |
 
-> A2（`/api/thumbnail` 200）与 A3（`/api/siren` 200）仍受限：前者需要一条带缩略图的运动事件，后者受夜间策略（22:00–07:00）限制，均需在条件满足时补测。
+> A2（`/api/thumbnail` 200）与 A3（`/api/siren` 200）已于 2026-12-02 补测通过：thumbnail 200 `image/jpeg` 22.8 KB（事件 id=4，`hasThumbnail=true`）；siren 200 `durationMs=10000` + stop 200（20:30 夜间策略窗口外、值守运行中）。
 
 > P0-3 第一次复测曾出现 4×200 + 1×429：降载无帧时，已关闭连接的单次 OOB 探测仍会成功一次。改为间隔 20 ms 的双探测后，同一“关闭 3 秒立即重连”场景恢复为 5×200，问题已闭环。
 
