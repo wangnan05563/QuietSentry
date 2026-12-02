@@ -76,14 +76,24 @@ Tauri 2 + React + TypeScript + WebView2: multi-device live view, event timeline,
 audit export, and tray residency.
 
 ```bat
+:: package: NSIS installer + portable exe -> release/
+scripts\PC构建打包.bat
+
+:: develop with hot reload
 cd console
 npm install
 npm run tauri dev
 ```
 
-Build prerequisites (MSVC linker + Windows SDK) and the packaging steps live in
+`scripts\一键发布.bat` builds Android first, then the PC package, and finally creates the
+GitHub Release (`-SkipPc` ships Android only, `-SkipBuild` reuses the current `release/`
+artifacts). Both sides read the version from the root `package.json`, so the APK and the
+installer always carry the same version number.
+
+Build prerequisites (MSVC linker + Windows SDK) and packaging details live in
 [`console/README.md`](console/README.md); the scope baseline is
-[`docs/PRD-QuietSentry-PC.md`](docs/PRD-QuietSentry-PC.md).
+[`docs/PRD-QuietSentry-PC.md`](docs/PRD-QuietSentry-PC.md), with a single-file offline
+visual demo at [`docs/PRD-QuietSentry-PC-DEMO.html`](docs/PRD-QuietSentry-PC-DEMO.html).
 
 ### Architecture
 
@@ -276,6 +286,7 @@ Play Store icon, and the 1280×640 social preview.
 
 - [Android Product Requirements Document (Markdown)](docs/PRD-QuietSentry.md)
 - [PC Product Requirements Document (Markdown)](docs/PRD-QuietSentry-PC.md)
+- [PC PRD visual demo (single-file offline HTML)](docs/PRD-QuietSentry-PC-DEMO.html)
 - [Documentation index](docs/README.md) — stable design/architecture/compliance docs, open PRDs, and current quality/release status
 
 ### Contributing
@@ -342,14 +353,23 @@ under the terms of the Apache-2.0. There is no proprietary edition and no paid t
 多设备实时画面、事件时间轴、审计导出、托盘常驻。
 
 ```bat
+:: 直接打包：NSIS 安装包 + 便携版 exe -> release/
+scripts\PC构建打包.bat
+
+:: 开发调试（热更新）
 cd console
 npm install
 npm run tauri dev
 ```
 
-构建前置条件（MSVC 链接器 + Windows SDK）与打包步骤见
+`scripts\一键发布.bat` 会先构建 Android、再构建 PC 安装包，最后创建 GitHub Release
+（加 `-SkipPc` 只发 Android，加 `-SkipBuild` 复用 `release/` 现有产物）。两侧版本号都取自
+根 `package.json`，保证 APK 与安装包同版本号发布。
+
+构建前置条件（MSVC 链接器 + Windows SDK）与打包细节见
 [`console/README.md`](console/README.md)，范围基线见
-[`docs/PRD-QuietSentry-PC.md`](docs/PRD-QuietSentry-PC.md)。
+[`docs/PRD-QuietSentry-PC.md`](docs/PRD-QuietSentry-PC.md)，单文件离线可视化 DEMO 见
+[`docs/PRD-QuietSentry-PC-DEMO.html`](docs/PRD-QuietSentry-PC-DEMO.html)。
 
 ### 架构
 
@@ -529,6 +549,7 @@ python scripts\gen-icons.py
 
 - [Android 产品需求文档（Markdown）](docs/PRD-QuietSentry.md)
 - [PC 产品需求文档（Markdown）](docs/PRD-QuietSentry-PC.md)
+- [PC PRD 可视化 DEMO（单文件离线 HTML）](docs/PRD-QuietSentry-PC-DEMO.html)
 - [文档索引](docs/README.md) — 稳定设计/架构/合规文档、未实现 PRD 与当前质量/发布状态
 
 ### 参与贡献
