@@ -62,6 +62,29 @@ drawer. QuietSentry gives it a second life as a watch camera:
 | Offline buffering | Events queue locally while offline and flush a digest on reconnect |
 | Diagnostics & audit | Health panel, one-tap diagnostic report, and operation audit export |
 
+### Screenshots
+
+| Guard (screen stays off) | Device list | Live view |
+| --- | --- | --- |
+| <img src="store/screenshots/phone/02-guard.png" width="230" /> | <img src="store/screenshots/phone/04-device-list.png" width="230" /> | <img src="store/screenshots/phone/01-live-view.png" width="230" /> |
+| Capture continues while the screen is black | LAN discovery, sorted by status, alert stacked on offline | MJPEG live view with talk / siren / flashlight |
+
+### Windows console (optional)
+
+The same repo also ships a Windows monitoring console — `console/`, built with
+Tauri 2 + React + TypeScript + WebView2: multi-device live view, event timeline,
+audit export, and tray residency.
+
+```bat
+cd console
+npm install
+npm run tauri dev
+```
+
+Build prerequisites (MSVC linker + Windows SDK) and the packaging steps live in
+[`console/README.md`](console/README.md); the scope baseline is
+[`docs/PRD-QuietSentry-PC.md`](docs/PRD-QuietSentry-PC.md).
+
 ### Architecture
 
 ```mermaid
@@ -72,7 +95,7 @@ flowchart LR
         SVC --> DET[Motion / sound detection]
         DET --> EVT[EventStore<br/>timeline]
         SEG --> EVT
-        SVC --> SRV[DeviceServer<br/>HTTP 8080 / HTTPS 8443]
+        SVC --> SRV[DeviceServer<br/>HTTP 8080-8099 · HTTPS 8443-8462<br/>mDNS 广播实际端口]
         EVT --> SRV
         SRV --> ONVIF[ONVIF / RTSP]
     end
@@ -213,15 +236,19 @@ Play Store icon, and the 1280×640 social preview.
 
 ```text
 .
-├─ app/src/main/java/com/quietsentry/app/   # capture, detection, LAN server, viewer, settings
-├─ app/src/main/assets/models/              # EfficientDet-Lite0 person model (4.5 MB)
-├─ app/src/main/res/                        # dark design tokens, layouts, icons
-├─ assets/brand/                            # logo, Play Store icon, social preview
+├─ app/                                     # Android app (camera + viewer roles)
+│  ├─ src/main/java/com/quietsentry/app/    # capture, detection, LAN server, viewer, settings
+│  ├─ src/main/assets/models/               # EfficientDet-Lite0 person model (4.5 MB)
+│  └─ src/main/res/                         # dark design tokens, layouts, icons
+├─ console/                                 # Windows console (Tauri 2 + React + TypeScript)
+├─ assets/brand/                            # logo, Play Store icon, social preview (1280×640)
+├─ store/                                   # Play Store assets: screenshots, feature graphic, FGS demo
 ├─ docs/                                    # UX, tech design, compliance, compat matrix, release checklist
-├─ scripts/                                  # build / push / release / icon scripts (unified entry)
-├─ tools/verify/                             # ONVIF / RTSP / TLS / stability verification scripts
-├─ release/                                  # everything reproducible: APK/AAB on top, .build/ underneath
-├─ PRD-QuietSentry.md                       # product requirements document
+├─ perf/                                    # JMeter plans, scripts and recorded results
+├─ site/privacy/                            # privacy policy page
+├─ scripts/                                 # build / push / release / icon scripts (unified entry)
+├─ tools/verify/                            # ONVIF / RTSP / TLS / stability verification scripts
+├─ release/                                 # everything reproducible: APK/AAB on top, .build/ underneath
 └─ package.json                             # version & build metadata
 ```
 
@@ -247,9 +274,18 @@ Play Store icon, and the 1280×640 social preview.
 
 ### Documentation
 
-- [Product Requirements Document (Markdown)](PRD-QuietSentry.md)
-- [Product Requirements Document (HTML)](PRD-QuietSentry.html)
+- [Android Product Requirements Document (Markdown)](docs/PRD-QuietSentry.md)
+- [PC Product Requirements Document (Markdown)](docs/PRD-QuietSentry-PC.md)
 - [Documentation index](docs/README.md) — stable design/architecture/compliance docs, open PRDs, and current quality/release status
+
+### Contributing
+
+- **Bug or device report:** open an issue with the phone model, Android version, and a diagnostic
+  report exported from the app (Settings → Diagnostics).
+- **Pull requests:** keep each change scoped, run `scripts\安卓构建打包.bat` before pushing, and never
+  commit `keystore.properties`, `release.jks`, or `local.properties`.
+- **Most useful help right now:** the four Roadmap items above — real-device compatibility,
+  foldable pass, Frigate / Home Assistant integration, and two-way audio AEC.
 
 ### License
 
@@ -293,6 +329,28 @@ under the terms of the Apache-2.0. There is no proprietary edition and no paid t
 | 离线补记 | 断网期间事件本地排队，恢复后发送摘要 |
 | 诊断与审计 | 健康面板、一键导出诊断报告与操作审计 |
 
+### 界面
+
+| 值守（息屏） | 设备列表 | 实时画面 |
+| --- | --- | --- |
+| <img src="store/screenshots/phone/02-guard.png" width="230" /> | <img src="store/screenshots/phone/04-device-list.png" width="230" /> | <img src="store/screenshots/phone/01-live-view.png" width="230" /> |
+| 屏幕全黑，采集继续，通知栏可确认 | 局域网自动发现，按状态排序，离线与告警叠加 | MJPEG 实时画面，对讲 / 警笛 / 手电一键触发 |
+
+### Windows 监控台（可选）
+
+同一个仓库还带一个 Windows 监控台 —— `console/`，Tauri 2 + React + TypeScript + WebView2：
+多设备实时画面、事件时间轴、审计导出、托盘常驻。
+
+```bat
+cd console
+npm install
+npm run tauri dev
+```
+
+构建前置条件（MSVC 链接器 + Windows SDK）与打包步骤见
+[`console/README.md`](console/README.md)，范围基线见
+[`docs/PRD-QuietSentry-PC.md`](docs/PRD-QuietSentry-PC.md)。
+
 ### 架构
 
 ```mermaid
@@ -303,7 +361,7 @@ flowchart LR
         SVC --> DET[运动 / 声音检测]
         DET --> EVT[EventStore<br/>时间轴]
         SEG --> EVT
-        SVC --> SRV[DeviceServer<br/>HTTP 8080 / HTTPS 8443]
+        SVC --> SRV[DeviceServer<br/>HTTP 8080-8099 · HTTPS 8443-8462<br/>mDNS 广播实际端口]
         EVT --> SRV
         SRV --> ONVIF[ONVIF / RTSP]
     end
@@ -436,15 +494,19 @@ python scripts\gen-icons.py
 
 ```text
 .
-├─ app/src/main/java/com/quietsentry/app/   # 采集、检测、局域网服务、观看端、设置
-├─ app/src/main/assets/models/              # EfficientDet-Lite0 人形检测模型（4.5 MB）
-├─ app/src/main/res/                        # 暗色设计令牌、布局、图标
-├─ assets/brand/                            # Logo、Play Store 图标、社交预览
+├─ app/                                     # Android 应用（摄像头端 + 观看端双角色）
+│  ├─ src/main/java/com/quietsentry/app/    # 采集、检测、局域网服务、观看端、设置
+│  ├─ src/main/assets/models/               # EfficientDet-Lite0 人形检测模型（4.5 MB）
+│  └─ src/main/res/                         # 暗色设计令牌、布局、图标
+├─ console/                                 # Windows 监控台（Tauri 2 + React + TypeScript）
+├─ assets/brand/                            # Logo、Play Store 图标、社交预览（1280×640）
+├─ store/                                   # 商店素材：截图、特色图、前台服务演示视频
 ├─ docs/                                    # 交互、技术方案、合规、兼容矩阵、发布清单
-├─ scripts/                                  # 构建 / 推送 / 发布 / 图标生成脚本（统一入口）
-├─ tools/verify/                             # ONVIF / RTSP / TLS / 稳定性验证脚本
-├─ release/                                  # 可重建产物总目录：顶层 APK/AAB，下层 .build/
-├─ PRD-QuietSentry.md                       # 产品需求文档
+├─ perf/                                    # JMeter 压测计划、脚本与结果记录
+├─ site/privacy/                            # 隐私政策页面
+├─ scripts/                                 # 构建 / 推送 / 发布 / 图标生成脚本（统一入口）
+├─ tools/verify/                            # ONVIF / RTSP / TLS / 稳定性验证脚本
+├─ release/                                 # 可重建产物总目录：顶层 APK/AAB，下层 .build/
 └─ package.json                             # 版本与构建元数据
 ```
 
@@ -465,9 +527,17 @@ python scripts\gen-icons.py
 
 ### 文档
 
-- [产品需求文档（Markdown）](PRD-QuietSentry.md)
-- [产品需求文档（HTML）](PRD-QuietSentry.html)
+- [Android 产品需求文档（Markdown）](docs/PRD-QuietSentry.md)
+- [PC 产品需求文档（Markdown）](docs/PRD-QuietSentry-PC.md)
 - [文档索引](docs/README.md) — 稳定设计/架构/合规文档、未实现 PRD 与当前质量/发布状态
+
+### 参与贡献
+
+- **缺陷或真机反馈**：提 issue，附机型、Android 版本，以及从 App 内导出的诊断报告（设置 → 诊断）。
+- **提交 PR**：每个改动保持单一目的，推送前跑一遍 `scripts\安卓构建打包.bat`；不要把
+  `keystore.properties`、`release.jks`、`local.properties` 提交进仓库。
+- **当前最缺人手的**：上面 Roadmap 的四项 —— 真机兼容矩阵、折叠屏专项、Frigate / Home Assistant
+  联调、双向语音 AEC 实测。
 
 ### 许可证
 
