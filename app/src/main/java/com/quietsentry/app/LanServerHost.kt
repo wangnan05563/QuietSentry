@@ -36,7 +36,8 @@ object LanServerHost {
         // mDNS 失败不算致命：用户仍可用二维码里的 IP 手输，只是失去自动发现
         runCatching {
             LanAdvertiser(app).also {
-                it.advertise(port, pairing.fingerprint(), Build.MODEL)
+                // 带上 TLS 端口：PC 控制台只允许经 HTTPS 配对，缺了这个键会被判 HTTP-only
+                it.advertise(port, pairing.fingerprint(), Build.MODEL, instance.tlsPort)
                 advertiser = it
             }
         }.onFailure { Log.w(TAG, "mdns advertise failed", it) }

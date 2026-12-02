@@ -20,6 +20,13 @@ object LanDiscoverySpec {
     /** TXT 记录里的公钥指纹，用于观看端把“发现到的设备”与扫码时核对的指纹对上 */
     const val ATTR_FINGERPRINT = "fp"
     const val ATTR_NAME = "name"
+
+    /**
+     * HTTPS 端口（TLS 监听成功时才有）。
+     * 服务端口 8080 是明文 HTTP，PC 控制台的 P0 策略禁止经它配对；
+     * 把安全端口显式写进 TXT，发现结果才能直接进入配对，而不是被判 HTTP-only。
+     */
+    const val ATTR_HTTPS = "https"
 }
 
 /**
@@ -31,7 +38,7 @@ class LanAdvertiser(private val context: Context) {
     private var manager: NsdManager? = null
     private var listener: NsdManager.RegistrationListener? = null
 
-    fun advertise(port: Int, fingerprint: String, deviceName: String) {
+    fun advertise(port: Int, fingerprint: String, deviceName: String, httpsPort: Int = 0) {
         stop()
         val nsd = context.getSystemService(Context.NSD_SERVICE) as? NsdManager ?: return
         val info = NsdServiceInfo().apply {
@@ -45,6 +52,10 @@ class LanAdvertiser(private val context: Context) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 setAttribute(LanDiscoverySpec.ATTR_FINGERPRINT, fingerprint)
                 setAttribute(LanDiscoverySpec.ATTR_NAME, deviceName)
+                // TLS 不可用时省略该键，客户端按服务端口处理（HTTP-only 由客户端自行提示）
+                if (httpsPort > 0) {
+                    setAttribute(LanDiscoverySpec.ATTR_HTTPS, httpsPort.toString())
+                }
             }
         }
         val registration = object : NsdManager.RegistrationListener {

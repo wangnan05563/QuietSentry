@@ -62,11 +62,21 @@ fn from_service_info(info: &ServiceInfo) -> Option<DiscoveredDevice> {
     Some(DiscoveredDevice {
         name,
         host,
-        port: info.get_port(),
+        // 设备同时开 HTTP(8080) 与 HTTPS(8443)；P0 只允许 HTTPS 配对。
+        // 若沿用服务端口，发现结果永远被判 HTTP-only，用户无法配对——因此优先取 TXT 的 https 端口。
+        port: secure_port(info),
         fingerprint,
         addresses,
         fullname: info.get_fullname().to_string(),
     })
+}
+
+/// TXT 里声明的 HTTPS 端口；缺失或非法时回退到服务端口（旧固件兼容）。
+fn secure_port(info: &ServiceInfo) -> u16 {
+    info.get_property_val_str("https")
+        .and_then(|value| value.trim().parse::<u16>().ok())
+        .filter(|port| *port >= 1024)
+        .unwrap_or_else(|| info.get_port())
 }
 
 pub fn dedupe_devices(devices: Vec<DiscoveredDevice>) -> Vec<DiscoveredDevice> {
@@ -181,6 +191,7 @@ pub async fn discover_devices(timeout_ms: Option<u64>) -> Result<DiscoveryReport
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::net::IpAddr;
 
     fn sample(fullname: &str, fp: &str, host: &str, port: u16, name: &str) -> DiscoveredDevice {
         DiscoveredDevice {
@@ -213,6 +224,39 @@ mod tests {
         let door = devices.iter().find(|item| item.fingerprint == "SHA256:AA").expect("door");
         assert_eq!(door.addresses.len(), 2);
         assert_eq!(door.host, "192.168.1.42");
+    }
+
+    #[test]
+    fn prefers_txt_https_port_over_service_port() {
+        // 设备服务端口是 8080，TXT 声明 https=8443：发现结果必须给 8443，否则 PC 端判 HTTP-only
+        let ip: IpAddr = "192.168.1.42".parse().expect("ip");
+        let properties: &[(&str, &str)] = &[("fp", "SHA256:AA"), ("https", "8443")];
+        let info = ServiceInfo::new(
+            SERVICE_TYPE,
+            "qs-txt-test",
+            "qs-txt-test.local.",
+            ip,
+            8080,
+            properties,
+        )
+        .expect("service info");
+        assert_eq!(secure_port(&info), 8443);
+    }
+
+    #[test]
+    fn falls_back_to_service_port_without_https() {
+        let ip: IpAddr = "192.168.1.42".parse().expect("ip");
+        let properties: &[(&str, &str)] = &[("fp", "SHA256:AA")];
+        let info = ServiceInfo::new(
+            SERVICE_TYPE,
+            "qs-txt-test",
+            "qs-txt-test.local.",
+            ip,
+            8080,
+            properties,
+        )
+        .expect("service info");
+        assert_eq!(secure_port(&info), 8080);
     }
 
     #[test]
