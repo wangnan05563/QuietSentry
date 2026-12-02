@@ -481,7 +481,7 @@ adb -s <serial> shell "dumpsys activity exit-info com.quietsentry.app"
 | 直播并发上限（P0-3） | 5 路 200、第 6 路 429 | **5×200 + 第 6 路 429**（首帧 30–36 ms、10 fps、1.67 Mbps/路） | 通过（双探测生效） |
 | 远程暂停（A1） | `POST /api/pause` → 200 且 `paused=true` | **200 `{"ok":true}`**，随后 `mode=idle / paused=true`；本机点「开始值守」恢复为 `guard / paused=false` | 通过 |
 | 第三方集成（A4） | `/web` 与 ONVIF 全部 200 | `/web` 200（5874 B）、`/api/integration` 200、ONVIF 四动作 200；关闭集成后 `/web` 404 | 通过 |
-| DB v3→v4 迁移（B2） | 迁移可执行、查询走上索引 | 10 万行：**94.6 ms → 20.2 ms（-79%）**，计划由 `SCAN + TEMP B-TREE` 变为 `SEARCH USING COVERING INDEX idx_events_timeline` | 通过（SQL 级；Android `onUpgrade` 路径未真机执行） |
+| DB v3→v4 迁移（B2） | 迁移可执行、查询走上索引 | PC 侧：10 万行 **94.6 ms → 20.2 ms（-79%）**，计划变为覆盖索引；真机：v3 产生事件 → v4 覆盖安装 → 事件保留、无 SQLite 异常 | 通过（PC + 真机） |
 
 > A2（`/api/thumbnail` 200）与 A3（`/api/siren` 200）仍受限：前者需要一条带缩略图的运动事件，后者受夜间策略（22:00–07:00）限制，均需在条件满足时补测。
 
@@ -520,3 +520,33 @@ adb shell "dumpsys activity exit-info com.quietsentry.app"
 # 若仍出现 EXCESSIVE CPU USAGE，下一步应评估录制档位（1080p→720p）
 # 或向用户提供“降低录像画质以延长值守”的显式选项，而不是继续压低检测频率。
 ```
+
+### D.5 第三方客户端联调（T06932，2026-12-02）
+
+环境：同一设备，`0.1.0-20261130.1`（vc80）+ 本次修复构建；设备开热点，PC 经 WiFi `10.205.175.175` 接入；设备 thermal 3–4，值守会被 PowerGuard 停止。
+
+| 路径 | 结果 | 证据 |
+|---|---|---|
+| ONVIF Basic（`integration_endpoints.py`） | 通过 | `/web` 200（5874 B）、`/api/integration` 200、GetCapabilities / GetProfiles / GetStreamUri / PullMessages 全 200；错误凭据 401 |
+| ONVIF WS-Security Digest（`onvif_client.py`） | 通过 | 12 个动作全 200，含 GetDeviceInformation / GetCapabilities / GetServices / GetProfiles / GetStreamUri（main+sub）/ GetSnapshotUri / GetEventProperties / CreatePullPointSubscription / PullMessages / Renew / Unsubscribe |
+| WS-Discovery | 通过（修复后） | Probe → ProbeMatch，`XAddrs=http://10.205.175.175:8080/onvif/device_service`；修复前组播只加入蜂窝网卡，无任何响应 |
+| Web 控制台 10 分钟停留 | 通过 | 第二轮：45 次状态 + 28 次快照全 200、0 错误；keep-alive 探测 3/3 次成功（同一 TCP 连接连发 3 请求均 200）；快照 P50 21 ms / P95 38 ms |
+| RTSP 主码流 10 分钟 | 通过 | 设备降温至 thermal 0 后值守运行（bitrate 1.7 Mbps），`rtsp_rtp_probe.py`：5950 帧 / 600.1 s = **9.92 fps**，首帧 0.06 s，115945 个 RTP 包，无断流；结束后线程 65→64、PSS 稳定在 107 MB |
+| RTSP 子码流 3 分钟 | 通过 | 1775 帧 / 180 s = **9.86 fps**，首帧 0.04 s；SETUP trackID=1 正常 |
+
+> OpenCV/ffmpeg 的 RTSP 客户端（`rtsp_probe.py`）能完成握手但读不到帧；同一服务端用标准 RTSP/RTP-TCP 客户端（`rtsp_rtp_probe.py`，与 VLC 的 TCP interleaved 模式一致）稳定出帧。VLC 实测前建议保留 rtsp_rtp_probe 作为回归基线。设备为外部 WiFi `192.168.1.166`（PC 192.168.1.65）。
+
+本次修复（commit `2da6f07`）：
+
+| 缺陷 | 根因 | 修复 |
+|---|---|---|
+| WS-Discovery 无响应 | `joinGroup(InetAddress)` 只加入系统默认网卡；默认路由在蜂窝时实测加到 `rmnet_data7`，热点侧 Probe 收不到 | 遍历所有支持组播的网卡逐一 `joinGroup(SocketAddress, NetworkInterface)`，全部失败才退回默认网卡 |
+| ProbeMatch 关联 ID 不匹配 | `RelatesTo` 写死 `urn:uuid:probe`，`MessageID` 用 `System.nanoTime()` 非合法 UUID | 回填请求 MessageID（XML 转义），自身 MessageID 改为 `UUID.randomUUID()` |
+| SDP/XAddrs/设置页地址不可达 | `lanIp()` 返回枚举到的第一个 IPv4，实测为蜂窝 CGNAT `10.57.96.120` | 按网卡类型分级：WiFi/热点（0）→ 有线（1）→ 其他（2）→ 蜂窝（3） |
+| Web 控制台快照恒 401 | `/api/snapshot` 只认配对令牌（`requireGrant`），浏览器 `<img>` 只带 Basic | 与 `/api/live` 同口径：无配对令牌时放行第三方凭据（`requireIntegration`） |
+
+附带发现（未在本任务修复）：
+
+- 待机（idle）息屏后设备会被系统冻结：8080 仍 LISTEN 但 API 超时，约 3.5 分钟后恢复；值守中（前台服务 + 采集）未复现（见 D.3）。浏览器长时间停留控制台时，若手机锁屏且未值守，会出现一段不可用窗口。
+- `GetSystemDateAndTime` 不带凭据返回 401，与 ONVIF 规范（该动作免鉴权）不一致；实测遵循该规范的客户端可在后续动作带凭据继续，但严格实现可能报错。
+- 设置页展示的控制台地址取自 `lanIp()`，修复后优先 WiFi/热点；多网卡设备（同时插 SIM + 开热点）仍建议用户以 WiFi 网卡地址为准。

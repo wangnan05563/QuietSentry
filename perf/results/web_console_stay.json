@@ -1,0 +1,49 @@
+{
+  "duration_s": 2953.0,
+  "state": {
+    "count": 45,
+    "codes": {
+      "200": 45
+    },
+    "p50_ms": 155.0,
+    "p95_ms": 243.2,
+    "max_ms": 283.0
+  },
+  "snapshot": {
+    "count": 28,
+    "codes": {
+      "200": 28
+    },
+    "p50_ms": 21.0,
+    "p95_ms": 38.1,
+    "max_ms": 73.0
+  },
+  "errors": [],
+  "error_count": 0,
+  "keepalive_probes": [
+    {
+      "ok": true,
+      "codes": [
+        200,
+        200,
+        200
+      ]
+    },
+    {
+      "ok": true,
+      "codes": [
+        200,
+        200,
+        200
+      ]
+    },
+    {
+      "ok": true,
+      "codes": [
+        200,
+        200,
+        200
+      ]
+    }
+  ]
+}
