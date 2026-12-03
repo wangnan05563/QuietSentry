@@ -24,6 +24,7 @@
 | [`07-UI优化设计基线.md`](07-UI优化设计基线.md) | 已落地的 UI 方案与验收口径，保留为设计基线 |
 | [`09-构建产物与release目录.md`](09-构建产物与release目录.md) | `release/` 目录约定、构建脚本与产物布局 |
 | [`10-基础组件规范.md`](10-基础组件规范.md) | 颜色/尺寸 token、基础组件与无障碍规范 |
+| [`12-Tauri构建缓存换机手册.md`](12-Tauri构建缓存换机手册.md) | NSIS 缓存目录、镜像下载、SHA-256 校验与换机恢复 |
 | [`evidence/t06349-brand/quietsentry-brand.json`](evidence/t06349-brand/quietsentry-brand.json) | 品牌 token 包（颜色/字号/圆角/组件语义，供外部设计或皮肤复用） |
 
 ## 3 未实现 / 待验收 PRD
