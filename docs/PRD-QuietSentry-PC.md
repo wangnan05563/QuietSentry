@@ -579,7 +579,7 @@ macOS、Linux、Web 观看端、分组模板、用户自有备份和高级分析
 ### 13.4 交付物
 
 - `PRD-QuietSentry-PC.md`：权威需求。
-- `PRD-QuietSentry-PC.html`：单文件 PC DEMO。
+- `PRD-QuietSentry-PC-DEMO.html`：单文件 PC DEMO。
 - PRD/DEMO 一致性检查记录。
 - 验收报告与未通过项；未实测项不得标记 verified。
 
@@ -646,7 +646,6 @@ macOS、Linux、Web 观看端、分组模板、用户自有备份和高级分析
 ### 本仓库实现依据
 
 - `PRD-QuietSentry.md`：Android 摄像头端基线，保留不覆盖。
-- `PRD-QuietSentry.html`：Android 旧 DEMO，保留不覆盖。
 - `app/src/main/java/com/quietsentry/app/DeviceHttp.kt`
 - `app/src/main/java/com/quietsentry/app/DeviceServer.kt`
 - `app/src/main/java/com/quietsentry/app/CaptureService.kt`

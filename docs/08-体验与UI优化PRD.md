@@ -9,7 +9,7 @@
 | 日期 | 2026-11-08 |
 | 对应 MTask | T04712 |
 | 现状基线 | 本地仓库 `commit 80c2c7c`（2026-11-08）的 `app/src/main` 实际代码与 `docs/` 文档 |
-| 上游文档 | [PRD-QuietSentry.md](../PRD-QuietSentry.md) §2 调研基线、§12 UI 升级方案；[02-交互与视觉设计.md](02-交互与视觉设计.md)；[07-UI优化PRD-竞品对标.md](07-UI优化PRD-竞品对标.md)（T03977） |
+| 上游文档 | [PRD-QuietSentry.md](PRD-QuietSentry.md) §2 调研基线、§12 UI 升级方案；[02-交互与视觉设计.md](02-交互与视觉设计.md)；[07-UI优化设计基线.md](07-UI优化设计基线.md)（T03977） |
 | 文档定位 | 需求侧评审稿：给出「已交付能力」与「下一轮真实缺口」的分界；具体布局实现细节以 `docs/07` 为实施方案参考 |
 | 状态 | 待评审；不改变已冻结的产品边界（无账号、无云、无订阅） |
 | 语言 | 全文简体中文 |
@@ -163,7 +163,7 @@ AlfredCamera 采用摄像头端 / 观看端双 App 角色与扫码配对，并�
 | G3（已关闭） | 空态主次层级靠原生控件与排列顺序表达 | `activity_device_list.xml` 已使用 `Widget.QuietSentry.EmptyState` 与主/次按钮样式，三条配对路径可见 |
 | G4（已关闭） | 多设备总览 | 已由 `T04759 / UX-01` 落地：`DeviceListActivity` 在 `sw840dp` 使用 2×2 `GridLayout`，支持聚焦与返回；原始“未实现”判断仅保留为 2026-11-08 基线 |
 | G5（已关闭） | 异常态实现分散，缺统一组件 | 已落地 `Widget.QuietSentry.ErrorBanner`（首页/事件页共用），离线、断流、权限缺失、配对失效均有统一横幅与动作 |
-| G6 | `docs/07 §8` 的 9 条验收项只有 2 条静态检查已勾选，其余 7 条缺人工实测记录 | `docs/07-UI优化PRD-竞品对标.md` §8；`verify-output/` 为稳定性采样产物，不含点击数 / 定位耗时等体验指标 |
+| G6 | `docs/07 §8` 的 9 条验收项只有 2 条静态检查已勾选，其余 7 条缺人工实测记录 | `docs/07-UI优化设计基线.md` §8；`verify-output/` 为稳定性采样产物，不含点击数 / 定位耗时等体验指标 |
 
 > 以上 6 项均可通过文件路径、提交号或全文检索复核，不含推测性描述。
 
@@ -289,7 +289,7 @@ AlfredCamera 采用摄像头端 / 观看端双 App 角色与扫码配对，并�
 | 类别 | 路径 / 标识 |
 | --- | --- |
 | 产品基线 | `PRD-QuietSentry.md` §2.2 竞品全景、§2.3 商业对照、§12 UI 升级方案 |
-| 设计文档 | `docs/02-交互与视觉设计.md` §6、`docs/04-合规与商店审核材料.md`、`docs/07-UI优化PRD-竞品对标.md` |
+| 设计文档 | `docs/02-交互与视觉设计.md` §6、`docs/04-合规与商店审核材料.md`、`docs/07-UI优化设计基线.md` |
 | 资源 | `app/src/main/res/values/colors.xml`、`dimens.xml`、`strings.xml` |
 | 布局 | `app/src/main/res/layout/activity_device_list.xml`、`activity_event_timeline.xml`、`item_device.xml` |
 | 代码 | `ScanPairActivity.kt`、`EventTimelineActivity.kt`、`DeviceListActivity.kt`、`LiveViewActivity.kt`、`MotionDetector.kt` |

@@ -32,6 +32,24 @@ function Resolve-NpmCommand {
     return $cmd
 }
 
+function Resolve-Signtool {
+    # PATH 上找不到时按 Windows Kits 已知布局扫描（bin\<版本>\x64\signtool.exe，取最新），
+    # 避免依赖用户 PATH 是否恰好包含 signtool
+    $cmd = Get-Command signtool.exe -ErrorAction SilentlyContinue
+    if ($cmd) { return $cmd.Source }
+    $roots = @("${env:ProgramFiles(x86)}\Windows Kits\10\bin", "$env:ProgramFiles\Windows Kits\10\bin")
+    foreach ($root in $roots) {
+        if (-not (Test-Path -LiteralPath $root)) { continue }
+        $hit = Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue |
+            Sort-Object Name -Descending |
+            ForEach-Object { Join-Path $_.FullName 'x64\signtool.exe' } |
+            Where-Object { Test-Path -LiteralPath $_ } |
+            Select-Object -First 1
+        if ($hit) { return $hit }
+    }
+    return $null
+}
+
 function Get-ConsoleTargetDir {
     # cargo 只从当前工作目录向上查找 .cargo/config.toml，target-dir 由
     # console/.cargo/config.toml 外置到公共缓存盘。这里向 cargo 要真实路径，
@@ -137,25 +155,27 @@ try {
     }
 
     # ---------- 5. Authenticode 签名（可选） ----------
-    # 配置 QUIETSENTRY_CERT_THUMBPRINT + signtool 才签名；未配置时跳过并明确提示，
-    # 内网使用可接受，公开发布前必须签名（与 console/scripts/build-signed.ps1 同一约定）
+    # 配置 QUIETSENTRY_CERT_THUMBPRINT 才签名；未配置时跳过并明确提示，
+    # 内网使用可接受，公开发布前必须签名（与 console/scripts/build-signed.ps1 同一约定）。
+    # signtool 按 PATH -> Windows Kits 已知目录解析；时间戳可用 QUIETSENTRY_TIMESTAMP_URL 覆盖。
     $thumbprint = $env:QUIETSENTRY_CERT_THUMBPRINT
-    $signtool = Get-Command signtool.exe -ErrorAction SilentlyContinue
+    $signtool = Resolve-Signtool
+    $tsUrl = if ($env:QUIETSENTRY_TIMESTAMP_URL) { $env:QUIETSENTRY_TIMESTAMP_URL } else { 'http://timestamp.digicert.com' }
     $signed = $false
     if ($thumbprint -and $signtool) {
         Write-Step 'Authenticode 签名'
         $targets = @($setup.FullName) + @($sourcePortable) | Where-Object { $_ }
         foreach ($item in $targets) {
-            & $signtool.Source sign /sha1 $thumbprint /fd sha256 /tr 'http://timestamp.digicert.com' /td sha256 $item
+            & $signtool sign /sha1 $thumbprint /fd sha256 /tr $tsUrl /td sha256 $item
             if ($LASTEXITCODE -ne 0) { throw "Authenticode 签名失败：$(Split-Path -Leaf $item)" }
-            & $signtool.Source verify /pa /v $item | Out-Null
+            & $signtool verify /pa /v $item | Out-Null
             if ($LASTEXITCODE -ne 0) { throw "Authenticode 校验失败：$(Split-Path -Leaf $item)" }
         }
         $signed = $true
-        Write-Ok "已签名（证书指纹 $thumbprint）"
+        Write-Ok "已签名（证书指纹 $thumbprint，时间戳 $tsUrl）"
     } else {
         if (-not $thumbprint) {
-            Write-Note '未设置 QUIETSENTRY_CERT_THUMBPRINT：跳过 Authenticode 签名（公开发布前必须签名）'
+            Write-Note '未设置 QUIETSENTRY_CERT_THUMBPRINT：跳过 Authenticode 签名（运行 scripts\签名环境配置.bat 可一键配置；公开发布前必须签名）'
         } else {
             Write-Note '未找到 signtool.exe：跳过 Authenticode 签名（请安装 Windows SDK 签名工具）'
         }

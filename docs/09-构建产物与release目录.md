@@ -187,3 +187,29 @@ Android 侧的原则是「工具全局、产物收口、整目录可删」。con
 下建了一个指向整个工作空间的软链接。Vite / tsc 解析依赖时会顺着它扫到仓库根，
 把 Android 源码、构建缓存一并纳入扫描范围。该依赖没有任何代码引用，已删除。
 
+## 8 PC 安装包接入构建与发布链（exe 版）
+
+`console`（Tauri / Rust）的 exe 安装包已并入与 Android 侧同一条构建与发布链路：
+
+| 入口 | 产出 |
+| --- | --- |
+| `scripts\PC构建打包.bat`（`scripts/build-pc.ps1`） | NSIS exe 安装包 + 免安装便携 exe，写入 `release/` 顶层 |
+| `scripts\一键发布.bat`（`scripts/release.ps1`） | Android（APK + AAB）→ PC exe 安装包 → 验签 → GitHub Release（`-SkipPc` 跳过 PC 段） |
+
+要点：
+
+- 版本同源：一键发布先跑 Android 构建推进 patch，PC 构建随后读同一份根 `package.json`，
+  同一批产物版本号一致；PC 单独构建时复用当前 patch，不自行推进。
+- 版本以覆盖配置传入 tauri（`release/.build/pc/tauri-override.json`），不改
+  `console/src-tauri/tauri.conf.json`；`version-patch` 是合法 semver（prerelease 形式）。
+- 只默认产出 NSIS exe（用户要求的 exe 安装包）：MSI 的 `ProductVersion` 只接受纯数字，
+  `version-patch` 会被 WiX 拒绝，不纳入默认产物。
+- Authenticode 签名可选：设置 `QUIETSENTRY_CERT_THUMBPRINT` 且有 signtool 时签名并校验，
+  否则跳过并提示（公开发布前必须签名）；`console/scripts/build-signed.ps1` 保留为严格签名入口。
+- PC 清单 `release/pc-build-info.json`（`build-lib.ps1` 的 `Write-PcManifest`/`Read-PcManifest`）
+  与 Android 的 `build-info.json` 并列，登记安装包与便携版文件名、版本、提交。
+- PC 构建只向 `release/` 追加产物、不清空顶层；清空仍由 Android 构建链负责。
+  一键发布 `-SkipBuild` 复用现有产物时，PC 清单齐全则直接复用，缺失才补一次 PC 构建。
+- Rust `target` 仍按 7.1 外置（`cargo metadata` 动态查询），NSIS 安装包位于
+  `<target>/release/bundle/nsis/*-setup.exe`，便携版为 `<target>/release/quietsentry-console.exe`。
+
