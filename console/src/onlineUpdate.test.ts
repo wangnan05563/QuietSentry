@@ -48,6 +48,13 @@ describe("console online update", () => {
     expect(evaluateRelease("0.1.0", noDigest).state).toBe("rejected");
   });
 
+  it("发版补丁号参与版本判断", () => {
+    const tagged = { ...release, tag_name: "v0.1.0-20261203.3" };
+    expect(evaluateRelease("0.1.0-20261203.2", tagged).state).toBe("available");
+    expect(evaluateRelease("0.1.0-20261203.3", tagged).state).toBe("up_to_date");
+    expect(evaluateRelease("0.1.0-20261203.4", tagged).state).toBe("rejected");
+  });
+
   it("标签允许 v 前缀，非法标签拒绝", () => {
     expect(normalizeTag("v1.2.3")).toBe("1.2.3");
     expect(evaluateRelease("0.1.0", { ...release, tag_name: "latest" }).state).toBe("rejected");

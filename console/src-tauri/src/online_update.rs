@@ -48,19 +48,64 @@ fn download_and_launch(url: &str, sha256: &str, file_name: &str) -> Result<Strin
         return Err("安装包文件名不安全".into());
     }
     let target = update_dir()?.join(file_name);
+    // 下载优先走 Windows 自带的 curl.exe，并用 .part 临时文件做断点续传：
+    // GitHub 出口偶发在接近完成时断开，下一次从已下载字节继续，避免整包重来。
+    // 已存在且摘要匹配的安装包直接复用；错误只输出异常消息，不再回传整段脚本。
     let script = r#"
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-try {
-  Invoke-WebRequest -UseBasicParsing -Uri $env:QS_UPDATE_URL -OutFile $env:QS_UPDATE_FILE
-  $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $env:QS_UPDATE_FILE).Hash.ToLowerInvariant()
-  if ($actual -ne $env:QS_UPDATE_SHA256) { throw "SHA256 mismatch" }
-  Start-Process -FilePath $env:QS_UPDATE_FILE
-} catch {
-  if (Test-Path -LiteralPath $env:QS_UPDATE_FILE) {
-    Remove-Item -LiteralPath $env:QS_UPDATE_FILE -Force -ErrorAction SilentlyContinue
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$OutputEncoding = [System.Text.Encoding]::UTF8
+function Get-Sha256([string]$Path) {
+  $sha = [System.Security.Cryptography.SHA256]::Create()
+  $stream = [System.IO.File]::OpenRead($Path)
+  try {
+    ($sha.ComputeHash($stream) | ForEach-Object { $_.ToString('x2') }) -join ''
+  } finally {
+    $stream.Dispose()
+    $sha.Dispose()
   }
-  Write-Error $_
+}
+$target = $env:QS_UPDATE_FILE
+$part = $target + '.part'
+try {
+  if (Test-Path -LiteralPath $target) {
+    if ((Get-Sha256 $target) -eq $env:QS_UPDATE_SHA256) {
+      Start-Process -FilePath $target
+      exit 0
+    }
+    Remove-Item -LiteralPath $target -Force
+  }
+  $curl = Get-Command curl.exe -ErrorAction SilentlyContinue
+  if (-not $curl) {
+    Invoke-WebRequest -UseBasicParsing -Uri $env:QS_UPDATE_URL -OutFile $target
+    if ((Get-Sha256 $target) -ne $env:QS_UPDATE_SHA256) { throw "安装包 SHA-256 校验失败" }
+    Start-Process -FilePath $target
+    exit 0
+  }
+  for ($i = 0; $i -lt 30; $i++) {
+    & $curl.Source -L --fail --silent --show-error --retry 2 --retry-delay 2 --connect-timeout 15 --max-time 300 -C - --output $part $env:QS_UPDATE_URL
+    $code = $LASTEXITCODE
+    if (Test-Path -LiteralPath $part) {
+      if ((Get-Sha256 $part) -eq $env:QS_UPDATE_SHA256) {
+        Move-Item -LiteralPath $part -Destination $target -Force
+        Start-Process -FilePath $target
+        exit 0
+      }
+      if ($code -eq 0) { Remove-Item -LiteralPath $part -Force }
+    }
+    if ($code -eq 33) { Remove-Item -LiteralPath $part -Force -ErrorAction SilentlyContinue }
+    Start-Sleep -Seconds 2
+  }
+  throw "下载多次重试后仍未完整收尾"
+} catch {
+  if (Test-Path -LiteralPath $part) {
+    Remove-Item -LiteralPath $part -Force -ErrorAction SilentlyContinue
+  }
+  if (Test-Path -LiteralPath $target) {
+    Remove-Item -LiteralPath $target -Force -ErrorAction SilentlyContinue
+  }
+  [Console]::Error.WriteLine("更新失败：$($_.Exception.Message)")
   exit 1
 }
 "#;

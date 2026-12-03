@@ -13,8 +13,15 @@ export interface UpdateCheck {
   requiresUserConfirm: boolean;
 }
 
-const SEMVER = /^(\d+)\.(\d+)\.(\d+)(?:[-+].*)?$/;
+const SEMVER = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/;
+const BUILD_SUFFIX = /^\d{8}\.\d+$/;
 
+/**
+ * Console 的发版标签是 `0.1.0-YYYYMMDD.N`，其中 prerelease 段是构建序号，
+ * 不是 semver 意义上的预发布版本。只比较前三段会把每个补丁版都判成与
+ * `0.1.0` 相同；按标准 semver 又会把补丁版判成更低。这里把 `YYYYMMDD.N`
+ * 当作构建号：带构建号的版本高于裸 `0.1.0`；其他 prerelease 仍按 semver。
+ */
 export function compareVersions(left: string, right: string): number | null {
   const a = SEMVER.exec(left.trim());
   const b = SEMVER.exec(right.trim());
@@ -22,6 +29,34 @@ export function compareVersions(left: string, right: string): number | null {
   for (let index = 1; index <= 3; index += 1) {
     const diff = Number(a[index]) - Number(b[index]);
     if (diff !== 0) return diff > 0 ? 1 : -1;
+  }
+  const leftPre = a[4];
+  const rightPre = b[4];
+  if (leftPre === undefined && rightPre === undefined) return 0;
+  if (leftPre === undefined) {
+    // 裸 0.1.0 低于带构建号的 0.1.0-YYYYMMDD.N；但高于普通 prerelease。
+    return rightPre && BUILD_SUFFIX.test(rightPre) ? -1 : 1;
+  }
+  if (rightPre === undefined) {
+    return BUILD_SUFFIX.test(leftPre) ? 1 : -1;
+  }
+  const leftParts = leftPre.split(".");
+  const rightParts = rightPre.split(".");
+  const length = Math.max(leftParts.length, rightParts.length);
+  for (let index = 0; index < length; index += 1) {
+    const leftPart = leftParts[index];
+    const rightPart = rightParts[index];
+    if (leftPart === undefined) return -1;
+    if (rightPart === undefined) return 1;
+    if (leftPart === rightPart) continue;
+    const leftNumber = /^\d+$/.test(leftPart) ? Number(leftPart) : null;
+    const rightNumber = /^\d+$/.test(rightPart) ? Number(rightPart) : null;
+    if (leftNumber !== null && rightNumber !== null) {
+      return leftNumber > rightNumber ? 1 : -1;
+    }
+    if (leftNumber !== null) return -1;
+    if (rightNumber !== null) return 1;
+    return leftPart > rightPart ? 1 : -1;
   }
   return 0;
 }

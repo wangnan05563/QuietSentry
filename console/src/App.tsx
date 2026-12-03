@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { getVersion } from "@tauri-apps/api/app";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { appendAuditLog, exportAuditLog, hasTauriRuntime, loadAuditLog, readAuditStoreInfo, type AuditStoreInfo } from "./auditStore";
 import { CameraScene } from "./CameraScene";
@@ -80,6 +81,9 @@ function downloadText(filename: string, text: string, mime = "text/plain;charset
 
 export default function App() {
   const [view, setView] = useState<View>(readViewFromHash);
+  // 安装包版本来自 Tauri（构建时由 scripts/build-pc.ps1 用 version-patch 覆盖），
+  // 不能写死 0.1.0：否则在线更新把每个 `0.1.0-YYYYMMDD.N` 都当成同版本。
+  const [appVersion, setAppVersion] = useState("0.1.0");
   const navigate = useCallback((next: View) => {
     setView(next);
     if (window.location.hash !== `#${next}`) {
@@ -122,6 +126,19 @@ export default function App() {
     void readAutostartStatus()
       .then((status) => {
         if (active) setPrefs((current) => ({ ...current, startAtLogin: status.enabled }));
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!hasTauriRuntime()) return undefined;
+    let active = true;
+    void getVersion()
+      .then((version) => {
+        if (active && version) setAppVersion(version);
       })
       .catch(() => undefined);
     return () => {
@@ -643,7 +660,7 @@ export default function App() {
           )}
           {view === "update" && (
             <UpdatePage
-              currentVersion="0.1.0"
+              currentVersion={appVersion}
               onAudit={pushAudit}
               onToast={showToast}
             />
