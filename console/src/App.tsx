@@ -372,7 +372,9 @@ export default function App() {
     })();
 
     for (const device of realDevices) {
-      void startRealDeviceStream(device.host, device.port, device.stream).catch(() => {
+      // auto：设备端起手主码流、写不动再降级。固定 sub 在热降载时会停止产帧，
+      // 表现为「连上了但一直没有帧」，只能靠快照兜底。
+      void startRealDeviceStream(device.host, device.port, "auto").catch(() => {
         const key = realDeviceStreamKey(device.host, device.port);
         streamStatesRef.current = { ...streamStatesRef.current, [key]: "failed" };
         setStreamStates((current) => ({ ...current, [key]: "failed" }));

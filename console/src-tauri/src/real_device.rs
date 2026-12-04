@@ -405,8 +405,10 @@ pub(crate) fn live_curl_command(
     quality: &str,
 ) -> Result<(Command, std::path::PathBuf), String> {
     let quality = match quality {
-        "main" | "sub" => quality,
-        _ => return Err("码流只能是 main 或 sub".to_string()),
+        // auto 由设备端决定起手码流并在写入过慢时单向降级：
+        // 热降载时子码流会停止产帧，固定 sub 会「连上但永远没有帧」。
+        "main" | "sub" | "auto" => quality,
+        _ => return Err("码流只能是 main、sub 或 auto".to_string()),
     };
     let base = base_url(host, port)?;
     let token = stored_token(host, port)?;

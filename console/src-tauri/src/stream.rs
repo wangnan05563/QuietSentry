@@ -159,8 +159,9 @@ fn stream_key(host: &str, port: u16) -> String {
 
 fn validate_stream(stream: &str) -> Result<(), String> {
     match stream {
-        "main" | "sub" => Ok(()),
-        _ => Err("码流只能是 main 或 sub".to_string()),
+        // auto：设备端先走主码流、写不动再降子码流，避免热降载时子码流无帧
+        "main" | "sub" | "auto" => Ok(()),
+        _ => Err("码流只能是 main、sub 或 auto".to_string()),
     }
 }
 
@@ -332,9 +333,11 @@ fn run_stream_loop(
                 if stop.load(Ordering::SeqCst) {
                     break;
                 }
+                // 设备端 idle 会主动断流；重连太勤会在设备侧留下大量 CLOSE_WAIT，
+                // 2 秒间隔既能快速恢复，也不会把对端线程池打满。
                 attempt = 0;
-                emit_state(&app, &host, port, "reconnecting", "流已结束，准备重连", 500, attempt);
-                sleep_interruptible(Duration::from_millis(500), &stop);
+                emit_state(&app, &host, port, "reconnecting", "流已结束，2 秒后重连", 2000, attempt);
+                sleep_interruptible(Duration::from_millis(2000), &stop);
             }
             Err(message) => {
                 let kind = classify_disconnect(&message);
@@ -482,6 +485,7 @@ mod tests {
     fn only_main_and_sub_streams_are_allowed() {
         assert!(validate_stream("main").is_ok());
         assert!(validate_stream("sub").is_ok());
+        assert!(validate_stream("auto").is_ok());
         assert!(validate_stream("third").is_err());
         assert!(validate_stream("").is_err());
     }
