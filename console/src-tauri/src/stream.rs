@@ -144,6 +144,9 @@ struct StreamStatePayload {
 
 const FRAME_EVENT: &str = "real-device-frame";
 const STREAM_STATE_EVENT: &str = "real-device-stream";
+/// 必须与 Android `DeviceServer.BOUNDARY` 一致（`quietsentry-frame`）。
+/// 写错不会报错，只会让分帧永远为空、画面停在快照兜底。
+const REAL_DEVICE_BOUNDARY: &str = "quietsentry-frame";
 /// 会话序号只增不减，避免用地址当 id 时被复用；旧线程退出时据此判断是否误删新会话。
 static NEXT_SESSION_ID: AtomicU64 = AtomicU64::new(1);
 /// 每台设备最多 12.5 fps 送往前端：设备端 25fps 的帧全部计数，
@@ -236,7 +239,7 @@ fn run_stream_once(
     });
     *child_slot.lock().map_err(|_| "拉流会话锁损坏")? = Some(child);
 
-    let mut parser = MjpegBoundaryParser::new("qs-frame");
+    let mut parser = MjpegBoundaryParser::new(REAL_DEVICE_BOUNDARY);
     let mut buffer = [0u8; 8192];
     let mut last_emit: Option<Instant> = None;
     let mut read_error: Option<String> = None;
@@ -252,6 +255,11 @@ fn run_stream_once(
                     let now = Instant::now();
                     if !should_emit(last_emit, now) {
                         continue;
+                    }
+                    if last_emit.is_none() {
+                        // 首帧到达才把状态从 connecting 推到 streaming：
+                        // 只连上 TCP 不算成功，画面能不能出来以第一帧为准。
+                        emit_state(app, host, port, "streaming", "MJPEG 拉流中", 0, 0);
                     }
                     last_emit = Some(now);
                     let _ = app.emit(
@@ -490,5 +498,18 @@ mod tests {
     #[test]
     fn stream_key_is_host_and_port() {
         assert_eq!(stream_key("127.0.0.1", 18444), "127.0.0.1:18444");
+    }
+
+    /// 真机边界值取自 Android `DeviceServer.BOUNDARY`；写错时这里会先红，
+    /// 不必等真机联调才发现「已连接但永远没有帧」。
+    #[test]
+    fn parses_device_boundary_headers_across_chunks() {
+        assert_eq!(REAL_DEVICE_BOUNDARY, "quietsentry-frame");
+        let mut parser = MjpegBoundaryParser::new(REAL_DEVICE_BOUNDARY);
+        let body: &[u8] = b"--quietsentry-frame\r\nContent-Type: image/jpeg\r\nContent-Length: 4\r\nX-Timestamp: 1700000000000\r\n\r\n\xff\xd8\x01\x02\xff\xd9\r\n--quietsentry-frame\r\n";
+        assert!(parser.push(&body[..30]).is_empty());
+        let frames = parser.push(&body[30..]);
+        assert_eq!(frames.len(), 1);
+        assert_eq!(frames[0], vec![0xff, 0xd8, 0x01, 0x02, 0xff, 0xd9]);
     }
 }

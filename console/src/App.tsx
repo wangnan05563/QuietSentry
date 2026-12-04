@@ -327,9 +327,10 @@ export default function App() {
         const key = realDeviceStreamKey(payload.host, payload.port);
         const target = deviceByKey.get(key);
         if (!target) return;
-        // Rust 已限 12.5fps，这里再按 10fps 节流：WebView 每帧重排整张卡片没有收益。
+        // Rust 已按 12.5fps 节流，这里只挡重复帧：再压到 10fps 会把 15fps 源
+        // 抽成 ~7fps（66ms 间隔每两帧丢一帧），画面反而更卡。
         const now = performance.now();
-        if (now - (lastFrameAtRef.current[key] ?? 0) < 100) return;
+        if (now - (lastFrameAtRef.current[key] ?? 0) < 60) return;
         lastFrameAtRef.current[key] = now;
         const meter = frameMetersRef.current[key] ?? (frameMetersRef.current[key] = createFrameMeter());
         meter.push(now);
