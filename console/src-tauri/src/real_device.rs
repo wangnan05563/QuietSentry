@@ -378,10 +378,15 @@ fn frame_impl(host: String, port: u16) -> Result<FrameResult, String> {
     })
 }
 
-fn events_impl(host: String, port: u16, limit: u16) -> Result<Value, String> {
+fn events_impl(host: String, port: u16, limit: u16, since: Option<i64>) -> Result<Value, String> {
     let base = base_url(&host, port)?;
     let token = stored_token(&host, port)?;
-    let path = format!("/api/events?limit={}", limit.clamp(1, 50));
+    // since 走设备端的时间游标（occurredAt 毫秒），只追加新事件；
+    // 不传或 <=0 时退化为“最近 N 条”，用于首次填充。
+    let mut path = format!("/api/events?limit={}", limit.clamp(1, 50));
+    if let Some(since) = since.filter(|value| *value > 0) {
+        path.push_str(&format!("&since={since}"));
+    }
     let bytes = curl_with_token(&base, &path, &token, &[])?;
     parse_json::<Value>(&bytes, "/api/events")
 }
@@ -389,6 +394,30 @@ fn events_impl(host: String, port: u16, limit: u16) -> Result<Value, String> {
 fn remove_impl(host: String, port: u16) -> Result<bool, String> {
     let id = credential_id(&normalize_host(&host)?, port);
     credentials::remove_device_token(&id)
+}
+
+/// MJPEG 拉流用的 curl 命令：复用配对令牌与自签证书策略。
+/// 基础参数带 `--max-time 10`（单次请求防挂死），长连接必须就地覆盖为 0，
+/// 否则每 10 秒就会被 curl 主动断开、退避重连永远拿不到连续帧。
+pub(crate) fn live_curl_command(
+    host: &str,
+    port: u16,
+    quality: &str,
+) -> Result<(Command, std::path::PathBuf), String> {
+    let quality = match quality {
+        "main" | "sub" => quality,
+        _ => return Err("码流只能是 main 或 sub".to_string()),
+    };
+    let base = base_url(host, port)?;
+    let token = stored_token(host, port)?;
+    let config = token_config(&token)?;
+    let mut command = curl_command();
+    command.args(base_curl_args());
+    command.arg("--no-buffer");
+    command.arg("--max-time").arg("0");
+    command.arg("--config").arg(&config);
+    command.arg(format!("{base}/api/live?quality={quality}"));
+    Ok((command, config))
 }
 
 #[tauri::command]
@@ -418,8 +447,8 @@ pub async fn real_device_frame(host: String, port: u16) -> Result<FrameResult, S
 }
 
 #[tauri::command]
-pub async fn real_device_events(host: String, port: u16, limit: u16) -> Result<Value, String> {
-    tauri::async_runtime::spawn_blocking(move || events_impl(host, port, limit))
+pub async fn real_device_events(host: String, port: u16, limit: u16, since: Option<i64>) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || events_impl(host, port, limit, since))
         .await
         .map_err(|error| format!("事件任务异常：{error}"))?
 }

@@ -1,4 +1,16 @@
+use base64::Engine as _;
 use serde::Serialize;
+use std::collections::HashMap;
+use std::io::Read;
+use std::process::{Child, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use tauri::{AppHandle, Emitter, State};
+
+use crate::reconnect::{classify_disconnect, next_backoff};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -33,8 +45,7 @@ pub fn build_mjpeg_endpoint(host: &str, port: u16, stream: &str) -> Result<Mjpeg
     })
 }
 
-// MJPEG 分帧解析器：单元测试已锁定跨 chunk 分帧行为，流式拉流任务接线后启用。
-#[allow(dead_code)]
+/// MJPEG 分帧解析器：跨 chunk 分帧由单元测试锁定，拉流任务直接复用。
 #[derive(Debug, Default)]
 pub struct MjpegBoundaryParser {
     boundary: Vec<u8>,
@@ -90,6 +101,323 @@ pub fn mjpeg_endpoint(host: String, port: u16, stream: String) -> Result<MjpegEn
     build_mjpeg_endpoint(&host, port, &stream)
 }
 
+// ───────────────────────── 拉流任务（T07155） ─────────────────────────
+//
+// 每台真机一条独立线程 + 一个 curl 子进程，互不排队：T07048 的 1.5s 轮询
+// 在多机同时在线时会串行 await，第二台必须等第一台拉完快照。这里改成
+// 常连 `/api/live`，帧率由设备端推送决定，前端只在「未在拉流」时降级轮询。
+
+/// 一次拉流会话；`id` 用于区分同地址的新旧会话，避免旧线程退出时误删新会话。
+struct StreamSession {
+    id: u64,
+    stop: Arc<AtomicBool>,
+    child: Arc<Mutex<Option<Child>>>,
+}
+
+/// 拉流注册表：以 `host:port` 为键，同一设备只允许一条拉流线程。
+#[derive(Default, Clone)]
+pub struct StreamRegistry {
+    sessions: Arc<Mutex<HashMap<String, StreamSession>>>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FramePayload {
+    host: String,
+    port: u16,
+    stream: String,
+    jpeg_base64: String,
+    byte_length: usize,
+    captured_at: String,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct StreamStatePayload {
+    host: String,
+    port: u16,
+    state: String,
+    reason: String,
+    delay_ms: u64,
+    attempt: u32,
+}
+
+const FRAME_EVENT: &str = "real-device-frame";
+const STREAM_STATE_EVENT: &str = "real-device-stream";
+/// 会话序号只增不减，避免用地址当 id 时被复用；旧线程退出时据此判断是否误删新会话。
+static NEXT_SESSION_ID: AtomicU64 = AtomicU64::new(1);
+/// 每台设备最多 12.5 fps 送往前端：设备端 25fps 的帧全部计数，
+/// 但 WebView 每帧都重排整张卡片没有意义，节流后 UI 与 IPC 都轻得多。
+const FRAME_EMIT_INTERVAL: Duration = Duration::from_millis(80);
+
+fn stream_key(host: &str, port: u16) -> String {
+    format!("{host}:{port}")
+}
+
+fn validate_stream(stream: &str) -> Result<(), String> {
+    match stream {
+        "main" | "sub" => Ok(()),
+        _ => Err("码流只能是 main 或 sub".to_string()),
+    }
+}
+
+/// 帧节流判定：首帧必发，之后至少间隔 `FRAME_EMIT_INTERVAL`。
+fn should_emit(last: Option<Instant>, now: Instant) -> bool {
+    last.is_none_or(|previous| now.duration_since(previous) >= FRAME_EMIT_INTERVAL)
+}
+
+fn emit_state(app: &AppHandle, host: &str, port: u16, state: &str, reason: &str, delay_ms: u64, attempt: u32) {
+    let _ = app.emit(
+        STREAM_STATE_EVENT,
+        StreamStatePayload {
+            host: host.to_string(),
+            port,
+            state: state.to_string(),
+            reason: reason.to_string(),
+            delay_ms,
+            attempt,
+        },
+    );
+}
+
+fn sleep_interruptible(total: Duration, stop: &AtomicBool) {
+    let step = Duration::from_millis(100);
+    let mut waited = Duration::ZERO;
+    while waited < total {
+        if stop.load(Ordering::SeqCst) {
+            return;
+        }
+        let slice = step.min(total - waited);
+        thread::sleep(slice);
+        waited += slice;
+    }
+}
+
+fn kill_child(slot: &Arc<Mutex<Option<Child>>>) {
+    if let Some(mut child) = slot.lock().ok().and_then(|mut guard| guard.take()) {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+}
+
+/// 拉流期间令牌临时配置的生命周期：curl 解析配置前删文件可能让它读不到令牌，
+/// 因此统一在子进程结束后由 Drop 清理，异常路径也能删干净。
+struct TempConfig(std::path::PathBuf);
+
+impl Drop for TempConfig {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// 拉一次 `/api/live` 直到 EOF 或出错；返回错误文本供退避分类使用。
+fn run_stream_once(
+    app: &AppHandle,
+    host: &str,
+    port: u16,
+    stream: &str,
+    stop: &AtomicBool,
+    child_slot: &Arc<Mutex<Option<Child>>>,
+) -> Result<(), String> {
+    let (mut command, config_path) = crate::real_device::live_curl_command(host, port, stream)?;
+    let _config_guard = TempConfig(config_path);
+    command.stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = command
+        .spawn()
+        .map_err(|error| format!("启动拉流进程失败：{error}"))?;
+    let mut stdout = child.stdout.take().ok_or("拉流进程没有 stdout")?;
+    let stderr = child.stderr.take();
+    let stderr_handle = stderr.map(|mut pipe| {
+        thread::spawn(move || {
+            let mut buffer = Vec::new();
+            let _ = pipe.by_ref().take(4096).read_to_end(&mut buffer);
+            String::from_utf8_lossy(&buffer).trim().to_string()
+        })
+    });
+    *child_slot.lock().map_err(|_| "拉流会话锁损坏")? = Some(child);
+
+    let mut parser = MjpegBoundaryParser::new("qs-frame");
+    let mut buffer = [0u8; 8192];
+    let mut last_emit: Option<Instant> = None;
+    let mut read_error: Option<String> = None;
+    loop {
+        if stop.load(Ordering::SeqCst) {
+            kill_child(child_slot);
+            return Ok(());
+        }
+        match stdout.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(read) => {
+                for jpeg in parser.push(&buffer[..read]) {
+                    let now = Instant::now();
+                    if !should_emit(last_emit, now) {
+                        continue;
+                    }
+                    last_emit = Some(now);
+                    let _ = app.emit(
+                        FRAME_EVENT,
+                        FramePayload {
+                            host: host.to_string(),
+                            port,
+                            stream: stream.to_string(),
+                            byte_length: jpeg.len(),
+                            jpeg_base64: base64::engine::general_purpose::STANDARD.encode(&jpeg),
+                            captured_at: chrono::Utc::now().to_rfc3339(),
+                        },
+                    );
+                }
+            }
+            Err(error) => {
+                read_error = Some(format!("读取拉流数据失败：{error}"));
+                break;
+            }
+        }
+    }
+
+    let status = child_slot
+        .lock()
+        .ok()
+        .and_then(|mut guard| guard.take())
+        .and_then(|mut child| child.wait().ok());
+    let stderr_text = stderr_handle
+        .and_then(|handle| handle.join().ok())
+        .unwrap_or_default();
+    if stop.load(Ordering::SeqCst) {
+        return Ok(());
+    }
+    if let Some(error) = read_error {
+        return Err(error);
+    }
+    match status {
+        Some(status) if status.success() => Ok(()),
+        Some(status) => Err(format!(
+            "拉流进程退出（{status}）：{}",
+            if stderr_text.is_empty() {
+                "无 stderr 输出".to_string()
+            } else {
+                stderr_text
+            }
+        )),
+        // 子进程被 stop 取走并 kill 时状态为空，按正常结束处理。
+        None => Ok(()),
+    }
+}
+
+fn run_stream_loop(
+    app: AppHandle,
+    registry: StreamRegistry,
+    session_id: u64,
+    host: String,
+    port: u16,
+    stream: String,
+    stop: Arc<AtomicBool>,
+    child_slot: Arc<Mutex<Option<Child>>>,
+) {
+    let mut attempt = 0u32;
+    loop {
+        if stop.load(Ordering::SeqCst) {
+            break;
+        }
+        emit_state(&app, &host, port, "connecting", "正在建立 MJPEG 连接", 0, attempt);
+        match run_stream_once(&app, &host, port, &stream, &stop, &child_slot) {
+            Ok(()) => {
+                if stop.load(Ordering::SeqCst) {
+                    break;
+                }
+                attempt = 0;
+                emit_state(&app, &host, port, "reconnecting", "流已结束，准备重连", 500, attempt);
+                sleep_interruptible(Duration::from_millis(500), &stop);
+            }
+            Err(message) => {
+                let kind = classify_disconnect(&message);
+                let decision = next_backoff(attempt, kind);
+                let state = if decision.give_up { "failed" } else { "reconnecting" };
+                emit_state(&app, &host, port, state, &format!("{message}｜{}", decision.reason), decision.delay_ms, attempt);
+                if decision.give_up {
+                    break;
+                }
+                sleep_interruptible(Duration::from_millis(decision.delay_ms), &stop);
+                attempt = attempt.saturating_add(1);
+            }
+        }
+    }
+    emit_state(&app, &host, port, "stopped", "拉流已停止", 0, attempt);
+    let key = stream_key(&host, port);
+    if let Ok(mut sessions) = registry.sessions.lock() {
+        if sessions.get(&key).map(|session| session.id) == Some(session_id) {
+            sessions.remove(&key);
+        }
+    }
+}
+
+#[tauri::command]
+pub fn real_device_stream_start(
+    app: AppHandle,
+    registry: State<'_, StreamRegistry>,
+    host: String,
+    port: u16,
+    stream: String,
+) -> Result<(), String> {
+    validate_stream(&stream)?;
+    let key = stream_key(&host, port);
+    let mut sessions = registry.sessions.lock().map_err(|_| "拉流注册表锁损坏")?;
+    if sessions.contains_key(&key) {
+        return Ok(());
+    }
+    let stop = Arc::new(AtomicBool::new(false));
+    let child_slot = Arc::new(Mutex::new(None));
+    let session_id = NEXT_SESSION_ID.fetch_add(1, Ordering::SeqCst);
+    sessions.insert(
+        key,
+        StreamSession {
+            id: session_id,
+            stop: stop.clone(),
+            child: child_slot.clone(),
+        },
+    );
+    drop(sessions);
+    let registry_clone = registry.inner().clone();
+    thread::spawn(move || {
+        run_stream_loop(app, registry_clone, session_id, host, port, stream, stop, child_slot)
+    });
+    Ok(())
+}
+
+#[tauri::command]
+pub fn real_device_stream_stop(
+    registry: State<'_, StreamRegistry>,
+    host: String,
+    port: u16,
+) -> Result<(), String> {
+    let key = stream_key(&host, port);
+    let session = registry
+        .sessions
+        .lock()
+        .map_err(|_| "拉流注册表锁损坏")?
+        .remove(&key);
+    if let Some(session) = session {
+        session.stop.store(true, Ordering::SeqCst);
+        if let Some(mut child) = session.child.lock().ok().and_then(|mut guard| guard.take()) {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn real_device_stream_active(
+    registry: State<'_, StreamRegistry>,
+    host: String,
+    port: u16,
+) -> Result<bool, String> {
+    Ok(registry
+        .sessions
+        .lock()
+        .map_err(|_| "拉流注册表锁损坏")?
+        .contains_key(&stream_key(&host, port)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -140,5 +468,27 @@ mod tests {
         let mut parser = MjpegBoundaryParser::new("qs-frame");
         let bytes = b"--qs-frame\r\nContent-Type: text/plain\r\n\r\nno image\r\n--qs-frame\r\n";
         assert!(parser.push(bytes).is_empty());
+    }
+
+    #[test]
+    fn only_main_and_sub_streams_are_allowed() {
+        assert!(validate_stream("main").is_ok());
+        assert!(validate_stream("sub").is_ok());
+        assert!(validate_stream("third").is_err());
+        assert!(validate_stream("").is_err());
+    }
+
+    #[test]
+    fn frame_throttle_keeps_first_frame_and_caps_rate() {
+        let start = Instant::now();
+        assert!(should_emit(None, start));
+        assert!(!should_emit(Some(start), start + Duration::from_millis(79)));
+        assert!(should_emit(Some(start), start + FRAME_EMIT_INTERVAL));
+        assert!(should_emit(Some(start), start + Duration::from_millis(500)));
+    }
+
+    #[test]
+    fn stream_key_is_host_and_port() {
+        assert_eq!(stream_key("127.0.0.1", 18444), "127.0.0.1:18444");
     }
 }

@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { hasTauriRuntime } from "./auditStore";
+import type { RealEventsPage } from "./realDeviceEvents";
 
 export interface RealDeviceInfo {
   id: string;
@@ -76,6 +77,16 @@ export async function readRealDeviceStatus(host: string, port: number): Promise<
 
 export async function readRealDeviceFrame(host: string, port: number): Promise<RealFrameResult> {
   return invoke<RealFrameResult>("real_device_frame", { host, port });
+}
+
+/** 真机事件：since 为上一页最大 occurredAt，返回增量；首次传 0 取最近 N 条。 */
+export async function readRealDeviceEvents(
+  host: string,
+  port: number,
+  limit = 20,
+  since = 0,
+): Promise<RealEventsPage> {
+  return invoke<RealEventsPage>("real_device_events", { host, port, limit, since });
 }
 
 export async function removeRealDeviceCredential(host: string, port: number): Promise<boolean> {

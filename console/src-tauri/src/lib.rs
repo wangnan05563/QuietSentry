@@ -37,6 +37,7 @@ pub fn run() {
             let store = audit::AuditStore::open(app.handle())
                 .map_err(|error| Box::<dyn std::error::Error>::from(error))?;
             app.manage(store);
+            app.manage(stream::StreamRegistry::default());
 
             let show = MenuItem::with_id(app, "show", "打开 QuietSentry", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
@@ -86,6 +87,9 @@ pub fn run() {
             pause::pause_precheck,
             cert_pin::verify_certificate_pin,
             stream::mjpeg_endpoint,
+            stream::real_device_stream_start,
+            stream::real_device_stream_stop,
+            stream::real_device_stream_active,
             snapshot::save_snapshot,
             notifications::send_windows_notification,
             online_update::online_update_install,

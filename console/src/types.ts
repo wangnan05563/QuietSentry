@@ -30,7 +30,7 @@ export interface Device {
   firstFrameMs?: number;
   lastSnapshotAt?: string;
   masked?: boolean;
-  /** 真实 USB/局域网设备：画面来自 /api/snapshot，而不是本地演示场景。 */
+  /** 真实 USB/局域网设备：画面来自 /api/live 拉流或 /api/snapshot，而不是本地演示场景。 */
   real?: boolean;
   previewDataUrl?: string;
   frameCached?: boolean;
@@ -38,6 +38,12 @@ export interface Device {
   stoppedReason?: string;
   thermal?: number;
   battery?: number;
+  /** 画面来源：MJPEG 连续流 or 快照兜底。演示设备不设置。 */
+  frameSource?: "stream" | "snapshot";
+  /** 拉流任务状态（来自 Rust core 的 real-device-stream 事件）。 */
+  streamState?: "connecting" | "streaming" | "reconnecting" | "failed" | "stopped";
+  streamFps?: number;
+  streamReason?: string;
 }
 
 export type EventType = "person" | "motion" | "sound";
@@ -53,6 +59,12 @@ export interface SecurityEvent {
   read: boolean;
   clipAvailable: boolean;
   prevSeconds: number;
+  /** 数据来源：演示设备的事件永远留在演示侧，真机事件不与其混写。 */
+  source?: "demo" | "real";
+  /** 真机事件 id（设备端 Long）；用于增量去重，演示事件为空。 */
+  remoteId?: number;
+  /** 真机事件发生时刻（毫秒），用于跨天排序；演示事件用展示文案。 */
+  occurredAtMs?: number;
 }
 
 export interface AuditEntry {

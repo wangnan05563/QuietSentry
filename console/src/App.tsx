@@ -10,7 +10,18 @@ import { FirstRunGate } from "./FirstRunGate";
 import { probeManualTarget, type ManualProbe } from "./manualStore";
 import { validatePairingClaim, type PairingClaim } from "./pairingStore";
 import { buildMjpegEndpoint, streamProfile } from "./streamStore";
-import { pairRealDevice, readRealDeviceFrame, readRealDeviceStatus, realDeviceStopReasonLabel, removeRealDeviceCredential } from "./realDeviceStore";
+import { pairRealDevice, readRealDeviceEvents, readRealDeviceFrame, readRealDeviceStatus, realDeviceStopReasonLabel, removeRealDeviceCredential } from "./realDeviceStore";
+import {
+  createFrameMeter,
+  isStreamLive,
+  onRealDeviceFrame,
+  onRealDeviceStreamState,
+  realDeviceStreamKey,
+  startRealDeviceStream,
+  stopRealDeviceStream,
+  streamStateLabel,
+} from "./realDeviceStream";
+import { mapRealEvent, mergeRealDeviceEvents, nextEventCursor } from "./realDeviceEvents";
 import { eventTypeLabels, initialDevices, initialEvents, roleLabels, stateLabels } from "./data";
 import { buildClipManifest, buildPreludePlan, concatOrder } from "./clipStore";
 import { saveSnapshot, snapshotReason } from "./snapshotStore";
@@ -282,95 +293,191 @@ export default function App() {
     };
   }, [legalStatus]);
 
-  // 真实设备轮询：每 1.5 秒从 Rust core 拉一次 /api/status + /api/snapshot。
-  // 只有配对结果标记 real=true 的设备走这条链路，演示设备继续使用本地场景，
-  // 避免把 mock 画面和真机画面混在同一个状态源里。
+  // 真机链路：每台设备一条独立 MJPEG 拉流任务（Rust core 内 curl + 分帧解析），
+  // 未在拉流时降级为「状态轮询 + 快照兜底」，两者互不阻塞。
   const realDeviceKey = devices
     .filter((device) => device.real)
-    .map((device) => `${device.id}:${device.host}:${device.port}`)
+    .map((device) => `${device.id}:${device.host}:${device.port}:${device.stream}`)
     .join("|");
 
   useEffect(() => {
     saveRealDevices(devices);
   }, [devices]);
 
+  const devicesRef = useRef(devices);
+  devicesRef.current = devices;
+  const streamStatesRef = useRef<Record<string, Device["streamState"]>>({});
+  const frameMetersRef = useRef<Record<string, ReturnType<typeof createFrameMeter>>>({});
+  const lastFrameAtRef = useRef<Record<string, number>>({});
+  const [, setStreamStates] = useState<Record<string, Device["streamState"]>>({});
+
   useEffect(() => {
-    if (!hasTauriRuntime() || !realDeviceKey) return;
+    if (!hasTauriRuntime() || !realDeviceKey) return undefined;
+    let disposed = false;
+    let unlistenFrame: (() => void) | undefined;
+    let unlistenState: (() => void) | undefined;
+    const realDevices = devicesRef.current.filter((device) => device.real);
+    const deviceByKey = new Map(
+      realDevices.map((device) => [realDeviceStreamKey(device.host, device.port), device]),
+    );
+
+    void (async () => {
+      unlistenFrame = await onRealDeviceFrame((payload) => {
+        if (disposed) return;
+        const key = realDeviceStreamKey(payload.host, payload.port);
+        const target = deviceByKey.get(key);
+        if (!target) return;
+        // Rust 已限 12.5fps，这里再按 10fps 节流：WebView 每帧重排整张卡片没有收益。
+        const now = performance.now();
+        if (now - (lastFrameAtRef.current[key] ?? 0) < 100) return;
+        lastFrameAtRef.current[key] = now;
+        const meter = frameMetersRef.current[key] ?? (frameMetersRef.current[key] = createFrameMeter());
+        meter.push(now);
+        setDevices((current) =>
+          current.map((item) =>
+            item.id === target.id
+              ? {
+                  ...item,
+                  previewDataUrl: `data:image/jpeg;base64,${payload.jpegBase64}`,
+                  frameSource: "stream",
+                  streamFps: Number(meter.fps(now).toFixed(1)),
+                  lastSnapshotAt: new Date(payload.capturedAt).toLocaleTimeString("zh-CN", {
+                    hour12: false,
+                  }),
+                  state: item.state === "offline" ? "online" : item.state,
+                }
+              : item,
+          ),
+        );
+      });
+      unlistenState = await onRealDeviceStreamState((payload) => {
+        if (disposed) return;
+        const key = realDeviceStreamKey(payload.host, payload.port);
+        streamStatesRef.current = { ...streamStatesRef.current, [key]: payload.state };
+        setStreamStates((current) => ({ ...current, [key]: payload.state }));
+        setDevices((current) =>
+          current.map((item) =>
+            realDeviceStreamKey(item.host, item.port) === key
+              ? {
+                  ...item,
+                  streamState: payload.state,
+                  streamReason: payload.reason,
+                  frameSource: payload.state === "streaming" ? item.frameSource ?? "stream" : "snapshot",
+                }
+              : item,
+          ),
+        );
+      });
+    })();
+
+    for (const device of realDevices) {
+      void startRealDeviceStream(device.host, device.port, device.stream).catch(() => {
+        const key = realDeviceStreamKey(device.host, device.port);
+        streamStatesRef.current = { ...streamStatesRef.current, [key]: "failed" };
+        setStreamStates((current) => ({ ...current, [key]: "failed" }));
+      });
+    }
+
+    return () => {
+      disposed = true;
+      unlistenFrame?.();
+      unlistenState?.();
+      for (const device of realDevices) {
+        void stopRealDeviceStream(device.host, device.port).catch(() => undefined);
+      }
+    };
+  }, [realDeviceKey]);
+
+  // 状态轮询 + 快照兜底：每 3 秒一轮；只有该设备没在拉流时才去拉快照，
+  // idle（设备不在值守）与拉流失败两种场景都靠这条保住最后一帧画面。
+  useEffect(() => {
+    if (!hasTauriRuntime() || !realDeviceKey) return undefined;
     let cancelled = false;
     let timer: number | undefined;
     const reportedStops = new Set<string>();
-    const realDevices = devices.filter((device) => device.real);
+    const realDevices = devicesRef.current.filter((device) => device.real);
 
     const tick = async () => {
       for (const device of realDevices) {
         if (cancelled) return;
+        const key = realDeviceStreamKey(device.host, device.port);
         try {
-          const frame = await readRealDeviceFrame(device.host, device.port);
+          const status = await readRealDeviceStatus(device.host, device.port);
           if (cancelled) return;
-          const stopReason = frame.status.stoppedReason;
           setDevices((current) =>
             current.map((item) =>
               item.id === device.id
                 ? {
                     ...item,
-                    previewDataUrl: `data:image/jpeg;base64,${frame.jpegBase64}`,
-                    frameCached: frame.status.frameCached,
-                    deviceMode: frame.status.mode,
-                    stoppedReason: stopReason,
-                    thermal: frame.status.thermal,
-                    battery: frame.status.battery,
-                    lastSnapshotAt: new Date(frame.capturedAt).toLocaleTimeString("zh-CN", { hour12: false }),
-                    state: frame.status.paused
+                    deviceMode: status.mode,
+                    frameCached: status.frameCached,
+                    stoppedReason: status.stoppedReason,
+                    thermal: status.thermal,
+                    battery: status.battery,
+                    state: status.paused
                       ? "paused"
-                      : frame.status.masked
+                      : status.masked
                         ? "masked"
                         : "online",
                   }
                 : item,
             ),
           );
-          if (stopReason && stopReason !== "none" && !reportedStops.has(`${device.id}:${stopReason}`)) {
-            reportedStops.add(`${device.id}:${stopReason}`);
+          if (
+            status.stoppedReason &&
+            status.stoppedReason !== "none" &&
+            !reportedStops.has(`${device.id}:${status.stoppedReason}`)
+          ) {
+            reportedStops.add(`${device.id}:${status.stoppedReason}`);
             pushAudit(
               `真机停止采集 · ${device.name}`,
-              realDeviceStopReasonLabel(stopReason),
-              `mode=${frame.status.mode} · thermal=${frame.status.thermal} · battery=${frame.status.battery}`,
+              realDeviceStopReasonLabel(status.stoppedReason),
+              `mode=${status.mode} · thermal=${status.thermal} · battery=${status.battery}`,
             );
+          }
+          if (!isStreamLive(streamStatesRef.current[key])) {
+            try {
+              const frame = await readRealDeviceFrame(device.host, device.port);
+              if (cancelled) return;
+              setDevices((current) =>
+                current.map((item) =>
+                  item.id === device.id
+                    ? {
+                        ...item,
+                        previewDataUrl: `data:image/jpeg;base64,${frame.jpegBase64}`,
+                        frameCached: frame.status.frameCached,
+                        deviceMode: frame.status.mode,
+                        stoppedReason: frame.status.stoppedReason,
+                        thermal: frame.status.thermal,
+                        battery: frame.status.battery,
+                        frameSource: "snapshot",
+                        streamFps: 0,
+                        lastSnapshotAt: new Date(frame.capturedAt).toLocaleTimeString("zh-CN", {
+                          hour12: false,
+                        }),
+                        state: frame.status.paused
+                          ? "paused"
+                          : frame.status.masked
+                            ? "masked"
+                            : "online",
+                      }
+                    : item,
+                ),
+              );
+            } catch {
+              // 快照兜底也失败时保留上一帧；设备是否在线由 /api/status 决定。
+            }
           }
         } catch {
           if (cancelled) return;
-          try {
-            const status = await readRealDeviceStatus(device.host, device.port);
-            if (cancelled) return;
-            setDevices((current) =>
-              current.map((item) =>
-                item.id === device.id
-                  ? {
-                      ...item,
-                      deviceMode: status.mode,
-                      frameCached: status.frameCached,
-                      stoppedReason: status.stoppedReason,
-                      thermal: status.thermal,
-                      battery: status.battery,
-                      state: status.paused
-                        ? "paused"
-                        : status.masked
-                          ? "masked"
-                          : "online",
-                    }
-                  : item,
-              ),
-            );
-          } catch {
-            if (!cancelled) {
-              setDevices((current) =>
-                current.map((item) => (item.id === device.id ? { ...item, state: "error" } : item)),
-              );
-            }
-          }
+          // 拉流还活着说明链路可达，不能因状态接口抖动把设备判成连接异常。
+          if (isStreamLive(streamStatesRef.current[key])) continue;
+          setDevices((current) =>
+            current.map((item) => (item.id === device.id ? { ...item, state: "error" } : item)),
+          );
         }
       }
-      if (!cancelled) timer = window.setTimeout(() => void tick(), 1500);
+      if (!cancelled) timer = window.setTimeout(() => void tick(), 3000);
     };
 
     void tick();
@@ -379,6 +486,41 @@ export default function App() {
       if (timer !== undefined) window.clearTimeout(timer);
     };
   }, [realDeviceKey, pushAudit]);
+
+  // 真机事件增量对账：3 秒一轮，只追加 since 之后的新事件；
+  // 演示设备的事件与真机事件通过 source/deviceId 隔离，互不覆盖。
+  useEffect(() => {
+    if (!hasTauriRuntime() || !realDeviceKey) return undefined;
+    let cancelled = false;
+    let timer: number | undefined;
+    const cursors: Record<string, number> = {};
+    const realDevices = devicesRef.current.filter((device) => device.real);
+
+    const poll = async () => {
+      for (const device of realDevices) {
+        if (cancelled) return;
+        const key = realDeviceStreamKey(device.host, device.port);
+        try {
+          const page = await readRealDeviceEvents(device.host, device.port, 20, cursors[key] ?? 0);
+          if (cancelled) return;
+          const incoming = (page.events ?? []).map((raw) => mapRealEvent(raw, device));
+          if (incoming.length > 0) {
+            setEvents((current) => mergeRealDeviceEvents(current, device.id, incoming));
+          }
+          cursors[key] = nextEventCursor(cursors[key] ?? 0, page);
+        } catch {
+          // 事件接口失败不影响监控与告警展示，下一轮自动重试。
+        }
+      }
+      if (!cancelled) timer = window.setTimeout(() => void poll(), 3000);
+    };
+
+    void poll();
+    return () => {
+      cancelled = true;
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, [realDeviceKey]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -421,7 +563,8 @@ export default function App() {
     }
     const stamp = new Date().toLocaleString("zh-CN", { hour12: false });
     try {
-      const receipt = await saveSnapshot(device.name, stamp, "");
+      // 保存的必须是当前看到的那一帧：之前固定传空串，save_snapshot 永远报 no_frame。
+      const receipt = await saveSnapshot(device.name, stamp, device.previewDataUrl ?? "");
       showToast(`${device.name}：快照已保存到 ${receipt.path}`);
       pushAudit(`保存快照 · ${device.name}`, receipt.filename);
     } catch (error) {
@@ -1157,7 +1300,7 @@ function MonitorPage({
                       {event.locked && <span className="lock-mark"> ●</span>}
                     </strong>
                     <span>
-                      {device?.name ?? "未知设备"} · 置信度 {event.confidence}%
+                      {device?.name ?? "未知设备"} · {event.source === "real" ? "真机 · " : ""}置信度 {event.confidence}%
                     </span>
                   </span>
                   <span className="event-time">{event.occurredAt.split(" ")[1] ?? event.occurredAt}</span>
@@ -1215,6 +1358,7 @@ function CameraCard({
   const realStopped = device.real && device.stoppedReason && device.stoppedReason !== "none";
   // frameCached 只表示 LanFrameHub 里有帧，不代表画面新鲜；真机是否实时由 mode 决定。
   const realLive = device.real && device.deviceMode === "guard" && !realStopped && !offline;
+  const streamLive = device.real && isStreamLive(device.streamState);
   const cached = device.real
     ? !realLive
     : mode === "cached" || offline || device.state === "paused" || device.state === "masked";
@@ -1232,7 +1376,14 @@ function CameraCard({
           </span>
         </div>
         <div className="camera-badges">
-          {device.real && <span className={`badge ${realLive ? "ok" : "warn"}`}>{realLive ? "真机实时" : "缓存帧"}</span>}
+          {device.real && (
+            <span
+              className={`badge ${streamLive ? "ok" : realLive ? "warn" : ""}`}
+              title={streamStateLabel(device.streamState, device.streamReason)}
+            >
+              {streamLive ? "真机实时 · MJPEG" : realLive ? "快照兜底" : "缓存帧"}
+            </span>
+          )}
           <span className={`badge ${stateTone[device.state]}`} title={`${stateLabel(device.state)}：${stateAction(device.state)}`}>{stateLabels[device.state]}</span>
         </div>
       </div>
@@ -1249,7 +1400,7 @@ function CameraCard({
         {device.real && !device.previewDataUrl && (
           <div className="camera-overlay-state dark">
             <strong>{offline ? "真机当前未值守" : "等待真机首帧"}</strong>
-            <span>{offline ? "可查看最近缓存帧；开始值守后自动恢复实时画面" : "正在通过 /api/snapshot 拉取 USB/HTTPS 画面"}</span>
+            <span>{offline ? "可查看最近缓存帧；开始值守后自动恢复实时画面" : "正在通过 /api/live 拉流；失败自动降级 /api/snapshot"}</span>
           </div>
         )}
         {realStopped && (
@@ -1288,10 +1439,15 @@ function CameraCard({
         )}
         <div className="camera-overlay">
           <span className="stream-meta">
-            HTTPS · {device.real ? "真机 JPEG" : "MJPEG"} · {device.real ? "1 fps" : profile.resolution}
+            HTTPS · {device.real ? (device.frameSource === "stream" ? "MJPEG 拉流" : "JPEG 快照") : "MJPEG"} ·{" "}
+            {device.real
+              ? device.streamFps
+                ? `${device.streamFps.toFixed(1)} fps`
+                : "1 fps"
+              : profile.resolution}
             <br />
             {device.real
-              ? `${realLive ? "实时帧" : "缓存帧"} · ${device.lastSnapshotAt ?? "等待首帧"}`
+              ? `${realLive ? (device.frameSource === "stream" ? "实时流" : "实时快照") : "缓存帧"} · ${device.lastSnapshotAt ?? "等待首帧"}`
               : offline ? "最后在线 13:54" : `${profile.fps} fps · 延迟 ${device.latency}`}
           </span>
           <div className="camera-actions">
@@ -1335,7 +1491,7 @@ function CameraCard({
       <div className="camera-foot">
         <span className={`status-dot ${offline ? "off" : ""}`} />
         {device.real
-          ? `真机 /api/snapshot · ${device.deviceMode ?? "unknown"} · ${realLive ? "实时帧" : "缓存帧"}`
+          ? `真机 ${device.frameSource === "stream" ? "/api/live" : "/api/snapshot"} · ${device.deviceMode ?? "unknown"} · ${realLive ? (device.frameSource === "stream" ? `实时流 ${device.streamFps ? device.streamFps.toFixed(1) + " fps" : ""}` : "实时快照") : "缓存帧"}`
           : offline ? "仅缓存帧" : `${device.stream === "sub" ? "子码流" : "主码流"} · ${device.securityMode === "https-pinned" ? "HTTPS + pin" : "HTTP-only"}`}
         {device.fingerprint ? (
           <span className={`fingerprint-line ${device.fingerprintVerified ? "verified" : ""}`} title={device.fingerprint}>
@@ -1467,6 +1623,7 @@ function EventsPage({
                     <td>{event.occurredAt}</td>
                     <td>{event.confidence}%</td>
                     <td>
+                      {event.source === "real" && <span className="badge brand">真机</span>}{" "}
                       {event.locked ? <span className="badge warn">已锁定</span> : <span className="badge">普通</span>}
                     </td>
                     <td>
