@@ -1,0 +1,97 @@
+import { invoke } from "@tauri-apps/api/core";
+import { hasTauriRuntime } from "./auditStore";
+
+export interface RealDeviceInfo {
+  id: string;
+  name: string;
+  model: string;
+  appVersion: string;
+  mode: string;
+  port: number;
+  tlsPort: number;
+  tlsFingerprint: string;
+  hasOwner: boolean;
+}
+
+export interface RealDeviceStatus {
+  mode: string;
+  battery: number;
+  charging: boolean;
+  thermal: number;
+  storageFreeMb: number;
+  watching: number;
+  maxViewers: number;
+  grants: number;
+  live: boolean;
+  frameCached: boolean;
+  heartbeatAt: number;
+  throttled: boolean;
+  paused: boolean;
+  masked: boolean;
+  bitrateKbps: number;
+  integration: boolean;
+  stoppedReason: string;
+  serverTime: number;
+}
+
+export interface RealPairResult {
+  credentialId: string;
+  deviceId: string;
+  name: string;
+  model: string;
+  appVersion: string;
+  host: string;
+  port: number;
+  fingerprint: string;
+  role: string;
+  status: RealDeviceStatus;
+}
+
+export interface RealFrameResult {
+  jpegBase64: string;
+  byteLength: number;
+  capturedAt: string;
+  status: RealDeviceStatus;
+}
+
+export async function readRealDeviceInfo(host: string, port: number): Promise<RealDeviceInfo> {
+  return invoke<RealDeviceInfo>("real_device_info", { host, port });
+}
+
+export async function pairRealDevice(
+  host: string,
+  port: number,
+  fingerprint: string,
+  code: string,
+): Promise<RealPairResult> {
+  if (!hasTauriRuntime()) {
+    throw new Error("浏览器预览没有 Tauri Rust core，无法访问真机 USB/HTTPS 接口。");
+  }
+  return invoke<RealPairResult>("real_device_pair", { host, port, fingerprint, code });
+}
+
+export async function readRealDeviceStatus(host: string, port: number): Promise<RealDeviceStatus> {
+  return invoke<RealDeviceStatus>("real_device_status", { host, port });
+}
+
+export async function readRealDeviceFrame(host: string, port: number): Promise<RealFrameResult> {
+  return invoke<RealFrameResult>("real_device_frame", { host, port });
+}
+
+export async function removeRealDeviceCredential(host: string, port: number): Promise<boolean> {
+  return invoke<boolean>("real_device_remove", { host, port });
+}
+
+export const realDeviceStopReasonLabels: Record<string, string> = {
+  none: "正常",
+  heat: "热保护降载",
+  heat_stop: "热保护停止",
+  low_battery: "低电量降载",
+  low_battery_stop: "低电量停止",
+  time_limit: "未接电 2 小时停止",
+};
+
+export function realDeviceStopReasonLabel(reason?: string): string {
+  if (!reason) return "正常";
+  return realDeviceStopReasonLabels[reason] ?? reason;
+}

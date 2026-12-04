@@ -1,0 +1,150 @@
+T07048 QuietSentry Console 接入 USB/MJPEG 真机监控链路 — 验收证据
+采集时间：2026-12-04 15:20 ~ 16:00（UTC+8）
+采集环境：DESKTOP-G10O4NL / Windows，Console Rust core 直连 adb forward
+真机：SM-G9980（R5CR716VVEM），Android 15，USB 连接，Wi-Fi 未参与
+App 版本：0.1.0-20261203.2（本轮 scripts/build.ps1 -Variant debug 构建后，用 release.jks 重签安装）
+
+────────────────────────────────────────────────
+1. 安装：debug APK 与既有 release 包签名不一致，需重签
+────────────────────────────────────────────────
+$ adb install -r release\QuietSentry-0.1.0-debug.apk
+Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE: Existing package com.quietsentry.app signatures do not match newer version]
+
+（debug 变体不带 product signingConfig，默认 debug key；设备上是 release.jks 签名的 .2）
+处理：用项目内 keystore.properties 指向的 release.jks 重签 debug APK 后再安装
+$ apksigner sign --ks release.jks --ks-key-alias quiet-sentry ... --out release\QuietSentry-0.1.0-debug-signed.apk
+Signer #1 certificate DN: CN=QuietSentry, OU=Local, O=QuietSentry
+Signer #1 certificate SHA-256 digest: 58465a53738b4634326c0508aec97b831d85693172c28427775b1d0f2ed40866
+
+$ adb install -r release\QuietSentry-0.1.0-debug-signed.apk
+Success
+
+$ adb shell dumpsys package com.quietsentry.app | grep versionName
+versionName=0.1.0-20261203.2
+
+────────────────────────────────────────────────
+2. /api/info（无 token，TLS 握手 + 证书短指纹）
+────────────────────────────────────────────────
+$ curl -sk --max-time 5 https://127.0.0.1:18444/api/info
+{"id":"75:D0:4D:8F:4F:D2:61:D7","name":"SM-G9980","model":"SM-G9980",
+ "appVersion":"0.1.0-20261203.2","port":8080,"tlsPort":8443,
+ "tlsFingerprint":"E1:07:73:99:BB:AE:51:28","mode":"idle","live":false,
+ "frameCached":false,"hasOwner":true,
+ "lastEventAt":1796367302319,"serverTime":1796369137722}
+
+对照 Android 配对页：
+  设备指纹 75:D0:4D:8F:4F:D2:61:D7      ← 设备 id，不是证书指纹
+  /api/info.tlsFingerprint = E1:07:73:99:BB:AE:51:28  ← 真正的证书短指纹
+结论：Console 必须同时接受两者；若只认 TLS 指纹，用户照抄页面上“设备指纹”会永远配不上。
+
+────────────────────────────────────────────────
+3. Console UI 真实配对（Tauri 窗口，CDP 驱动）
+────────────────────────────────────────────────
+操作：添加设备 → 手动输入 IP 与端口 → 127.0.0.1 / 18444 → 检测地址
+      → 设备指纹 E1:07:73:99:BB:AE:51:28 → 配对码（Android 端 6 位动态码）→ 安全配对
+
+探测结果：
+  地址可达：https://127.0.0.1:18444 · reachable（127.0.0.1:18444，2 ms）
+  TCP 端口可达；配对前仍需核对设备证书指纹。
+
+配对后 localStorage（只落地址与展示字段，不含 token）：
+[{"id":1796370988575,"name":"SM-G9980","host":"127.0.0.1","port":18444,
+  "role":"Member","authorizedCount":3,
+  "fingerprint":"E1:07:73:99:BB:AE:51:28","thermal":3,"battery":66,"real":true}]
+
+token 存放位置：Windows Credential Manager
+  QuietSentry/device/real-127.0.0.1-18444
+Console 本机配对身份（P-256 私钥）：
+  QuietSentry/device/console-pair-identity
+
+────────────────────────────────────────────────
+4. 缺陷修复：/api/pair 响应体为空
+────────────────────────────────────────────────
+首轮配对失败：
+  配对未完成：/api/pair返回非预期 JSON：EOF while parsing a value at line 1 column 0
+但 Android 端“已授权成员”从 2/5 变成 3/5 —— 设备侧已配对成功，只是响应体没读到。
+
+根因：Rust 侧用 curl 的 stdin 模式喂请求体
+  curl ... --data-binary @- https://.../api/pair   （body 从 Stdin::piped 写入）
+stdin 模式让 curl 改用 Transfer-Encoding: chunked 发送；
+Android DeviceServer 的 Request.parse 只按 Content-Length 读 body：
+  val declared = headers["content-length"]?.toIntOrNull() ?: 0
+  val raw = if (declared > 0) readExactly(input, declared) ?: return null else ByteArray(0)
+chunked 请求没有 Content-Length → 设备读到空 body → 回 400 bad_json，
+但配对码已在更早的路径被消费，于是出现“已配对 + 响应空”。
+
+修复：显式把 JSON 作为参数传入，让 curl 带上 Content-Length
+  command.arg("--data-binary").arg(body.to_string());
+复测：配对成功返回 token，UI 直接进入监控页并显示真机画面。
+
+────────────────────────────────────────────────
+5. /api/status 的 stoppedReason（旧包没有，新包有）
+────────────────────────────────────────────────
+正常待机（thermal=2）：
+{"mode":"idle","battery":64,"charging":true,"thermal":2,"storageFreeMb":3543,
+ "watching":0,"maxViewers":5,"grants":3,"live":false,"frameCached":false,
+ "heartbeatAt":0,"throttled":false,"paused":false,"masked":false,
+ "bitrateKbps":0,"integration":false,"stoppedReason":"none",
+ "serverTime":1796370098751}
+
+热保护停止后（thermal=3）：
+{"mode":"idle","battery":65,"charging":true,"thermal":3,"storageFreeMb":3388,
+ "watching":0,"maxViewers":5,"grants":3,"live":false,"frameCached":true,
+ "heartbeatAt":0,"throttled":false,"paused":false,"masked":false,
+ "bitrateKbps":1747,"integration":false,"stoppedReason":"heat_stop",
+ "serverTime":1796370369700}
+
+关键点：
+- 旧包 0.1.0-20261202.1 里没有 stoppedReason 字段，Console 只能把热停止当普通离线；
+- 新包把 GuardRuntime.stoppedReason 透出为 heat_stop，可与 heat / low_battery /
+  low_battery_stop / time_limit / none 区分；
+- frameCached=true 但 mode=idle 说明“Hub 里有旧帧”，不代表还在采集 —— 这正是
+  之前把缓存帧误判成实时的根因。
+
+────────────────────────────────────────────────
+6. 鉴权边界
+────────────────────────────────────────────────
+$ curl -sk -H 'x-auth-token: dummy' https://127.0.0.1:18444/api/status
+{"error":"unauthorized"}
+
+无 token / 错 token 一律 401，Console 只有配对拿到 token 才能读 status / snapshot。
+
+────────────────────────────────────────────────
+7. 快照与首帧
+────────────────────────────────────────────────
+Rust 实机测试（cargo test real_device_live_pair -- --ignored --nocapture）：
+token injected: credential_id=real-127.0.0.1-18444
+frame: bytes=6760 mode=guard cached=true stopped=
+test result: ok. 1 passed
+
+直连快照：
+C:\Temp\qs-real-frame.jpg   1602 B  （idle，旧帧）
+C:\Temp\qs-real-frame2.jpg  6738 B  （guard，实拍）
+magic = FF D8，均为合法 JPEG。
+
+idle + 无帧时：
+  /api/snapshot -> {"error":"no_snapshot"}
+Console 必须把这条当“等待首帧”，不能当设备故障（已按此实现）。
+
+────────────────────────────────────────────────
+8. Console UI 验收截图
+────────────────────────────────────────────────
+t07048-console-monitor-real.png
+  监控工作台：SM-G9980 排在首位（真机优先占位），
+  角标 “缓存帧 / 在线”，浮层 “设备已停止采集：热保护停止
+  这是设备端 PowerGuard 的保护动作，不是 Console 掉线”，
+  底部 “真机 /api/snapshot · idle · 缓存帧 · 15:57:14”；
+  统计卡：在线设备 3/5、同屏连接 3/4 路。
+
+t07048-console-device-list.png
+  设备管理：SM-G9980 127.0.0.1:18444，离线（USB 拔掉后），
+  角色 成员，安全模式 HTTPS + pin，授权身份 3/5。
+
+────────────────────────────────────────────────
+9. 已知限制（不在本单范围，留给后续单）
+────────────────────────────────────────────────
+- 长稳（>2h）、反复拔插重连、事件增量对账未做；T07025 同样未覆盖。
+- Console 每 1.5s 串行拉一次 /api/snapshot，不是真 MJPEG 流；
+  多路真机时会互相排队，需后续改成独立拉流任务。
+- 拔掉 USB 后广告的 adb forward 失效，Console 显示离线属预期，
+  但“自动重建 forward”未做（应由用户在 PC 侧重连）。

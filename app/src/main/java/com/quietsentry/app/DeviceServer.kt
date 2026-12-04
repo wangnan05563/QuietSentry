@@ -351,6 +351,9 @@ class DeviceServer(
             // 心跳与降载标记由 CaptureService 写入：观看端据此区分“正常采集”“降载中”与“疑似中断”
             .put("heartbeatAt", GuardRuntime.heartbeatAt)
             .put("throttled", GuardRuntime.throttled)
+            // 停止原因必须由观看端可见：热保护/低电量停止会把 mode 置为 idle，
+            // 若不区分原因，Console 只能把它当成普通离线，无法提示用户降温或接电。
+            .put("stoppedReason", GuardRuntime.stoppedReason.name.lowercase())
             // 暂停状态与遮罩状态必须由观看端可见：不然用户只会看到"设备离线"，无从判断是被人为暂停
             .put("paused", GuardState.isPaused(context))
             .put("masked", LanFrameHub.maskEnabled())

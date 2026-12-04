@@ -606,6 +606,21 @@ a {
   white-space: nowrap;
 }
 
+.camera-badges {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.camera-real-frame {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+  background: #070a09;
+}
+
 .camera-stage {
   position: relative;
   overflow: hidden;

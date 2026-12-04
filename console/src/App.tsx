@@ -4,12 +4,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { appendAuditLog, exportAuditLog, hasTauriRuntime, loadAuditLog, readAuditStoreInfo, type AuditStoreInfo } from "./auditStore";
 import { CameraScene } from "./CameraScene";
 import { verifyCertificatePin } from "./certificateStore";
-import { provisionDeviceCredential, removeDeviceCredential } from "./credentialStore";
+import { removeDeviceCredential } from "./credentialStore";
 import { discoverDevices, type DiscoveredDevice, type DiscoveryReport } from "./discoveryStore";
 import { FirstRunGate } from "./FirstRunGate";
 import { probeManualTarget, type ManualProbe } from "./manualStore";
 import { validatePairingClaim, type PairingClaim } from "./pairingStore";
 import { buildMjpegEndpoint, streamProfile } from "./streamStore";
+import { pairRealDevice, readRealDeviceFrame, readRealDeviceStatus, realDeviceStopReasonLabel, removeRealDeviceCredential } from "./realDeviceStore";
 import { eventTypeLabels, initialDevices, initialEvents, roleLabels, stateLabels } from "./data";
 import { buildClipManifest, buildPreludePlan, concatOrder } from "./clipStore";
 import { saveSnapshot, snapshotReason } from "./snapshotStore";
@@ -28,6 +29,68 @@ import { clearLegalStatus, readLegalStatus, saveLegalStatus, type LegalStatus } 
 import { Icon } from "./icons";
 import { UpdatePage } from "./UpdatePage";
 import type { AuditEntry, Device, DeviceState, Preferences, SecurityEvent } from "./types";
+
+/** 真机列表只持久化可公开的地址与展示信息；令牌始终留在 Windows Credential Manager。 */
+const REAL_DEVICES_STORAGE_KEY = "quietsentry.real-devices.v1";
+
+function loadSavedRealDevices(): Device[] {
+  try {
+    const raw = localStorage.getItem(REAL_DEVICES_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as Array<Partial<Device>>;
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((item) => item.real && typeof item.host === "string" && typeof item.port === "number")
+      .map((item) => ({
+        id: Number(item.id) || Date.now(),
+        name: String(item.name || `Android 摄像头 ${item.host}`),
+        host: String(item.host),
+        port: Number(item.port),
+        role: item.role === "Member" ? "Member" : "Owner",
+        // 启动时先标离线，等真实 /api/status 回来后改为在线，不伪造在线状态。
+        state: "offline" as DeviceState,
+        securityMode: "https-pinned" as const,
+        resolution: "真机 JPEG",
+        fps: 1,
+        latency: "等待连接",
+        stream: "sub" as const,
+        scene: "room" as const,
+        authorizedCount: Number(item.authorizedCount) || 1,
+        fingerprint: item.fingerprint,
+        fingerprintVerified: true,
+        real: true,
+        frameCached: false,
+        deviceMode: "unknown",
+        stoppedReason: "none",
+        thermal: item.thermal,
+        battery: item.battery,
+      }));
+  } catch {
+    return [];
+  }
+}
+
+function saveRealDevices(devices: Device[]) {
+  try {
+    const real = devices
+      .filter((device) => device.real)
+      .map((device) => ({
+        id: device.id,
+        name: device.name,
+        host: device.host,
+        port: device.port,
+        role: device.role,
+        authorizedCount: device.authorizedCount,
+        fingerprint: device.fingerprint,
+        thermal: device.thermal,
+        battery: device.battery,
+        real: true,
+      }));
+    localStorage.setItem(REAL_DEVICES_STORAGE_KEY, JSON.stringify(real));
+  } catch {
+    // 存储不可用时保持内存态，不阻塞监控。
+  }
+}
 
 type View = "monitor" | "events" | "devices" | "settings" | "update";
 
@@ -96,7 +159,7 @@ export default function App() {
     return () => window.removeEventListener("hashchange", onHashChange);
   }, []);
   const [legalStatus, setLegalStatus] = useState<LegalStatus>(() => readLegalStatus());
-  const [devices, setDevices] = useState<Device[]>(initialDevices);
+  const [devices, setDevices] = useState<Device[]>(() => [...initialDevices, ...loadSavedRealDevices()]);
   const [events, setEvents] = useState<SecurityEvent[]>(initialEvents);
   const [mode, setMode] = useState<"live" | "cached">("live");
   const [layout, setLayout] = useState<MonitorLayout>("grid");
@@ -218,6 +281,104 @@ export default function App() {
       cancelled = true;
     };
   }, [legalStatus]);
+
+  // 真实设备轮询：每 1.5 秒从 Rust core 拉一次 /api/status + /api/snapshot。
+  // 只有配对结果标记 real=true 的设备走这条链路，演示设备继续使用本地场景，
+  // 避免把 mock 画面和真机画面混在同一个状态源里。
+  const realDeviceKey = devices
+    .filter((device) => device.real)
+    .map((device) => `${device.id}:${device.host}:${device.port}`)
+    .join("|");
+
+  useEffect(() => {
+    saveRealDevices(devices);
+  }, [devices]);
+
+  useEffect(() => {
+    if (!hasTauriRuntime() || !realDeviceKey) return;
+    let cancelled = false;
+    let timer: number | undefined;
+    const reportedStops = new Set<string>();
+    const realDevices = devices.filter((device) => device.real);
+
+    const tick = async () => {
+      for (const device of realDevices) {
+        if (cancelled) return;
+        try {
+          const frame = await readRealDeviceFrame(device.host, device.port);
+          if (cancelled) return;
+          const stopReason = frame.status.stoppedReason;
+          setDevices((current) =>
+            current.map((item) =>
+              item.id === device.id
+                ? {
+                    ...item,
+                    previewDataUrl: `data:image/jpeg;base64,${frame.jpegBase64}`,
+                    frameCached: frame.status.frameCached,
+                    deviceMode: frame.status.mode,
+                    stoppedReason: stopReason,
+                    thermal: frame.status.thermal,
+                    battery: frame.status.battery,
+                    lastSnapshotAt: new Date(frame.capturedAt).toLocaleTimeString("zh-CN", { hour12: false }),
+                    state: frame.status.paused
+                      ? "paused"
+                      : frame.status.masked
+                        ? "masked"
+                        : "online",
+                  }
+                : item,
+            ),
+          );
+          if (stopReason && stopReason !== "none" && !reportedStops.has(`${device.id}:${stopReason}`)) {
+            reportedStops.add(`${device.id}:${stopReason}`);
+            pushAudit(
+              `真机停止采集 · ${device.name}`,
+              realDeviceStopReasonLabel(stopReason),
+              `mode=${frame.status.mode} · thermal=${frame.status.thermal} · battery=${frame.status.battery}`,
+            );
+          }
+        } catch {
+          if (cancelled) return;
+          try {
+            const status = await readRealDeviceStatus(device.host, device.port);
+            if (cancelled) return;
+            setDevices((current) =>
+              current.map((item) =>
+                item.id === device.id
+                  ? {
+                      ...item,
+                      deviceMode: status.mode,
+                      frameCached: status.frameCached,
+                      stoppedReason: status.stoppedReason,
+                      thermal: status.thermal,
+                      battery: status.battery,
+                      state: status.paused
+                        ? "paused"
+                        : status.masked
+                          ? "masked"
+                          : "online",
+                    }
+                  : item,
+              ),
+            );
+          } catch {
+            if (!cancelled) {
+              setDevices((current) =>
+                current.map((item) => (item.id === device.id ? { ...item, state: "error" } : item)),
+              );
+            }
+          }
+        }
+      }
+      if (!cancelled) timer = window.setTimeout(() => void tick(), 1500);
+    };
+
+    void tick();
+    return () => {
+      cancelled = true;
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, [realDeviceKey, pushAudit]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -352,54 +513,85 @@ export default function App() {
     showToast("脱敏审计已导出，不包含令牌或配对码。");
   };
 
-  const pairDevice = (host: string, port: number, fingerprint: string): Device => {
-    const firstFrameStarted = performance.now();
-    const device: Device = {
-      id: Date.now(),
-      name: `新设备 ${devices.length + 1}`,
-      host,
-      port,
-      role: "Owner",
-      state: "online",
-      securityMode: "https-pinned",
-      resolution: "640×480",
-      fps: 15,
-      latency: "0.7 s",
-      stream: "sub",
-      scene: "door",
-      authorizedCount: 1,
-      fingerprint,
-      fingerprintVerified: true,
-    };
-    setDevices((current) => [...current, device]);
-    window.requestAnimationFrame(() => {
-      window.requestAnimationFrame(() => {
-        const elapsed = Math.round(performance.now() - firstFrameStarted);
-        setDevices((current) => current.map((item) => (item.id === device.id ? { ...item, firstFrameMs: elapsed } : item)));
-      });
-    });
+  const pairDevice = async (host: string, port: number, fingerprint: string, code: string): Promise<void> => {
+    const started = performance.now();
     if (!hasTauriRuntime()) {
+      const device: Device = {
+        id: Date.now(),
+        name: `新设备 ${devices.length + 1}`,
+        host,
+        port,
+        role: "Owner",
+        state: "online",
+        securityMode: "https-pinned",
+        resolution: "640×480",
+        fps: 15,
+        latency: "0.7 s",
+        stream: "sub",
+        scene: "door",
+        authorizedCount: 1,
+        fingerprint,
+        fingerprintVerified: true,
+      };
+      setDevices((current) => [...current, device]);
       pushAudit(`配对设备 · ${host}`, "浏览器预览：未写入系统凭据");
       showToast(`${device.name}：配对成功（浏览器预览，未写入 Credential Manager）。`);
-      return device;
+      return;
     }
-    pushAudit(`配对设备 · ${host}`, "会话已建立，正在写入本机凭据");
-    showToast(`${device.name}：配对成功，正在写入 Windows Credential Manager。`);
-    void provisionDeviceCredential(String(device.id))
-      .then((record) => {
-        pushAudit(
-          `凭据写入 · ${device.name}`,
-          `成功（${record.backend}）`,
-          `target=${record.targetName}`,
+
+    pushAudit(`配对设备 · ${host}`, "正在通过 Rust core 调用真机 /api/info 与 /api/pair");
+    const result = await pairRealDevice(host, port, fingerprint, code);
+    const device: Device = {
+      id: Date.now(),
+      name: result.name,
+      host: result.host,
+      port: result.port,
+      role: result.role === "owner" ? "Owner" : "Member",
+      state: result.status.paused ? "paused" : result.status.masked ? "masked" : "online",
+      securityMode: "https-pinned",
+      resolution: "真机 JPEG",
+      fps: 1,
+      latency: `${Math.round(performance.now() - started)} ms`,
+      stream: "sub",
+      scene: "room",
+      authorizedCount: result.status.grants,
+      fingerprint: result.fingerprint,
+      fingerprintVerified: true,
+      real: true,
+      frameCached: result.status.frameCached,
+      deviceMode: result.status.mode,
+      stoppedReason: result.status.stoppedReason,
+      thermal: result.status.thermal,
+      battery: result.status.battery,
+    };
+    setDevices((current) => [...current, device]);
+    pushAudit(
+      `配对设备 · ${result.name}`,
+      `真机配对成功（${result.role}）`,
+      `device=${result.deviceId} · ${result.model} · ${result.appVersion}`,
+    );
+    showToast(`${result.name}：真机配对成功，正在拉取首帧。`);
+    void readRealDeviceFrame(result.host, result.port)
+      .then((frame) => {
+        setDevices((current) =>
+          current.map((item) =>
+            item.id === device.id
+              ? {
+                  ...item,
+                  previewDataUrl: `data:image/jpeg;base64,${frame.jpegBase64}`,
+                  frameCached: frame.status.frameCached,
+                  deviceMode: frame.status.mode,
+                  stoppedReason: frame.status.stoppedReason,
+                  lastSnapshotAt: new Date(frame.capturedAt).toLocaleTimeString("zh-CN", { hour12: false }),
+                }
+              : item,
+          ),
         );
-        showToast(`${device.name}：令牌已写入 Windows Credential Manager，渲染层不持有令牌。`);
+        pushAudit(`真机首帧 · ${result.name}`, `${frame.byteLength} B / ${frame.status.mode}${frame.status.frameCached ? " / 缓存帧" : ""}`);
       })
       .catch((error) => {
-        setDeviceState(device.id, "error");
-        pushAudit(`凭据写入 · ${device.name}`, "失败", String(error));
-        showToast(`${device.name}：本机凭据写入失败，设备已标记为错误。`);
+        pushAudit(`真机首帧 · ${result.name}`, "失败", String(error));
       });
-    return device;
   };
 
   const removeLocalDevice = (device: Device) => {
@@ -407,6 +599,22 @@ export default function App() {
       setDevices((current) => current.filter((item) => item.id !== device.id));
       pushAudit(`移除本机记录 · ${device.name}`, "浏览器预览：仅移除内存记录");
       showToast(`${device.name}：已从本机列表移除（浏览器预览）。`);
+      return;
+    }
+    if (device.real) {
+      void removeRealDeviceCredential(device.host, device.port)
+        .then((removed) => {
+          setDevices((current) => current.filter((item) => item.id !== device.id));
+          pushAudit(
+            `移除本机记录 · ${device.name}`,
+            removed ? "成功，真机令牌已从 Credential Manager 删除" : "本机记录已移除，未找到系统凭据",
+          );
+          showToast(`${device.name}：本机记录与真机令牌已移除，不影响设备端授权。`);
+        })
+        .catch((error) => {
+          pushAudit(`移除本机记录 · ${device.name}`, "失败", String(error));
+          showToast(`${device.name}：真机令牌删除失败，请重试。`);
+        });
       return;
     }
     void removeDeviceCredential(String(device.id))
@@ -678,8 +886,8 @@ export default function App() {
         <AddDeviceDialog
           canAdd={devices.length < 5}
           onClose={() => setModal(null)}
-          onPaired={(host, port, fingerprint) => {
-            pairDevice(host, port, fingerprint);
+          onPaired={async (host, port, fingerprint, code) => {
+            await pairDevice(host, port, fingerprint, code);
             setModal(null);
           }}
         />
@@ -837,6 +1045,10 @@ function MonitorPage({
   onOpenEvent: (event: SecurityEvent) => void;
   onAllEvents: () => void;
 }) {
+  // 四路同屏是容量上限，不是“只能看前四个”；真实设备优先占位，避免真机配对后落在第 5 个而不可见。
+  const monitorDevices = [...devices]
+    .sort((left, right) => Number(Boolean(right.real)) - Number(Boolean(left.real)))
+    .slice(0, 4);
   return (
     <>
       <div className="page-head">
@@ -894,7 +1106,7 @@ function MonitorPage({
           <div className={`monitor-grid ${layout === "single" ? "single" : ""} ${layout === "focus" ? "focus" : ""}`}>
             {layout === "focus" && (
               <div className="focus-switcher" role="group" aria-label="聚焦设备">
-                {devices.slice(0, 4).map((device) => (
+                {monitorDevices.map((device) => (
                   <button
                     key={device.id}
                     type="button"
@@ -906,7 +1118,7 @@ function MonitorPage({
                 ))}
               </div>
             )}
-            {devices.slice(0, 4).map((device) => (
+            {monitorDevices.map((device) => (
               <CameraCard
                 key={device.id}
                 device={device}
@@ -1000,7 +1212,13 @@ function CameraCard({
   onPause: (device: Device) => void;
 }) {
   const offline = device.state === "offline";
-  const cached = mode === "cached" || offline || device.state === "paused" || device.state === "masked";
+  const realStopped = device.real && device.stoppedReason && device.stoppedReason !== "none";
+  // frameCached 只表示 LanFrameHub 里有帧，不代表画面新鲜；真机是否实时由 mode 决定。
+  const realLive = device.real && device.deviceMode === "guard" && !realStopped && !offline;
+  const cached = device.real
+    ? !realLive
+    : mode === "cached" || offline || device.state === "paused" || device.state === "masked";
+  const realWaiting = device.real && !device.previewDataUrl && !realStopped && !offline;
   const canPause = canPauseCapture(device);
   const profile = streamProfile(device.stream);
 
@@ -1013,11 +1231,35 @@ function CameraCard({
             {device.host}:{device.port}
           </span>
         </div>
-        <span className={`badge ${stateTone[device.state]}`} title={`${stateLabel(device.state)}：${stateAction(device.state)}`}>{stateLabels[device.state]}</span>
+        <div className="camera-badges">
+          {device.real && <span className={`badge ${realLive ? "ok" : "warn"}`}>{realLive ? "真机实时" : "缓存帧"}</span>}
+          <span className={`badge ${stateTone[device.state]}`} title={`${stateLabel(device.state)}：${stateAction(device.state)}`}>{stateLabels[device.state]}</span>
+        </div>
       </div>
       <div className="camera-stage">
-        <CameraScene kind={device.scene} id={device.id} />
-        {offline && (
+        {device.previewDataUrl ? (
+          <img
+            className="camera-real-frame"
+            src={device.previewDataUrl}
+            alt={`${device.name}真机画面`}
+          />
+        ) : (
+          <CameraScene kind={device.scene} id={device.id} />
+        )}
+        {device.real && !device.previewDataUrl && (
+          <div className="camera-overlay-state dark">
+            <strong>{offline ? "真机当前未值守" : "等待真机首帧"}</strong>
+            <span>{offline ? "可查看最近缓存帧；开始值守后自动恢复实时画面" : "正在通过 /api/snapshot 拉取 USB/HTTPS 画面"}</span>
+          </div>
+        )}
+        {realStopped && (
+          <div className="camera-overlay-state dark">
+            <strong>设备已停止采集：{realDeviceStopReasonLabel(device.stoppedReason)}</strong>
+            <span>这是设备端 PowerGuard 的保护动作，不是 Console 掉线。</span>
+            <span>请降温或接电后，在 Android 端重新开始值守。</span>
+          </div>
+        )}
+        {offline && !realStopped && (
           <div className="camera-overlay-state dark">
             <strong>设备离线</strong>
             <span>最近快照 · {device.lastSnapshotAt ?? "暂无"}</span>
@@ -1037,17 +1279,20 @@ function CameraCard({
             <span>黑屏来自设备端 /api/status 的 masked=true，不是连接故障；Console 不提供开关。</span>
           </div>
         )}
-        {cached && !offline && device.state !== "paused" && !device.masked && (
+        {realWaiting && <div className="camera-overlay-state dark"><strong>真机画面未到达</strong><span>检查 USB forward 与配对令牌后重试。</span></div>}
+        {cached && (device.real ? !realStopped : !offline && device.state !== "paused" && !device.masked) && (
           <div className="cached-label">
             <strong>缓存画面</strong>
-            <span>拍摄于 14:31:52 · 不是实时帧</span>
+            <span>拍摄于 {device.lastSnapshotAt ?? "未知"} · 不是实时帧</span>
           </div>
         )}
         <div className="camera-overlay">
           <span className="stream-meta">
-            HTTPS · MJPEG · {profile.resolution}
+            HTTPS · {device.real ? "真机 JPEG" : "MJPEG"} · {device.real ? "1 fps" : profile.resolution}
             <br />
-            {offline ? "最后在线 13:54" : `${profile.fps} fps · 延迟 ${device.latency}`}
+            {device.real
+              ? `${realLive ? "实时帧" : "缓存帧"} · ${device.lastSnapshotAt ?? "等待首帧"}`
+              : offline ? "最后在线 13:54" : `${profile.fps} fps · 延迟 ${device.latency}`}
           </span>
           <div className="camera-actions">
             {!focused && (
@@ -1089,7 +1334,9 @@ function CameraCard({
       </div>
       <div className="camera-foot">
         <span className={`status-dot ${offline ? "off" : ""}`} />
-        {offline ? "仅缓存帧" : `${device.stream === "sub" ? "子码流" : "主码流"} · ${device.securityMode === "https-pinned" ? "HTTPS + pin" : "HTTP-only"}`}
+        {device.real
+          ? `真机 /api/snapshot · ${device.deviceMode ?? "unknown"} · ${realLive ? "实时帧" : "缓存帧"}`
+          : offline ? "仅缓存帧" : `${device.stream === "sub" ? "子码流" : "主码流"} · ${device.securityMode === "https-pinned" ? "HTTPS + pin" : "HTTP-only"}`}
         {device.fingerprint ? (
           <span className={`fingerprint-line ${device.fingerprintVerified ? "verified" : ""}`} title={device.fingerprint}>
             指纹 {device.fingerprintVerified ? "已核对" : "待核对"} · {device.fingerprint.slice(0, 19)}…
@@ -1653,7 +1900,7 @@ function AddDeviceDialog({
 }: {
   canAdd: boolean;
   onClose: () => void;
-  onPaired: (host: string, port: number, fingerprint: string) => void;
+  onPaired: (host: string, port: number, fingerprint: string, code: string) => Promise<void>;
 }) {
   const [step, setStep] = useState<"discover" | "pair">("discover");
   const [host, setHost] = useState("192.168.1.42");
@@ -1771,11 +2018,10 @@ function AddDeviceDialog({
     try {
       const claim = await validatePairingClaim(code, host.trim(), portNumber, fingerprint);
       setPairingClaim(claim);
-      setCode("");
-      onPaired(claim.target.host, claim.target.port, claim.fingerprint);
+      await onPaired(claim.target.host, claim.target.port, claim.fingerprint, code);
     } catch (pairError) {
       setPairingClaim(null);
-      setError(`配对凭据未通过：${String(pairError)}`);
+      setError(`配对未完成：${String(pairError)}`);
     } finally {
       setValidating(false);
     }

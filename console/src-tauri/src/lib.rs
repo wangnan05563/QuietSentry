@@ -11,6 +11,7 @@ mod online_update;
 mod pairing;
 mod pause;
 mod reconnect;
+mod real_device;
 mod security;
 mod snapshot;
 mod stream;
@@ -92,7 +93,13 @@ pub fn run() {
             autostart::set_autostart,
             boot_metric::record_boot_metric,
             reconnect::stream_backoff,
-            transport::transport_policy
+            transport::transport_policy,
+            real_device::real_device_info,
+            real_device::real_device_pair,
+            real_device::real_device_status,
+            real_device::real_device_frame,
+            real_device::real_device_events,
+            real_device::real_device_remove
         ])
         .run(tauri::generate_context!())
         .expect("error while running QuietSentry Console");

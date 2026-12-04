@@ -30,6 +30,14 @@ export interface Device {
   firstFrameMs?: number;
   lastSnapshotAt?: string;
   masked?: boolean;
+  /** 真实 USB/局域网设备：画面来自 /api/snapshot，而不是本地演示场景。 */
+  real?: boolean;
+  previewDataUrl?: string;
+  frameCached?: boolean;
+  deviceMode?: string;
+  stoppedReason?: string;
+  thermal?: number;
+  battery?: number;
 }
 
 export type EventType = "person" | "motion" | "sound";
