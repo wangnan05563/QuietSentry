@@ -2,40 +2,39 @@
  "checks": [
   {
    "check": "ecdh_pairing",
-   "ok": "y2BNNRMZRaZKP8sSu0XodA",
+   "ok": true,
    "status": 200,
    "role": "member",
-   "ms": 232
+   "ms": 29
   },
   {
    "check": "integration_state",
    "ok": true,
    "status": 404,
-   "ms": 77
+   "ms": 33
   },
   {
    "check": "snapshot_jpeg",
    "ok": true,
    "status": 200,
-   "ms": 44,
-   "bytes": 1207
+   "ms": 23,
+   "bytes": 6123
   },
   {
    "check": "mjpeg_live",
    "ok": true,
    "status": 200,
-   "ms": 15089,
-   "first_chunk": 1308
+   "ms": 103,
+   "first_chunk": 8192
   },
   {
-   "check": "remote_pause_resume",
-   "ok": false,
-   "pauseStatus": 200,
-   "pausedMode": "idle",
-   "resumeStatus": 409,
-   "resumedMode": "idle",
-   "pauseMs": 63,
-   "resumeMs": 66
+   "check": "remote_pause",
+   "ok": true,
+   "role": "member",
+   "pauseStatus": 403,
+   "pausedMode": "guard",
+   "pauseMs": 26,
+   "detail": "member pause=[403] err=owner_required mode=guard"
   },
   {
    "check": "reject_no_token",
@@ -48,18 +47,18 @@
    "endpoint": "/api/status",
    "name": "设备状态",
    "status": 200,
-   "minMs": 50,
-   "avgMs": 66,
-   "maxMs": 87,
+   "minMs": 26,
+   "avgMs": 32,
+   "maxMs": 42,
    "ok": true
   },
   {
    "endpoint": "/api/events?limit=5",
    "name": "事件列表",
    "status": 200,
-   "minMs": 48,
-   "avgMs": 64.4,
-   "maxMs": 92,
+   "minMs": 18,
+   "avgMs": 24.2,
+   "maxMs": 32,
    "ok": true
   }
  ],
@@ -76,30 +75,30 @@
  },
  "grant": {
   "role": "member",
-  "fingerprint": "9C:6F:3F:7A:43:7A:4C:B9",
+  "fingerprint": "9B:F9:20:52:D7:A3:07:6E",
   "expiresAt": 0
  },
  "status_body": {
   "mode": "guard",
-  "battery": 100,
+  "battery": 89,
   "charging": true,
   "thermal": 2,
-  "storageFreeMb": 11943,
+  "storageFreeMb": 5804,
   "version": "0.1.0-20261202.1",
   "watching": 0,
   "maxViewers": 5,
-  "grants": 3,
+  "grants": 2,
   "live": false,
   "frameCached": true,
-  "lastEventAt": 1796230910343,
-  "heartbeatAt": 1796231117812,
-  "throttled": true,
+  "lastEventAt": 1796346142261,
+  "heartbeatAt": 1796346404133,
+  "throttled": false,
   "paused": false,
   "masked": false,
-  "bitrateKbps": 215,
+  "bitrateKbps": 1648,
   "integration": false,
-  "serverTime": 1796231124464
+  "serverTime": 1796346408850
  },
  "events_sample": 5,
- "allPass": false
+ "allPass": true
 }

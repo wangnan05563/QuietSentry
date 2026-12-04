@@ -1,0 +1,35 @@
+T07025 USB 联调证据
+采集时间: 2026-12-04 09:06 CST
+=== adb devices -l ===
+List of devices attached
+R5CR716VVEM            device product:p3qzcx model:SM_G9980 device:p3q transport_id:12
+emulator-5556          device product:sdk_phone_x86 model:Android_SDK_built_for_x86 device:generic_x86 transport_id:13
+=== adb forward --list ===
+R5CR716VVEM tcp:18444 tcp:8443
+emulator-5556 tcp:41533 tcp:41523
+=== 设备属性（型号/Android/API/分辨率/adb 开关） ===
+SM-G9980
+15
+35
+Physical size: 1440x3200
+1
+=== 电池摘要 ===
+Current Battery Service state:
+  AC powered: false
+  USB powered: true
+  Wireless powered: false
+  Dock powered: false
+  Max charging current: 0
+  Max charging voltage: 0
+  Charge counter: 4078848
+  status: 2
+  health: 2
+  present: true
+  level: 90
+=== Wi-Fi 测试状态 ===
+测试期间 wifi_on=0（09:05 关闭，09:08 恢复）；上方属性采集于恢复后，仅 adb_enabled=1。
+=== 说明 ===
+测试期间 Wi-Fi 关闭（wifi_on=0）；ADB 传输为 R5CR716VVEM USB，PC 通过 adb forward tcp:18444 -> tcp:8443 访问。emulator-5556 仅为环境中其他设备，本次未使用。
+
+
+

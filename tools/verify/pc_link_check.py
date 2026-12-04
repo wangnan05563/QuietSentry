@@ -22,7 +22,7 @@ import ssl
 CTX = ssl._create_unverified_context()
 
 
-def req(path, token=None, data=None, timeout=8):
+def req(path, token=None, data=None, timeout=8, max_bytes=None):
     url = BASE + path
     headers = {"Content-Type": "application/json"}
     if token:
@@ -32,7 +32,21 @@ def req(path, token=None, data=None, timeout=8):
     t0 = time.perf_counter()
     try:
         with urllib.request.urlopen(r, timeout=timeout, context=CTX) as resp:
-            body = resp.read()
+            # MJPEG 是无上限长流：不能 read() 等 EOF，也不能死等固定字节数。
+            # 按小块读到首个 JPEG EOI 就收手，既拿到真实首帧，又不把长连接误计时为 15s。
+            if max_bytes:
+                chunks, total = [], 0
+                while total < max_bytes:
+                    chunk = resp.read(min(4096, max_bytes - total))
+                    if not chunk:
+                        break
+                    chunks.append(chunk)
+                    total += len(chunk)
+                    if b"\xff\xd9" in b"".join(chunks):
+                        break
+                body = b"".join(chunks)
+            else:
+                body = resp.read()
             return round((time.perf_counter() - t0) * 1000), resp.status, body
     except urllib.error.HTTPError as e:
         return round((time.perf_counter() - t0) * 1000), e.code, e.read()
@@ -72,7 +86,7 @@ def main():
         serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)).decode()
     ms, status, body = req("/api/pair", data={"publicKey": pub_b64, "code": code})
     grant = json.loads(body)
-    paired = status == 200 and grant.get("token")
+    paired = status == 200 and bool(grant.get("token"))
     print(f"{'PASS' if paired else 'FAIL'} ECDH配对        /api/pair                [{status}] {ms}ms role={grant.get('role')}")
     report["checks"].append({"check": "ecdh_pairing", "ok": paired, "status": status, "role": grant.get("role"), "ms": ms})
     if not paired:
@@ -106,7 +120,7 @@ def main():
     report["checks"].append({"check": "snapshot_jpeg", "ok": jpeg, "status": status, "ms": ms, "bytes": len(body)})
 
     # 5. MJPEG 实时流（读前几帧）
-    ms, status, body = req("/api/live", token=token, timeout=20)
+    ms, status, body = req("/api/live", token=token, timeout=20, max_bytes=20000)
     mjpeg = b"\xff\xd8\xff" in body[:20000]
     print(f"{'PASS' if mjpeg else 'FAIL'} MJPEG实时流     /api/live                [{status}] {ms}ms jpeg_in_stream={mjpeg} first_chunk={len(body)}")
     report["checks"].append({"check": "mjpeg_live", "ok": mjpeg, "status": status, "ms": ms, "first_chunk": len(body)})
