@@ -41,3 +41,7 @@ time,elapsed_s,frames_total,fps_interval,badge,badge_title,state_badge,meta,foot
 2026-12-05 06:02:22,4480,-1,,缓存帧,拉流重连中：拉流进程退出（exit code: 7）：curl: (7) Failed to connect to 127.0.0.1 port 18444 after 2386 ms: Could not connect to server｜网络中断，按指数退避重试,连接异常,HTTPS · JPEG 快照 · 1 fps缓存帧 · 等待首帧,真机 /api/snapshot · unknown · 缓存帧指纹 已核对 · E1:07:73:99:BB:AE:5…MJPEG 端点成员,34,368,1.1,,,,0
 2026-12-05 06:03:25,4544,-1,,缓存帧,拉流重连中：拉流进程退出（exit code: 7）：curl: (7) Failed to connect to 127.0.0.1 port 18444 after 2030 ms: Could not connect to server｜网络中断，按指数退避重试,连接异常,HTTPS · JPEG 快照 · 1 fps缓存帧 · 等待首帧,真机 /api/snapshot · unknown · 缓存帧指纹 已核对 · E1:07:73:99:BB:AE:5…MJPEG 端点成员,34,366,1.4,,,,0
 2026-12-05 06:04:29,4607,-1,,缓存帧,拉流重连中：拉流进程退出（exit code: 7）：curl: (7) Failed to connect to 127.0.0.1 port 18444 after 2052 ms: Could not connect to server｜网络中断，按指数退避重试,连接异常,HTTPS · JPEG 快照 · 1 fps缓存帧 · 等待首帧,真机 /api/snapshot · unknown · 缓存帧指纹 已核对 · E1:07:73:99:BB:AE:5…MJPEG 端点成员,34,367,1.8,,,,0
+2026-12-05 06:05:31,4670,,,,,,,,-1,-1,-1,,,,0
+2026-12-05 06:07:25,4783,,,,,,,,-1,-1,-1,,,,0
+2026-12-05 06:09:20,4898,,,,,,,,-1,-1,-1,,,,0
+2026-12-05 06:11:13,5011,,,,,,,,-1,-1,-1,,,,0
