@@ -38,7 +38,7 @@
 - 端口转发：
   - `adb -s R5CR716VVEM forward tcp:18444 tcp:8443`
   - `adb -s R5CR716VVEM forward tcp:18446 tcp:8080`
-- 有效设备凭据（设备重启后轮换后的 member token）：`Zz_KhERAl1OZpDwR1I6OkQ`（仅 12:01 窗口有效；13:20 后设备再次重启/覆盖安装，令牌已轮换，旧值返回 401）。
+- 有效设备凭据（member token）：`Zz_KhERAl1OZpDwR1I6OkQ`。**2026-12-05 14:06 更正**：该 token 在 14:04 覆盖安装后仍有效；此前“令牌轮换/401”是测试请求误用了 `Authorization: Basic`，设备端 `/api/status` 只认 `x-auth-token`。改用 `-H 'x-auth-token: …'` 后同一 token 返回 200。
 - `/api/status`（2026-12-05 12:01 左右）：
   `mode=guard, thermal=0, throttled=false, storageFreeMb≈19.8GB, live=true, watching=1, grants=3`。
 - `/api/events?limit=3`：id 80–82，type=sound，`hasClip=true`，`since` 增量正常。
@@ -54,7 +54,7 @@
 
 - 现象：热降载停帧后 Console 反复重连 `/api/live`，8443 出现大量 `CLOSE_WAIT`，固定 20 线程池被占满，`/api/status` 3 秒超时。
 - 修复：`DeviceServer` 改用可伸缩连接池（accept 上限 32）；直播无帧时短超时读探测对端 FIN，立即关闭；空窗上限 15s→5s。新增 `SocketLiveness` 单测。
-- 验证：Android 91 个单测全过（14 个测试类），release APK 构建成功；真实设备 100 次建断验收因 USB 反复掉线与令牌轮换未完成。详见 `docs/evidence/T07198-connection-leak-2026-12-05.md`。
+- 验证：Android 91 个单测全过（14 个测试类），release APK 构建成功；2026-12-05 14:04 已覆盖安装到真机并完成 thermal=2 下 100 次建断：8443 `CLOSE_WAIT=0`、`/api/status` P95=148ms，详见 `docs/evidence/T07198-connection-leak-2026-12-05.md`。
 
 ## 仍然阻塞
 

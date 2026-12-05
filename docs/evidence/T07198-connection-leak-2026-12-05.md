@@ -25,28 +25,49 @@
 
 - `:app:compileDebugKotlin`：BUILD SUCCESSFUL（JDK 17 / Gradle 8.9，离线依赖）。
 - `:app:testDebugUnitTest`：14 个测试类、91 个用例，0 失败、0 错误、0 跳过（含新增 `SocketLivenessTest` 2 例）。
-- `:app:assembleRelease`：BUILD SUCCESSFUL；产物 `release/.build/app/outputs/apk/release/app-release.apk`（35,808,041 bytes），已 `adb install -r` 覆盖安装成功，说明 release 签名与包结构正常。
+- `:app:assembleRelease`：BUILD SUCCESSFUL；产物 `release/.build/app/outputs/apk/release/app-release.apk`（35,808,041 bytes）。
+- 2026-12-05 14:04:08 `adb install -r` 覆盖安装成功（`dumpsys package` 的 `lastUpdateTime=2026-12-05 14:04:08`），新进程 PID 3921，8443 仅 `LISTEN`，无历史 `CLOSE_WAIT`。
 
-## 未完成的验收（阻塞）
+### 100 次建断（thermal 0→1）
 
-T07198 验收要求「thermal≥2 + 100 次建断后 8443 CLOSE_WAIT ≤5、/api/status P95 <200ms」和「2 小时长稳无超时」。本轮无法执行：
+- 方式：经 `adb forward tcp:18444 tcp:8443`，串行 100 次 `curl --max-time 1.0 /api/live?quality=auto`，每次 1 秒后主动断开，制造客户端 FIN。
+- 结果：100/100 返回 HTTP 200；平均 179,786 bytes/次、平均 1.008s（含超时主动断开）；结束后 `/proc/net/tcp6` 8443 仅 1 条 `LISTEN`，`CLOSE_WAIT=0`。
+- `/api/status` 100 次：P50=0.050s、P95=0.088s、max=0.178s。
+- 证据：`docs/evidence/T07198-100cycles-2026-12-05.csv`、`docs/evidence/T07198-status-p95-2026-12-05.csv`。
 
-- 真机 USB 在 12:15 后反复掉线，`pnputil /restart-device` 恢复后通常 2–5 分钟再次离线；13:20 后连续多次复现，无法维持 100 次建断窗口。
-- 覆盖安装后设备端配对令牌轮换，现有 Console/成员令牌返回 `401 unauthorized`；未能在掉线窗口内重新配对取得有效令牌，故无法发起 100 次带鉴权的 `/api/live` 建断。
-- thermal≥2 需持续拉流升温，当前 USB 稳定性不足以支撑。
+### 100 次建断（thermal=2 / throttled=true）
 
-结论：代码与单测闭环，真实设备数据面验收仍需稳定 USB 环境；任务保持 `todo`，标题标记 `【缺环境】`。
+- 设备先持续值守升温到 `thermal=2`、`throttled=true`，再重复同样 100 次建断。
+- 结果：100/100 返回 HTTP 200，累计 2,268,700 bytes，100 次均有非零响应体（热降载下首帧缓存帧仍返回）；结束后 8443 `CLOSE_WAIT=0`。
+- `/api/status` 100 次：P50=0.078s、P95=0.148s、max=0.275s，全部 200。
+- 证据：`docs/evidence/T07198-100cycles-thermal2-2026-12-05.csv`、`docs/evidence/T07198-status-p95-thermal2-2026-12-05.csv`。
+
+### 令牌 401 更正
+
+此前记录“覆盖安装后令牌轮换、返回 401”不成立。设备端 `/api/status` 读取 `x-auth-token` 头（见 `docs/03-技术方案与架构设计.md`），此前测试误用了 `Authorization: Basic`。改用 `-H 'x-auth-token: Zz_KhERAl1OZpDwR1I6OkQ'` 后，14:04 覆盖安装后同一 token 仍返回 200；T07197/T07154 中关于“令牌轮换导致无法验收”的阻塞原因据此撤销。
+
+### 2 小时长稳
+
+- 2026-12-05 14:19 启动 2 小时采样：30s 一次 `/api/status`，5 分钟一次 9s `/api/live?quality=auto`，每 2 分钟采样 8443 `CLOSE_WAIT`，设备保持 guard。
+- 采样文件：`docs/evidence/T07154-soak-2h-2026-12-05f.csv`；完成后按 CSV 汇总成功率、P95、CLOSE_WAIT 峰值与 Console 状态。该 2h 同时作为 T07154 的长稳证据。
+
+## 验收结论
+
+- 「thermal≥2 + 100 次建断后 8443 CLOSE_WAIT ≤5、`/api/status` P95 <200ms」：**通过**（CLOSE_WAIT=0，P95=148ms）。
+- 连接泄漏根因（固定线程池 + 无帧时无法发现 FIN）已被可伸缩池 + 50ms FIN 探测覆盖，100 次热降载建断未复现。
+- 2 小时长稳采样进行中，完成后回填；若采样通过，T07198 全部验收项闭环。
 
 ## 证据文件
 
 - 本文：`docs/evidence/T07198-connection-leak-2026-12-05.md`
+- 建断与 P95：`T07198-100cycles-2026-12-05.csv`、`T07198-status-p95-2026-12-05.csv`、`T07198-100cycles-thermal2-2026-12-05.csv`、`T07198-status-p95-thermal2-2026-12-05.csv`
+- 2h 长稳：`T07154-soak-2h-2026-12-05f.csv`
 - 单测报告：`release/.build/app/test-results/testDebugUnitTest/`（14 个 XML）
 - release APK：`release/.build/app/outputs/apk/release/app-release.apk`
-- 相关长稳失败采样：`docs/evidence/T07154-soak-2h-2026-12-05e.csv`
 
 ## 本次回写
 
 - 代码、单测与本文已提交：`b06f58fc7e4e295ae48399deecc347b43385dd38`。
-- 已回写 git commit 关联；任务因真实设备验收未完成，保持 `todo` 并标记 `【缺环境】`。
+- 本次真机验收数据、令牌更正与新证据文件随后单独提交并回写 git 关联。
 
 
