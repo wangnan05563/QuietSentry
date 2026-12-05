@@ -1,0 +1,44 @@
+start 1796464433 17:53:53
+cycle=1 off=1796464433 17:53:53
+hb cycle=1 off j=0 pid=27713 t=1796464434
+hb cycle=1 off j=1 pid=27713 t=1796464439
+hb cycle=1 off j=2 pid=27713 t=1796464444
+hb cycle=1 off j=3 pid=27713 t=1796464449
+cycle=1 on=1796464454 17:54:14
+hb cycle=1 on j=0 pid=27713 t=1796464454
+hb cycle=1 on j=1 pid=27713 t=1796464459
+hb cycle=1 on j=2 pid=27713 t=1796464464
+hb cycle=1 on j=3 pid=27713 t=1796464469
+hb cycle=1 on j=4 pid=27713 t=1796464474
+hb cycle=1 on j=5 pid=27713 t=1796464479
+hb cycle=1 on j=6 pid=27713 t=1796464484
+hb cycle=1 on j=7 pid=27713 t=1796464489
+cycle=2 off=1796464494 17:54:54
+hb cycle=2 off j=0 pid=27713 t=1796464495
+hb cycle=2 off j=1 pid=27713 t=1796464500
+hb cycle=2 off j=2 pid=27713 t=1796464505
+hb cycle=2 off j=3 pid=27713 t=1796464510
+cycle=2 on=1796464515 17:55:15
+hb cycle=2 on j=0 pid=27713 t=1796464515
+hb cycle=2 on j=1 pid=27713 t=1796464520
+hb cycle=2 on j=2 pid=27713 t=1796464525
+hb cycle=2 on j=3 pid=27713 t=1796464530
+hb cycle=2 on j=4 pid=27713 t=1796464535
+hb cycle=2 on j=5 pid=27713 t=1796464540
+hb cycle=2 on j=6 pid=27713 t=1796464545
+hb cycle=2 on j=7 pid=27713 t=1796464551
+cycle=3 off=1796464556 17:55:56
+hb cycle=3 off j=0 pid=27713 t=1796464556
+hb cycle=3 off j=1 pid=27713 t=1796464561
+hb cycle=3 off j=2 pid=27713 t=1796464566
+hb cycle=3 off j=3 pid=27713 t=1796464571
+cycle=3 on=1796464576 17:56:16
+hb cycle=3 on j=0 pid=27713 t=1796464576
+hb cycle=3 on j=1 pid=27713 t=1796464581
+hb cycle=3 on j=2 pid=27713 t=1796464586
+hb cycle=3 on j=3 pid=27713 t=1796464591
+hb cycle=3 on j=4 pid=27713 t=1796464596
+hb cycle=3 on j=5 pid=27713 t=1796464601
+hb cycle=3 on j=6 pid=27713 t=1796464607
+hb cycle=3 on j=7 pid=27713 t=1796464612
+done 1796464617 17:56:57
