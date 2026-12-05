@@ -143,11 +143,19 @@ fn credential_id(host: &str, port: u16) -> String {
 fn curl_command() -> Command {
     // Windows 10/11 自带 curl；显式回退到 System32，避免 PATH 被裁剪。
     let system = std::path::Path::new(r"C:\Windows\System32\curl.exe");
-    if system.exists() {
+    let mut command = if system.exists() {
         Command::new(system)
     } else {
         Command::new("curl.exe")
+    };
+    // GUI 进程没有控制台；不隐藏子进程会为每条拉流/快照弹出一个黑窗。
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
     }
+    command
 }
 
 fn base_curl_args() -> Vec<String> {

@@ -12,7 +12,7 @@
 
 命令：`cd console/src-tauri && cargo test --lib`（带 USTC 源与空代理覆盖）
 
-结果：`69 passed; 0 failed; 1 ignored`，用时 3.81s。
+结果：`69 passed; 0 failed; 1 ignored`，用时 4.08s。
 
 覆盖：MJPEG 边界值跨 chunk、`quality=main|sub|auto` 校验、事件游标、传输层等。
 
@@ -24,11 +24,11 @@
 
 ## 4. Release 构建
 
-命令：`cargo build --release`（dev 配置外的 release profile）
+命令（修正后）：`cargo build --release --features tauri/custom-protocol`（必须启用 custom-protocol，否则 release 会加载 dev URL 并白屏）。
 
-结果：`Finished release profile [optimized] target(s) in 2m 40s`；产物 `D:\code\build-cache\quietsentry-console\target\release\quietsentry-console.exe`（13,812,224 bytes，2026-12-05 05:36:17）。
+结果：`Finished release profile [optimized] target(s) in 4m 14s`；产物 `D:\code\build-cache\quietsentry-console\target\release\quietsentry-console.exe`（13,894,144 bytes，2026-12-05 12:12）。
 
-启动 release exe 后窗口正常创建（标题 `QuietSentry Console`），WebView2 子进程正常拉起。
+> 05:36 的 13,812,224 bytes 产物是不带 custom-protocol 的旧构建，启动后窗口白屏；已在 12:12 重建并验证。
 
 ## 5. UI 五页冒烟（debug + CDP）
 
@@ -36,7 +36,7 @@
 
 结果：5 页均渲染，字符数 380–1796，`hasErrorBoundary=false`，`window.__errs=[]`（无 error / unhandledrejection）。
 
-证据：见 T07155 相关截图与该次 CDP 输出（临时脚本已清理）。
+Release 追加验证：修复 custom-protocol 后，release 窗口正常渲染，监控页 `SM-G9980 · 真机实时 · MJPEG · 9.5 fps`，事件页真机事件可见（见 `Console-real-device-2026-12-05.md`）。另修复 curl 子进程弹黑窗缺陷。
 
 ## 6. 真机链路回归（本轮早些时候）
 
@@ -44,8 +44,8 @@
 - 快照保存：生成 `SM-G9980-2026-12-5-04-50-22.jpg`。
 - MJPEG 实时流：8–10.5 fps（子码流，修复 boundary 后）。
 - 事件增量：真机事件带「真机」徽标，`since=max` 返回 0，重复拉取不重复。
+- `quality=auto` 复验（12:01，thermal=0）：8 秒 80 帧，10 fps，1,576,472 bytes，见 `Console-real-device-2026-12-05.md`。
 
 ## 缺口
 
-- Release 版未单独用 CDP 复跑五页冒烟（release 构建未内置调试端口；debug + 同一份源码/bundle 已跑通）。
-- 真机在测试后段 USB 物理掉线，`quality=auto` 真机复验与 2 小时长稳未完成，见 `T07154-usb-drop-2026-12-05.md`。
+- 真机在 12:15 再次 USB 掉线；2 小时长稳与物理拔插 3 次仍未完成，T07154 保持 todo/缺环境。短时采样已终止，不冒充 2 小时结果。
