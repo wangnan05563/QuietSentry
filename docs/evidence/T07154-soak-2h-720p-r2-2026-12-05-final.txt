@@ -1,0 +1,5 @@
+ 7587    02:07:53 com.quietsentry.app
+  mWakefulness=Dozing
+  mWakefulnessChanging=false
+  level: 100
+  temperature: 368
