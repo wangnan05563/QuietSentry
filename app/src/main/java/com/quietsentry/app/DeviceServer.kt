@@ -42,7 +42,9 @@ class DeviceServer(
     private val pairing: PairingStore,
 ) {
 
-    private val pool = Executors.newFixedThreadPool(MAX_THREADS)
+    // 连接处理用可伸缩线程池：固定 20 线程时，5 路直播 + keep-alive 空闲连接就能把池占满，
+    // /api/status 只能排队到超时（T07198）。上限由 MAX_CLIENTS 在 accept 处兜底。
+    private val pool = Executors.newCachedThreadPool()
     private val clients = ConcurrentHashMap.newKeySet<Socket>()
     /**
      * 走 Basic 认证接入的第三方连接（Web 控制台、外部拉流）。
@@ -165,6 +167,14 @@ class DeviceServer(
                 continue
             }
             clients += client
+            // 连接数兜底：可伸缩线程池不允许无限建线程；超限直接关闭新连接，
+            // 保住已有观看端和 /api/status 的响应能力。
+            if (clients.size > MAX_CLIENTS) {
+                clients -= client
+                Log.w(TAG, "too many clients, reject")
+                runCatching { client.close() }
+                continue
+            }
             pool.execute {
                 try {
                     handle(client)
@@ -486,7 +496,7 @@ class DeviceServer(
                 session.lastSequence = cached.first
                 out.flush()
             }
-            pumpFrames(out, session)
+            pumpFrames(socket, out, session)
         } catch (e: IOException) {
             // 观看端主动断开是最常见的结束方式，不当作错误
         } finally {
@@ -550,11 +560,15 @@ class DeviceServer(
     }
 
     /** 帧推送主循环：令牌复核、空闲断流与主码流降级都在这里按帧推进 */
-    private fun pumpFrames(out: OutputStream, session: LiveSession) {
+    private fun pumpFrames(socket: Socket, out: OutputStream, session: LiveSession) {
         while (running) {
             if (revoked(session)) break
             val next = LanFrameHub.await(session.lastSequence, session.main, LIVE_WAIT_MS)
             if (next == null) {
+                // 没有新帧时无法靠写失败发现对端已断开；热降载下子码流停帧，
+                // 客户端反复重连会留下 CLOSE_WAIT 并占死工作线程（T07198）。
+                // 主动做一次非阻塞读探测：读到 EOF/异常说明对端已关，立即收尾。
+                if (isPeerClosed(socket, PEER_PROBE_TIMEOUT_MS)) break
                 // 无新帧可能是相机被停止或黑屏记录模式；连续多个空窗后关闭连接，
                 // 让观看端切到“最近快照 + 最后在线时间”而不是无限等待
                 session.idleTicks++
@@ -1204,9 +1218,8 @@ class DeviceServer(
         private val PORT_RANGE = 8080..8099
         private val TLS_PORT_RANGE = 8443..8462
         private const val BACKLOG = 64
-        // keep-alive 后每个空闲连接会占用一个线程直到 15s 超时，8 个线程不足以同时承载
-        // 5 个观看端长连接 + 直播 + 第三方拉流；20 在 8 核设备上仍有充足余量
-        private const val MAX_THREADS = 20
+        // 连接处理用可伸缩线程池；accept 处用该上限兜底，避免无限建线程
+        private const val MAX_CLIENTS = 32
 
         /** PRD FR-08：单台摄像头并发观看上限 5 人 */
         private const val MAX_VIEWERS = 5
@@ -1223,8 +1236,11 @@ class DeviceServer(
          */
         private const val LIVE_WAIT_MS = 1_000L
 
-        /** 连续 15 个空窗（15 秒）无新帧即关闭直播连接，让观看端落到“设备未在直播” */
-        private const val LIVE_IDLE_TICKS = 15
+        /** 连续 5 个空窗（5 秒）无新帧即关闭直播连接，让观看端落到“设备未在直播” */
+        private const val LIVE_IDLE_TICKS = 5
+
+        /** 直播空闲时探测对端是否已断开的读超时；只用于发现 FIN，不等待业务数据 */
+        private const val PEER_PROBE_TIMEOUT_MS = 50
 
         /** 直播中的令牌复查间隔；撤销后最多 2 秒断开（含取帧等待） */
         private const val AUTH_CHECK_MS = 2_000L
