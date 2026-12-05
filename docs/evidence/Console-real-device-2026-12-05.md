@@ -38,7 +38,7 @@
 - 端口转发：
   - `adb -s R5CR716VVEM forward tcp:18444 tcp:8443`
   - `adb -s R5CR716VVEM forward tcp:18446 tcp:8080`
-- 有效设备凭据（设备重启后轮换后的 member token）：`Zz_KhERAl1OZpDwR1I6OkQ`。
+- 有效设备凭据（设备重启后轮换后的 member token）：`Zz_KhERAl1OZpDwR1I6OkQ`（仅 12:01 窗口有效；13:20 后设备再次重启/覆盖安装，令牌已轮换，旧值返回 401）。
 - `/api/status`（2026-12-05 12:01 左右）：
   `mode=guard, thermal=0, throttled=false, storageFreeMb≈19.8GB, live=true, watching=1, grants=3`。
 - `/api/events?limit=3`：id 80–82，type=sound，`hasClip=true`，`since` 增量正常。
@@ -49,6 +49,12 @@
 - 发现 App 私有目录 `files/clips` 已有约 **5.3 GB** 测试录像（94 个 61–62 MB 片段，04:47–11:44 连续测试产生），触发设备低存储并自动停止值守（11:44 通知“存储空间不足，已停止值守”）。
 - 处理：保留最新 2 个片段，删除 87 个旧测试片段；清理后 `files/clips` 约 93 MB，设备可用空间约 19.8 GB，值守恢复，`thermal=0`。
 - 注意：守卫运行期间删除正在写入的当前片段会让 `CaptureService` 触发 `segment_storage_full` 并停止采集；后续清理必须避开活动片段，本次 12:06 的短暂 `idle` 即由此产生。
+
+## 连接泄漏修复（T07198）
+
+- 现象：热降载停帧后 Console 反复重连 `/api/live`，8443 出现大量 `CLOSE_WAIT`，固定 20 线程池被占满，`/api/status` 3 秒超时。
+- 修复：`DeviceServer` 改用可伸缩连接池（accept 上限 32）；直播无帧时短超时读探测对端 FIN，立即关闭；空窗上限 15s→5s。新增 `SocketLiveness` 单测。
+- 验证：Android 91 个单测全过（14 个测试类），release APK 构建成功；真实设备 100 次建断验收因 USB 反复掉线与令牌轮换未完成。详见 `docs/evidence/T07198-connection-leak-2026-12-05.md`。
 
 ## 仍然阻塞
 
