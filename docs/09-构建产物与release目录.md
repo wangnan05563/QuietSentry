@@ -149,7 +149,7 @@ Android 侧的原则是「工具全局、产物收口、整目录可删」。con
 | Gradle 依赖缓存 | 全局共用（多项目共享） | `GRADLE_USER_HOME=D:\code\Data_Gradle` |
 | Gradle 项目缓存 / Kotlin 会话缓存 | 项目内可删产物 | `release/.build/gradle`、`release/.build/kotlin` |
 | Rust 工具链（rustup/cargo） | 全局公共目录 | `~/.rustup`、`~/.cargo` |
-| Rust `target`（编译产物） | 公共构建缓存盘，按项目分目录 | `D:\code\build-cache\quietsentry-console\target` |
+| Rust `target`（编译产物） | 公共构建缓存盘，按项目分目录 | `D:\code\Data_build\quietsentry-console\target` |
 | 前端依赖 | 项目内（npm 要求，无法共享） | `console/node_modules` |
 | 前端构建产物 | 项目内可删产物 | `console/dist`、`console/dist-exe` |
 

@@ -30,7 +30,7 @@ from pathlib import Path
 
 from PIL import Image, ImageChops, ImageGrab, ImageStat
 
-DEFAULT_EXE = Path(r"D:\code\build-cache\quietsentry-console\target\release\quietsentry-console.exe")
+DEFAULT_EXE = Path(r"D:\code\Data_build\quietsentry-console\target\release\quietsentry-console.exe")
 CONSOLE_CLASSES = {"ConsoleWindowClass", "PseudoConsoleWindow"}
 WM_CLOSE = 0x0010
 HWND_TOPMOST = -1
