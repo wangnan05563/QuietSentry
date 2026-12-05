@@ -49,13 +49,15 @@
 ### 2 小时长稳
 
 - 2026-12-05 14:19 启动 2 小时采样：30s 一次 `/api/status`，5 分钟一次 9s `/api/live?quality=auto`，每 2 分钟采样 8443 `CLOSE_WAIT`，设备保持 guard。
-- 采样文件：`docs/evidence/T07154-soak-2h-2026-12-05f.csv`；完成后按 CSV 汇总成功率、P95、CLOSE_WAIT 峰值与 Console 状态。该 2h 同时作为 T07154 的长稳证据。
+- 14:19:15–15:08:45 的 100 个有效样本全部 200，`mode=guard, thermal=2, throttled=true`，`CLOSE_WAIT=0`；P50=209ms、P95=859ms、max=2263ms（PC 侧 MTask 更新/Console 重连叠加，未超 5s）。
+- 15:09 起 ADB server 重启，`adb forward` 被清空，采样在 51.5 分钟终止（`STOP_MODE_NOT_GUARD`）；设备 App PID 3921 未重启，重建设备 forward 后 `/api/status` 立即恢复 200。另因设备仅剩约 9.4GB、录制约 124MB/min，剩余空间不足以支撑 2 小时。
+- 因此 2h 连续段未完成，完整记录见 `docs/evidence/T07154-soak-2h-2026-12-05f.md`；该 2h 由 T07154 跟踪。
 
 ## 验收结论
 
 - 「thermal≥2 + 100 次建断后 8443 CLOSE_WAIT ≤5、`/api/status` P95 <200ms」：**通过**（CLOSE_WAIT=0，P95=148ms）。
 - 连接泄漏根因（固定线程池 + 无帧时无法发现 FIN）已被可伸缩池 + 50ms FIN 探测覆盖，100 次热降载建断未复现。
-- 2 小时长稳采样进行中，完成后回填；若采样通过，T07198 全部验收项闭环。
+- 2 小时连续长稳：**未完成**，阻塞于 ADB server 重启清空 forward 与设备剩余存储不足；转由 T07154 跟踪，不在本单重复。
 
 ## 证据文件
 
