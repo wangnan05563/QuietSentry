@@ -51,6 +51,7 @@ perf/.secrets/
 # 原始采样与日志属于运行产物，可用配置脚本复跑重生成；报告（*.md）与结论 JSON 保留
 perf/results/*.jsonl
 perf/results/*.csv
+perf/results/web_console.html
 perf/logs/
 perf/__pycache__/
 
