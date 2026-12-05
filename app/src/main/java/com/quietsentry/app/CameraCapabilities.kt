@@ -50,18 +50,24 @@ object CameraCapabilities {
     }
 
     /**
-     * 1080p 起步、逐级回退到 720p / 480p。
-     * 旧设备常见只支持 720p 甚至 480p 录制，写死 1080p 会让录制准备阶段直接失败；
-     * QualitySelector 自带“找不到就降一级”的语义，比自己维护分辨率表更不容易出错。
+     * 用户选择的档位优先；不支持时按“同档 → 更低 → 更高”回退。
+     * 1080p 仍保留给需要清晰度的用户，但默认 720p，避免长稳时过早触发热保护。
      */
     fun recorder(context: Context): Recorder.Builder {
         val max = primary(context)?.maxRecordSize
-        val qualities = buildList {
-            // 只有明确探测到 1080p 以上才申请 FHD，避免在不支持的设备上多做一轮无谓的协商
-            if (max == null || max.width >= 1920) add(Quality.FHD)
-            add(Quality.HD)
-            add(Quality.SD)
+        val preferred = RecordingQuality.selected(context).cameraX
+        val ordered = when (preferred) {
+            Quality.SD -> listOf(Quality.SD, Quality.HD, Quality.FHD)
+            Quality.HD -> listOf(Quality.HD, Quality.SD, Quality.FHD)
+            else -> listOf(Quality.FHD, Quality.HD, Quality.SD)
         }
+        val qualities = ordered.filter { quality ->
+            when (quality) {
+                Quality.FHD -> max == null || max.width >= 1920
+                Quality.HD -> max == null || max.width >= 1280
+                else -> max == null || max.width >= 640
+            }
+        }.ifEmpty { listOf(Quality.SD) }
         return Recorder.Builder().setQualitySelector(
             QualitySelector.fromOrderedList(
                 qualities,

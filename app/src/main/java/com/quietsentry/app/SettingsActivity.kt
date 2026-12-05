@@ -42,6 +42,7 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var planEnd: Button
     private lateinit var planHint: TextView
     private lateinit var levelGroup: RadioGroup
+    private lateinit var qualityGroup: RadioGroup
     private lateinit var resultContainer: LinearLayout
     private lateinit var summary: TextView
     private lateinit var pinSwitch: SwitchCompat
@@ -67,6 +68,9 @@ class SettingsActivity : AppCompatActivity() {
 
     /** 程序化回填开关同样会触发监听器，用它区分"用户操作"与"渲染状态" */
     private var renderingPin = false
+
+    /** 画质 RadioGroup.check() 也会触发监听器，避免回填时重复写 prefs */
+    private var renderingQuality = false
 
     private var renderingIntegration = false
 
@@ -116,6 +120,15 @@ class SettingsActivity : AppCompatActivity() {
         lensSummary.text = runCatching {
             CameraCapabilities.describe(this).lineSequence().firstOrNull { it.isNotBlank() }
         }.getOrNull() ?: getString(R.string.settings_lens_unavailable)
+
+        // 画质档位：越低越省热，2h 长稳推荐 720p；下一次开始值守生效
+        qualityGroup = findViewById(R.id.settings_quality_group)
+        renderQuality()
+        qualityGroup.setOnCheckedChangeListener { _, checkedId ->
+            if (renderingQuality) return@setOnCheckedChangeListener
+            RecordingQuality.set(this, RecordingQuality.fromViewId(checkedId))
+            renderQualityHint()
+        }
 
         quietSwitch = findViewById(R.id.settings_quiet_switch)
         quietStart = findViewById(R.id.settings_quiet_start)
@@ -489,6 +502,22 @@ class SettingsActivity : AppCompatActivity() {
             initialMinuteOfDay % 60,
             true,
         ).show()
+    }
+
+    private fun renderQuality() {
+        val selected = RecordingQuality.selected(this)
+        renderingQuality = true
+        qualityGroup.check(selected.viewId)
+        renderingQuality = false
+        renderQualityHint()
+    }
+
+    private fun renderQualityHint() {
+        val selected = RecordingQuality.selected(this)
+        findViewById<TextView>(R.id.settings_quality_hint).text = getString(
+            R.string.settings_quality_hint,
+            getString(selected.labelRes),
+        )
     }
 
     private fun renderLevel() {

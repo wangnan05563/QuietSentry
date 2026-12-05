@@ -66,6 +66,51 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="@dimen/qs_space_20"
+            android:text="@string/settings_section_quality"
+            android:textColor="@color/qs_text"
+            android:textSize="@dimen/qs_text_body" />
+
+        <RadioGroup
+            android:id="@+id/settings_quality_group"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/qs_space_4"
+            android:orientation="vertical">
+
+            <RadioButton
+                android:id="@+id/settings_quality_fhd"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/settings_quality_fhd"
+                android:textColor="@color/qs_text" />
+
+            <RadioButton
+                android:id="@+id/settings_quality_hd"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/settings_quality_hd"
+                android:textColor="@color/qs_text" />
+
+            <RadioButton
+                android:id="@+id/settings_quality_sd"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/settings_quality_sd"
+                android:textColor="@color/qs_text" />
+        </RadioGroup>
+
+        <TextView
+            android:id="@+id/settings_quality_hint"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/qs_space_6"
+            android:textColor="@color/qs_text_muted"
+            android:textSize="@dimen/qs_text_caption" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/qs_space_20"
             android:text="@string/settings_section_plan"
             android:textColor="@color/qs_text"
             android:textSize="@dimen/qs_text_body" />
