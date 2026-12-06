@@ -24,7 +24,8 @@ type IconName =
   | "search"
   | "wifi"
   | "battery"
-  | "chevron";
+  | "chevron"
+  | "spark";
 
 const paths: Record<IconName, JSX.Element> = {
   shield: (
@@ -115,6 +116,12 @@ const paths: Record<IconName, JSX.Element> = {
     </>
   ),
   chevron: <path d="m9 18 6-6-6-6" />,
+  spark: (
+    <>
+      <path d="M12 3l1.7 5.1L19 10l-5.3 1.9L12 17l-1.7-5.1L5 10l5.3-1.9L12 3Z" />
+      <path d="M18 16l.7 2.1L21 19l-2.3.9L18 22l-.7-2.1L15 19l2.3-.9L18 16Z" />
+    </>
+  ),
 };
 
 export function Icon({
@@ -143,3 +150,4 @@ export function Icon({
 export function EventIcon({ type }: { type: "person" | "motion" | "sound" }) {
   return <Icon name={type} size={18} />;
 }
+

@@ -12,6 +12,7 @@ describe("readViewFromHash", () => {
     expect(readViewFromHash("#settings")).toBe("settings");
     expect(readViewFromHash("#update")).toBe("update");
     expect(readViewFromHash("#monitor")).toBe("monitor");
+    expect(readViewFromHash("#ai")).toBe("ai");
   });
 
   it("无 hash 回退到监控页", () => {

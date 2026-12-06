@@ -2,6 +2,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { getVersion } from "@tauri-apps/api/app";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { appendAuditLog, exportAuditLog, hasTauriRuntime, loadAuditLog, readAuditStoreInfo, type AuditStoreInfo } from "./auditStore";
+import { AiStateMachine } from "./ai/stateMachine";
+import type { SceneRule } from "./ai/types";
+import { AiWorkspace } from "./ai/ui/AiWorkspace";
 import { CameraScene } from "./CameraScene";
 import { verifyCertificatePin } from "./certificateStore";
 import { removeDeviceCredential } from "./credentialStore";
@@ -107,10 +110,10 @@ function saveRealDevices(devices: Device[]) {
   }
 }
 
-type View = "monitor" | "events" | "devices" | "settings" | "update";
+type View = "monitor" | "ai" | "events" | "devices" | "settings" | "update";
 
 /** 全部合法视图，用于 hash 深链校验。 */
-const VALID_VIEWS: readonly View[] = ["monitor", "events", "devices", "settings", "update"];
+const VALID_VIEWS: readonly View[] = ["monitor", "ai", "events", "devices", "settings", "update"];
 
 /** 从 URL hash 读取初始视图（如 #events），非法值回退监控页。 */
 export function readViewFromHash(hash: string = window.location.hash): View {
@@ -128,6 +131,7 @@ type ModalState =
 
 const viewTitles: Record<View, string> = {
   monitor: "监控工作台",
+  ai: "AI 值守",
   events: "事件中心",
   devices: "设备管理",
   settings: "设置",
@@ -159,6 +163,8 @@ function downloadText(filename: string, text: string, mime = "text/plain;charset
 
 export default function App() {
   const [view, setView] = useState<View>(readViewFromHash);
+  const [aiMachine] = useState(() => new AiStateMachine());
+  const [aiScenes, setAiScenes] = useState<SceneRule[]>([]);
   // 安装包版本来自 Tauri（构建时由 scripts/build-pc.ps1 用 version-patch 覆盖），
   // 不能写死 0.1.0：否则在线更新把每个 `0.1.0-YYYYMMDD.N` 都当成同版本。
   const [appVersion, setAppVersion] = useState("0.1.0");
@@ -937,6 +943,26 @@ export default function App() {
               onAllEvents={() => setView("events")}
             />
           )}
+          {view === "ai" && (
+            <AiWorkspace
+              machine={aiMachine}
+              scenes={aiScenes}
+              devices={devices.map((device) => ({ id: String(device.id), name: device.name }))}
+              onSaveScene={(scene) => {
+                setAiScenes((list) => [...list.filter((item) => item.sceneId !== scene.sceneId), scene]);
+                pushAudit("保存 AI 场景", scene.name);
+                showToast(`已保存并启用场景：${scene.name}`);
+              }}
+              onFeedback={(_observationId, _sceneId, type) => {
+                pushAudit("AI 反馈", type);
+                showToast("反馈已记录；调参建议需在场景里确认后生效。");
+              }}
+              onConfirm={(pending) => {
+                pushAudit("AI 写操作确认", pending.description);
+                showToast("已确认，等待执行结果。");
+              }}
+            />
+          )}
           {view === "events" && (
             <EventsPage
               devices={devices}
@@ -1123,6 +1149,7 @@ function Sidebar({
       <div className="nav-label">工作区</div>
       <nav className="nav" aria-label="工作区页面">
         <NavButton icon="monitor" label="监控" count={deviceCount} active={view === "monitor"} onClick={() => onNavigate("monitor")} />
+        <NavButton icon="spark" label="AI 值守" active={view === "ai"} onClick={() => onNavigate("ai")} />
         <NavButton icon="clock" label="事件" count={unreadCount} active={view === "events"} onClick={() => onNavigate("events")} />
         <NavButton icon="phone" label="设备" count={deviceCount} active={view === "devices"} onClick={() => onNavigate("devices")} />
         <NavButton icon="settings" label="设置" active={view === "settings"} onClick={() => onNavigate("settings")} />
@@ -1148,7 +1175,7 @@ function NavButton({
   active,
   onClick,
 }: {
-  icon: "monitor" | "clock" | "phone" | "settings" | "download";
+  icon: "monitor" | "spark" | "clock" | "phone" | "settings" | "download";
   label: string;
   count?: number;
   active: boolean;
@@ -2529,3 +2556,4 @@ function EventDialog({
     </ModalFrame>
   );
 }
+
