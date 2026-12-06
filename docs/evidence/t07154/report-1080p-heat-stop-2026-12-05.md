@@ -22,7 +22,7 @@
 | 存储 | 22978MB → 19653MB（热停时）→ 19497MB（结束） |
 | 网络 | 首轮 DHCP 换址 `.239` → `.34`，固定 IP 的采样脚本曾中断 |
 
-证据：`T07154-soak-2h-2026-12-05g.csv`、`T07154-soak-2h-2026-12-05g.log`。
+证据：`docs/evidence/t07154/data-soak-1080p-g-2026-12-05.csv`、`docs/evidence/t07154/log-soak-1080p-g-2026-12-05.log`。
 
 ## 第二次（h）：关屏 + 充电
 
@@ -38,7 +38,7 @@
 | 存储 | 19021MB → 15526MB |
 | App PID | 27713 全程未重启 |
 
-证据：`T07154-soak-2h-2026-12-05h.csv`、`T07154-soak-2h-2026-12-05h.log`。
+证据：`docs/evidence/t07154/data-soak-1080p-h-2026-12-05.csv`、`docs/evidence/t07154/log-soak-1080p-h-2026-12-05.log`。
 
 ## 影响与建议
 

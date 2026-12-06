@@ -11,6 +11,7 @@
 | [`PRD-QuietSentry-PC.md`](PRD-QuietSentry-PC.md) | PC 控制台产品需求文档（Markdown，Windows 侧范围与验收基线） |
 | [`PRD-QuietSentry-PC-DEMO.html`](PRD-QuietSentry-PC-DEMO.html) | PC PRD 的单文件离线可视化 DEMO |
 | [`../store/fgs-demo/`](../store/fgs-demo/) | camera 前台服务审核演示视频与封面（商店 DEMO 资产） |
+| [`promo/`](promo/) | 朋友圈 / 社媒宣传图（`01`–`05`）与配套文案 `00-朋友圈文案.md`，`_src/` 为可重渲染的 HTML 源 |
 
 ## 2 稳定文档
 
@@ -41,9 +42,24 @@
 | --- | --- |
 | [`11-质量与验证记录.md`](11-质量与验证记录.md) | 当前版本、质量门禁、构建发布、真机矩阵、证据入口与阻塞项 |
 
-## 5 文档维护规则
+## 5 证据目录（按任务号归档）
+
+只保留可复核的结论与最小证据；采样过程件（被中断轮次、临时日志、重复截图）随任务收口清理，原始数据在 `verify-output/` 或 Git 历史。
+
+| 任务 | 入口 | 内容 |
+| --- | --- | --- |
+| T07025 | [`evidence/t07025/report-usb-link-2026-12-04.md`](evidence/t07025/report-usb-link-2026-12-04.md) | USB 调试 PC 端监控安卓全链路联调 |
+| T07048 | [`evidence/t07048/report-console-real-2026-12-04.md`](evidence/t07048/report-console-real-2026-12-04.md) | Console 接入 USB/MJPEG 真机监控链路 |
+| T07154 | [`evidence/t07154/report-1080p-heat-stop-2026-12-05.md`](evidence/t07154/report-1080p-heat-stop-2026-12-05.md)、[`report-720p-quality-soak-2026-12-05.md`](evidence/t07154/report-720p-quality-soak-2026-12-05.md)、[`report-wifi-reconnect-2026-12-05.md`](evidence/t07154/report-wifi-reconnect-2026-12-05.md) | 2h 长稳（1080p 热停 / 720p 通过）、画质档位、Wi-Fi 断开重连 |
+| T07155 | [`evidence/t07155/report-console-real-device-2026-12-05.md`](evidence/t07155/report-console-real-device-2026-12-05.md) | Console MJPEG 拉流、白屏与黑窗修复、真机联调 |
+| T07197 | [`evidence/t07197/report-auto-degrade-2026-12-05.md`](evidence/t07197/report-auto-degrade-2026-12-05.md) | `quality=auto` 复验与三路并发送检 |
+| T07198 | [`evidence/t07198/report-connection-leak-2026-12-05.md`](evidence/t07198/report-connection-leak-2026-12-05.md) | 8443 连接泄漏与线程池耗尽修复 |
+
+## 6 文档维护规则
 
 1. **稳定设计/方案**只修改原文件，不按日期复制新版本。
 2. **一次性质检/扫描/轮次报告**只把结论、证据路径和阻塞项并入 `11`，不再新增编号。
 3. **未实现 PRD** 在实现后先更新状态，再决定是否移出 `docs/`；不保留“已完成但仍叫待办”的文档。
 4. 新增文档必须在本索引登记；未登记的过程稿不进入版本库。
+5. **命名**：编号文档用 `NN-中文标题.md`；证据按 `evidence/t####/` 归档，文件名为 `report-主题-YYYY-MM-DD.md`、`data-主题-YYYY-MM-DD.csv`、`log-主题-YYYY-MM-DD.log`、`img-主题-YYYY-MM-DD.png`，主题用英文小写短横线连接。
+6. 被中断或作废的采样轮次不长期保留；需要引用时只在结论文档里留一行说明，不提交原始 CSV/日志。

@@ -4,7 +4,7 @@
 - 真机：SM-G9980（R5CR716VVEM），Android 15，USB + `adb forward tcp:18444 tcp:8443`
 - App：`0.1.0-20261203.2`
 - 上游：T07025（USB 全链路联调，遗留“Console 仍是本地 mock”）
-- 证据：`t07048-console-real-device-evidence.txt`、`t07048-console-monitor-real.png`、`t07048-console-device-list.png`
+- 证据：`docs/evidence/t07048/data-console-real-device-2026-12-04.txt`、`docs/evidence/t07048/img-console-monitor-real-2026-12-04.png`、`docs/evidence/t07048/img-console-device-list-2026-12-04.png`
 
 ## 结论
 

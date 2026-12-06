@@ -46,9 +46,9 @@ Stream[1]: Output
 
 - 2026-12-05 23:32（主机时间）启动 720p 关屏值守；结束时进程 `PID 7587` 的 `ETIME=02:07:53`，超过 2h，PID 全程未变，最后采样 `foreground=1`。
 - 采样文件：
-  - `docs/evidence/T07154-soak-2h-720p-r2-2026-12-05.csv`
-  - `docs/evidence/T07154-soak-2h-720p-r2-2026-12-05.log`
-  - `docs/evidence/T07154-soak-2h-720p-r2-2026-12-05-final.txt`
+  - `docs/evidence/t07154/data-soak-720p-r2-2026-12-05.csv`
+  - `docs/evidence/t07154/log-soak-720p-r2-2026-12-05.log`
+  - `docs/evidence/t07154/data-soak-720p-r2-final-2026-12-05.txt`
 - 温升曲线：
   - 0–43 分钟：thermal=0，AP 38.5–40.8°C；
   - 约 44 分钟：thermal=1，AP 39–40.8°C；

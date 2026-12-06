@@ -31,6 +31,6 @@
 
 ## 证据
 
-- `docs/evidence/T07154-wifi-cycles-2026-12-05.csv`：PC 端 43 个采样点，33 个 HTTP 200、10 个超时。
-- `docs/evidence/T07154-wifi-cycle2-2026-12-05.log`：设备端 3 轮心跳，PID 始终 `27713`。
-- `docs/evidence/T07154-wifi-cycle1-2026-12-05.log`：首轮 3 轮断连时间戳（该轮发生 `.239 → .34` 的 DHCP 变化）。
+- `docs/evidence/t07154/data-wifi-cycles-2026-12-05.csv`：PC 端 43 个采样点，33 个 HTTP 200、10 个超时。
+- `docs/evidence/t07154/log-wifi-cycle2-2026-12-05.log`：设备端 3 轮心跳，PID 始终 `27713`。
+- `docs/evidence/t07154/log-wifi-cycle1-2026-12-05.log`：首轮 3 轮断连时间戳（该轮发生 `.239 → .34` 的 DHCP 变化）。

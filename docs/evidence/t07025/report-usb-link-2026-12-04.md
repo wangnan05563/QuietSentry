@@ -6,8 +6,8 @@
 - App 版本：`0.1.0-20261202.1`
 - 连接方式：USB ADB 直连；Wi-Fi 已关闭（测试时 `wifi_on=0`）
 - 测试脚本：`tools/verify/pc_link_check.py`（本次修复后）
-- 原始报告：`tools/verify/ui-artifacts/pc-link-report.json`（该临时证据已清理，commit 814baba；永久副本 `docs/evidence/t07025-pc-link-report.json`）
-- 证据截图：`docs/evidence/t07025-guard.png`；设备/端口证据：`docs/evidence/t07025-usb-evidence.txt`
+- 原始报告：`tools/verify/ui-artifacts/pc-link-report.json`（该临时证据已清理，commit 814baba；永久副本 `docs/evidence/t07025/data-pc-link-report-2026-12-04.json`）
+- 证据截图：`docs/evidence/t07025/img-guard-2026-12-04.png`；设备/端口证据：`docs/evidence/t07025/data-usb-evidence-2026-12-04.txt`
 
 ## 1. 结论
 

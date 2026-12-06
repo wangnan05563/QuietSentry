@@ -27,9 +27,9 @@
 
 | 文件 | 内容 |
 | --- | --- |
-| `console-real-live-2026-12-05.png` | 监控页 `SM-G9980`，`真机实时 · MJPEG`，`9.5 fps`，`实时流 · 11:59:33` |
-| `console-real-device-2026-12-05.png` | 设备页 `SM-G9980` 在线，`192.168.1.239:8443`，`HTTPS + pin`，`子码流 · MJPEG`，授权 3/5 |
-| `console-real-events-2026-12-05.png` | 事件页多条 `SM-G9980检测到异常声音`，最近 12:03:28 |
+| `img-console-live-2026-12-05.png` | 监控页 `SM-G9980`，`真机实时 · MJPEG`，`9.5 fps`，`实时流 · 11:59:33` |
+| `img-console-device-2026-12-05.png` | 设备页 `SM-G9980` 在线，`192.168.1.239:8443`，`HTTPS + pin`，`子码流 · MJPEG`，授权 3/5 |
+| `img-console-events-2026-12-05.png` | 事件页多条 `SM-G9980检测到异常声音`，最近 12:03:28 |
 
 补充：UI Automation 读取到事件行文本 `真机 普通`，设备角色为 `成员`（Console 身份），Owner 为另一授权身份。
 
@@ -38,7 +38,7 @@
 - 端口转发：
   - `adb -s R5CR716VVEM forward tcp:18444 tcp:8443`
   - `adb -s R5CR716VVEM forward tcp:18446 tcp:8080`
-- 有效设备凭据（member token）：`Zz_KhERAl1OZpDwR1I6OkQ`。**2026-12-05 14:06 更正**：该 token 在 14:04 覆盖安装后仍有效；此前“令牌轮换/401”是测试请求误用了 `Authorization: Basic`，设备端 `/api/status` 只认 `x-auth-token`。改用 `-H 'x-auth-token: …'` 后同一 token 返回 200。
+- 有效设备凭据（member token）：`<member-token-已从文档移除>`。**2026-12-05 14:06 更正**：该 token 在 14:04 覆盖安装后仍有效；此前“令牌轮换/401”是测试请求误用了 `Authorization: Basic`，设备端 `/api/status` 只认 `x-auth-token`。改用 `-H 'x-auth-token: …'` 后同一 token 返回 200。**安全处理**：凭据不得写入证据文件；需在设备端用 `/api/leave` 撤销该 member 授权，撤销前视同已泄露。
 - `/api/status`（2026-12-05 12:01 左右）：
   `mode=guard, thermal=0, throttled=false, storageFreeMb≈19.8GB, live=true, watching=1, grants=3`。
 - `/api/events?limit=3`：id 80–82，type=sound，`hasClip=true`，`since` 增量正常。
@@ -54,10 +54,10 @@
 
 - 现象：热降载停帧后 Console 反复重连 `/api/live`，8443 出现大量 `CLOSE_WAIT`，固定 20 线程池被占满，`/api/status` 3 秒超时。
 - 修复：`DeviceServer` 改用可伸缩连接池（accept 上限 32）；直播无帧时短超时读探测对端 FIN，立即关闭；空窗上限 15s→5s。新增 `SocketLiveness` 单测。
-- 验证：Android 91 个单测全过（14 个测试类），release APK 构建成功；2026-12-05 14:04 已覆盖安装到真机并完成 thermal=2 下 100 次建断：8443 `CLOSE_WAIT=0`、`/api/status` P95=148ms，详见 `docs/evidence/T07198-connection-leak-2026-12-05.md`。
+- 验证：Android 91 个单测全过（14 个测试类），release APK 构建成功；2026-12-05 14:04 已覆盖安装到真机并完成 thermal=2 下 100 次建断：8443 `CLOSE_WAIT=0`、`/api/status` P95=148ms，详见 `docs/evidence/t07198/report-connection-leak-2026-12-05.md`。
 
 ## 仍然阻塞
 
-- 12:15 左右 USB ADB 接口再次掉线，`/api/status` 18446 拒绝连接，2 小时采样在 360 s 处终止（CSV 见 `T07154-soak-2h-2026-12-05e.csv`，已标记 6 次失败）。
+- 12:15 左右 USB ADB 接口再次掉线，`/api/status` 18446 拒绝连接，2 小时采样在 360 s 处终止（该轮采样为过程稿，已清理，结论并入 `docs/11-质量与验证记录.md` §4.1）。
 - 物理拔插 3 次、2 小时连续值守未完成；T07154 保持 `todo` 并继续标记缺环境。
 - 三路真机并发仍受限于只有一台物理真机，T07197 保留。

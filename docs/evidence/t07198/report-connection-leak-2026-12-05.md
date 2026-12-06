@@ -33,25 +33,25 @@
 - 方式：经 `adb forward tcp:18444 tcp:8443`，串行 100 次 `curl --max-time 1.0 /api/live?quality=auto`，每次 1 秒后主动断开，制造客户端 FIN。
 - 结果：100/100 返回 HTTP 200；平均 179,786 bytes/次、平均 1.008s（含超时主动断开）；结束后 `/proc/net/tcp6` 8443 仅 1 条 `LISTEN`，`CLOSE_WAIT=0`。
 - `/api/status` 100 次：P50=0.050s、P95=0.088s、max=0.178s。
-- 证据：`docs/evidence/T07198-100cycles-2026-12-05.csv`、`docs/evidence/T07198-status-p95-2026-12-05.csv`。
+- 证据：`docs/evidence/t07198/data-100cycles-2026-12-05.csv`、`docs/evidence/t07198/data-status-p95-2026-12-05.csv`。
 
 ### 100 次建断（thermal=2 / throttled=true）
 
 - 设备先持续值守升温到 `thermal=2`、`throttled=true`，再重复同样 100 次建断。
 - 结果：100/100 返回 HTTP 200，累计 2,268,700 bytes，100 次均有非零响应体（热降载下首帧缓存帧仍返回）；结束后 8443 `CLOSE_WAIT=0`。
 - `/api/status` 100 次：P50=0.078s、P95=0.148s、max=0.275s，全部 200。
-- 证据：`docs/evidence/T07198-100cycles-thermal2-2026-12-05.csv`、`docs/evidence/T07198-status-p95-thermal2-2026-12-05.csv`。
+- 证据：`docs/evidence/t07198/data-100cycles-thermal2-2026-12-05.csv`、`docs/evidence/t07198/data-status-p95-thermal2-2026-12-05.csv`。
 
 ### 令牌 401 更正
 
-此前记录“覆盖安装后令牌轮换、返回 401”不成立。设备端 `/api/status` 读取 `x-auth-token` 头（见 `docs/03-技术方案与架构设计.md`），此前测试误用了 `Authorization: Basic`。改用 `-H 'x-auth-token: Zz_KhERAl1OZpDwR1I6OkQ'` 后，14:04 覆盖安装后同一 token 仍返回 200；T07197/T07154 中关于“令牌轮换导致无法验收”的阻塞原因据此撤销。
+此前记录“覆盖安装后令牌轮换、返回 401”不成立。设备端 `/api/status` 读取 `x-auth-token` 头（见 `docs/03-技术方案与架构设计.md`），此前测试误用了 `Authorization: Basic`。改用 `-H 'x-auth-token: <member-token-已从文档移除>'` 后，14:04 覆盖安装后同一 token 仍返回 200；T07197/T07154 中关于“令牌轮换导致无法验收”的阻塞原因据此撤销。**安全处理**：凭据不得写入证据文件；需在设备端用 `/api/leave` 撤销该 member 授权，撤销前视同已泄露。
 
 ### 2 小时长稳
 
 - 2026-12-05 14:19 启动 2 小时采样：30s 一次 `/api/status`，5 分钟一次 9s `/api/live?quality=auto`，每 2 分钟采样 8443 `CLOSE_WAIT`，设备保持 guard。
 - 14:19:15–15:08:45 的 100 个有效样本全部 200，`mode=guard, thermal=2, throttled=true`，`CLOSE_WAIT=0`；P50=209ms、P95=859ms、max=2263ms（PC 侧 MTask 更新/Console 重连叠加，未超 5s）。
 - 15:09 起 ADB server 重启，`adb forward` 被清空，采样在 51.5 分钟终止（`STOP_MODE_NOT_GUARD`）；设备 App PID 3921 未重启，重建设备 forward 后 `/api/status` 立即恢复 200。另因设备仅剩约 9.4GB、录制约 124MB/min，剩余空间不足以支撑 2 小时。
-- 因此 2h 连续段未完成，完整记录见 `docs/evidence/T07154-soak-2h-2026-12-05f.md`；该 2h 由 T07154 跟踪。
+- 因此 2h 连续段未完成；该轮采样（51.5 分钟被 ADB forward 清空终止）属过程稿，已清理，结论并入 `docs/11-质量与验证记录.md` §4.1，该 2h 由 T07154 跟踪。
 
 ## 验收结论
 
@@ -61,9 +61,9 @@
 
 ## 证据文件
 
-- 本文：`docs/evidence/T07198-connection-leak-2026-12-05.md`
-- 建断与 P95：`T07198-100cycles-2026-12-05.csv`、`T07198-status-p95-2026-12-05.csv`、`T07198-100cycles-thermal2-2026-12-05.csv`、`T07198-status-p95-thermal2-2026-12-05.csv`
-- 2h 长稳：`T07154-soak-2h-2026-12-05f.csv`
+- 本文：`docs/evidence/t07198/report-connection-leak-2026-12-05.md`
+- 建断与 P95：`docs/evidence/t07198/data-100cycles-2026-12-05.csv`、`docs/evidence/t07198/data-status-p95-2026-12-05.csv`、`docs/evidence/t07198/data-100cycles-thermal2-2026-12-05.csv`、`docs/evidence/t07198/data-status-p95-thermal2-2026-12-05.csv`
+- 2h 长稳：结论见 `docs/11-质量与验证记录.md` §4.1（过程采样已清理）
 - 单测报告：`release/.build/app/test-results/testDebugUnitTest/`（14 个 XML）
 - release APK：`release/.build/app/outputs/apk/release/app-release.apk`
 

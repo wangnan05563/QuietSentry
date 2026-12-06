@@ -19,16 +19,16 @@
 ## 验证证据
 
 - `/api/live?quality=auto` 8 秒：1,576,472 bytes，JPEG SOI 80，boundary 80，10 fps。
-- UI 截图：`docs/evidence/console-real-live-2026-12-05.png`（`真机实时 · MJPEG`、`9.5 fps`、`实时流 · 11:59:33`）。
-- 状态：`docs/evidence/Console-real-device-2026-12-05.md` 的「USB 数据面复验」。
-- 长稳失败采样：`docs/evidence/T07154-soak-2h-2026-12-05e.csv`（USB 掉线导致 360s 终止）。
+- UI 截图：`docs/evidence/t07155/img-console-live-2026-12-05.png`（`真机实时 · MJPEG`、`9.5 fps`、`实时流 · 11:59:33`）。
+- 状态：`docs/evidence/t07155/report-console-real-device-2026-12-05.md` 的「USB 数据面复验」。
+- 长稳失败采样：该轮（USB 掉线，360s 终止）属过程稿，已清理；结论见 `docs/11-质量与验证记录.md` §4.1。
 
 ## thermal=2 复验（14:05）
 
 - 设备：14:04 已覆盖安装 T07198 修复版 release（`lastUpdateTime=2026-12-05 14:04:08`），14:05 启动值守；`/api/status` 为 `mode=guard, thermal=2, throttled=true, frameCached=true, bitrateKbps≈1802`。
 - `/api/live?quality=auto` 12 秒：1 张 JPEG（22,687 bytes），5.84 秒由设备端关闭，`live=false`。
 - 代码级根因：`app/src/main/java/com/quietsentry/app/CaptureService.kt::handleAnalysisFrame` 只有 `!throttled` 分支调用 `LanFrameHub.publish(image)`；`thermal≥2` 时整段实时帧发布被跳过，auto 只能发首帧缓存。`DeviceServer` 的 auto 主/子码流降级逻辑未触发，因为输入帧为零。
-- Console UI 证据：`docs/evidence/console-real-thermal2-2026-12-05.png`（SM-G9980 在线、`快照兜底` 徽标）。
+- Console UI 证据：`docs/evidence/t07155/img-console-thermal2-2026-12-05.png`（SM-G9980 在线、`快照兜底` 徽标）。
 - 这是 PRD FR-13「降载关闭实时推流」与本单「auto 降级后仍持续出帧」的口径冲突，需要产品裁决：接受快照兜底，或允许 throttled 下低频低分辨率出帧（建议 1 fps）。
 
 ## 未完成验收（阻塞）
