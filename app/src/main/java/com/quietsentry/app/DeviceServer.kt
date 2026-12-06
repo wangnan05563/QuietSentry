@@ -571,9 +571,11 @@ class DeviceServer(
         } catch (e: IOException) {
             // 观看端主动断开是最常见的结束方式，不当作错误
         } finally {
+            // 先清写进度再判断名额：reaper 可能已把 socket 移出 liveSockets，
+            // 但写线程随后仍可能补写一条 liveLastWrite；无条件 remove 避免 map 泄漏。
+            liveLastWrite.remove(socket)
             // 用 remove 的返回值保证只回收一次：admit/reaper 可能已把僵尸连接移出集合
             if (liveSockets.remove(socket)) {
-                liveLastWrite.remove(socket)
                 viewers.decrementAndGet()
             }
         }

@@ -523,14 +523,15 @@ class SettingsActivity : AppCompatActivity() {
     private fun renderQualityHint() {
         val selected = RecordingQuality.selected(this)
         val negotiated = RecordingQuality.lastNegotiated(this)
-        val text = if (negotiated != null && negotiated != selected) {
-            getString(
+        val text = when {
+            negotiated != null && negotiated != selected -> getString(
                 R.string.settings_quality_negotiated,
                 getString(selected.labelRes),
                 getString(negotiated.labelRes),
             )
-        } else {
-            getString(R.string.settings_quality_hint, getString(selected.labelRes))
+            // 1080p 是热保护高风险档：默认允许选，但必须把长稳风险说清楚
+            selected == RecordingQuality.FHD -> getString(R.string.settings_quality_fhd_warning)
+            else -> getString(R.string.settings_quality_hint, getString(selected.labelRes))
         }
         findViewById<TextView>(R.id.settings_quality_hint).text = text
     }

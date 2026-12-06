@@ -63,6 +63,7 @@
     <string name="settings_quality_sd">480p · 最省热</string>
     <string name="settings_quality_hint">已选择：%1$s。实际分辨率以设备协商结果为准；画质越低发热越小；变更会在下一次开始值守时生效。</string>
     <string name="settings_quality_negotiated">已选择：%1$s；上次值守实际申请：%2$s。变更会在下一次开始值守时生效。</string>
+    <string name="settings_quality_fhd_warning">已选择 1080p：清晰度最高，但连续值守更容易触发热保护；2 小时长稳建议 720p 或 480p。变更会在下一次开始值守时生效。</string>
     <!-- 预览面是纯画面，读屏用户与 UI 自动化都拿不到任何语义，补一句说明 -->
     <string name="preview_desc">摄像头实时预览，用于调整值守拍摄角度</string>
     <string name="scan_preview_desc">扫码取景框，对准摄像头端配对与设备页上的二维码</string>
