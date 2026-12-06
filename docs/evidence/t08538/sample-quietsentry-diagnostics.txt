@@ -1,0 +1,48 @@
+# QuietSentry Console 脱敏诊断包
+
+## 应用
+- 版本：0.1.0
+- 平台：Windows 10/11 x64
+- WebView：WebView2
+- 设备协议版本：QuietSentry-Android / HTTPS + MJPEG
+
+## 连接状态
+- 前门
+  - 地址：192.168.1.42
+  - 状态：online
+  - 安全模式：https-pinned
+  - 角色：Owner
+- 车库
+  - 地址：192.168.1.43
+  - 状态：online
+  - 安全模式：https-pinned
+  - 角色：Owner
+- 后院
+  - 地址：192.168.1.44
+  - 状态：masked
+  - 安全模式：https-pinned
+  - 角色：Member
+- 客厅
+  - 地址：192.168.1.45
+  - 状态：offline
+  - 安全模式：https-pinned
+  - 角色：Owner
+- SM-G9980
+  - 地址：192.168.1.239
+  - 状态：error
+  - 安全模式：https-pinned
+  - 角色：Member
+
+## 最近错误码
+- E_DEVICE_OFFLINE
+- E_INTERNAL
+
+## 计数
+- 设备：5
+- 事件：3
+- 审计条目：100
+
+## 默认排除
+- 凭据、配对码、令牌、私钥、证书私钥：未读取，未包含。
+- 媒体文件、快照、录像、帧数据：未包含。
+- 账号密码、Cookie、浏览器存储：未包含。
