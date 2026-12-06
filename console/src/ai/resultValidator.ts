@@ -1,0 +1,106 @@
+import type { EvidenceFrame, Observation, SceneRule, Severity } from "./types";
+
+export interface ValidateInput {
+  raw: unknown;
+  eventId: string;
+  scene: SceneRule;
+  modelId: string;
+  frames: EvidenceFrame[];
+  latencyMs: number;
+  costCny: number;
+  now?: number;
+}
+
+export interface ValidateResult {
+  ok: boolean;
+  observation?: Observation;
+  reason?: string;
+}
+
+const MAX_SUMMARY = 200;
+const MAX_LABELS = 6;
+
+/** 越界断言：身份、医疗、法律结论一律拒绝（PRD §8.4）。 */
+const FORBIDDEN_PATTERNS: Array<{ pattern: RegExp; reason: string }> = [
+  { pattern: /(名叫|叫做|姓名是|身份证|工牌|这是谁|这个人是|那个人是)/, reason: "禁止身份判断" },
+  { pattern: /(发烧|生病|抑郁症|骨折|诊断|用药|吃药|该去医院)/, reason: "禁止医疗结论" },
+  { pattern: /(违法|犯罪|该判|法律责任|赔偿)/, reason: "禁止法律结论" },
+];
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+}
+
+function severityFor(labels: string[], scene: SceneRule): Severity {
+  const order: Severity[] = ["info", "watch", "urgent"];
+  let severity: Severity = "info";
+  for (const label of labels) {
+    if (!scene.decision.alertWhen.includes(label)) continue;
+    const mapped = scene.decision.severityMap[label] ?? "watch";
+    if (order.indexOf(mapped) > order.indexOf(severity)) severity = mapped;
+  }
+  return severity;
+}
+
+/**
+ * 结果校验：schema、字段边界、证据帧序号、越界断言、置信度决策。
+ * 低置信度 → uncertain 且不告警（severity=info）。
+ */
+export function validateObservation(input: ValidateInput): ValidateResult {
+  const record = asRecord(input.raw);
+  if (!record) return { ok: false, reason: "输出不是 JSON 对象" };
+
+  const summaryRaw = record.summary;
+  if (typeof summaryRaw !== "string") return { ok: false, reason: "summary 缺失" };
+  const summary = summaryRaw.trim();
+  if (!summary.length || summary.length > MAX_SUMMARY) return { ok: false, reason: "summary 长度需在 1–200 字" };
+
+  const labelsRaw = record.labels;
+  if (!Array.isArray(labelsRaw) || !labelsRaw.length) return { ok: false, reason: "labels 不能为空" };
+  if (labelsRaw.length > MAX_LABELS) return { ok: false, reason: "labels 超过 6 个" };
+  const labels = labelsRaw.map((label) => (typeof label === "string" ? label.trim() : ""));
+  if (labels.some((label) => !label)) return { ok: false, reason: "labels 含空值" };
+  const uniqueLabels = [...new Set(labels)];
+
+  const confidence = record.confidence;
+  if (typeof confidence !== "number" || Number.isNaN(confidence) || confidence < 0 || confidence > 1) {
+    return { ok: false, reason: "confidence 必须是 0..1" };
+  }
+
+  const evidence = record.evidence_indices;
+  if (!Array.isArray(evidence) || !evidence.length) return { ok: false, reason: "缺少证据帧" };
+  const frameIndexSet = new Set(input.frames.map((frame) => frame.index));
+  for (const index of evidence) {
+    if (typeof index !== "number" || !Number.isInteger(index) || !frameIndexSet.has(index)) {
+      return { ok: false, reason: "证据帧序号越界" };
+    }
+  }
+
+  const text = [summary, ...uniqueLabels].join(" ");
+  for (const rule of FORBIDDEN_PATTERNS) {
+    if (rule.pattern.test(text)) return { ok: false, reason: rule.reason };
+  }
+
+  const uncertain = confidence < input.scene.decision.uncertainBelow;
+  const severity = uncertain ? "info" : severityFor(uniqueLabels, input.scene);
+  const now = input.now ?? Date.now();
+  const observation: Observation = {
+    id: `obs-${input.eventId}-v${input.scene.version}`,
+    eventId: input.eventId,
+    sceneId: input.scene.sceneId,
+    sceneVersion: input.scene.version,
+    modelId: input.modelId,
+    summary,
+    labels: uniqueLabels,
+    confidence,
+    severity,
+    state: "decided",
+    uncertain,
+    evidenceFrames: input.frames,
+    latencyMs: input.latencyMs,
+    costCny: input.costCny,
+    createdAt: now,
+  };
+  return { ok: true, observation };
+}
+
