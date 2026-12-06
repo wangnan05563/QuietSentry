@@ -10,7 +10,7 @@
 | [`PRD-QuietSentry.md`](PRD-QuietSentry.md) | Android 产品需求文档（Markdown，产品边界与 FR/NFR 基线） |
 | [`PRD-QuietSentry-PC.md`](PRD-QuietSentry-PC.md) | PC 控制台产品需求文档（Markdown，Windows 侧范围与验收基线） |
 | [`PRD-QuietSentry-PC-DEMO.html`](PRD-QuietSentry-PC-DEMO.html) | PC PRD 的单文件离线可视化 DEMO |
-| [`PRD-QuietSentry-AI-DEMO.html`](PRD-QuietSentry-AI-DEMO.html) | AI 增强 PRD 的单文件离线交互 DEMO（场景、对话、事件证据与配置） |
+| [`PRD-QuietSentry-AI-DEMO.html`](PRD-QuietSentry-AI-DEMO.html) | AI 增强 PRD 的单文件离线交互 DEMO（场景、对话、事件证据与配置；v0.2 与 PRD §17 评审修订同步） |
 | [`../store/fgs-demo/`](../store/fgs-demo/) | camera 前台服务审核演示视频与封面（商店 DEMO 资产） |
 | [`promo/`](promo/) | 朋友圈 / 社媒宣传图（`01`–`05`）与配套文案 `00-朋友圈文案.md`，`_src/` 为可重渲染的 HTML 源 |
 
@@ -35,7 +35,7 @@
 | 文档 | 用途 |
 | --- | --- |
 | [`08-体验与UI优化PRD.md`](08-体验与UI优化PRD.md) | 当前体验需求、竞品依据与下一轮验收指标 |
-| [`14-AI增强PRD.md`](14-AI增强PRD.md) | AI 值守 P0/P1 范围、14 条 FR、规则 DSL、对话白名单、Console 架构与验收口径（v0.1 评审稿） |
+| [`14-AI增强PRD.md`](14-AI增强PRD.md) | AI 值守 P0/P1 范围、14 条 FR、规则 DSL、对话白名单、Console 架构与验收口径（v0.2 评审稿，含首轮全面评审修订） |
 
 > 真正的未实现/待验收项，以 [`11-质量与验证记录.md`](11-质量与验证记录.md) §7 与 `docs/05` §1.1 为准。
 

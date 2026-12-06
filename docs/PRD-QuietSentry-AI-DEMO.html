@@ -295,6 +295,10 @@
   .evidence .text-btn{margin-left:auto;font-size:9.5px}
   .obs-actions{display:flex;gap:5px;margin-top:9px}
   .obs-actions .btn{flex:1}
+  /* 误报原因选择：第二次点击完成反馈（AI-FR-08） */
+  .feedback-reasons{display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-top:8px;font-size:9.5px;color:var(--muted)}
+  .feedback-reasons button{font-size:9.5px;padding:3px 8px;border-radius:999px;border:1px solid rgba(255,183,77,.3);color:#ffe0b2;background:rgba(255,183,77,.07)}
+  .feedback-reasons button:hover{background:rgba(255,183,77,.16)}
   .ai-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;margin:0 16px 12px;border:1px solid var(--line);border-radius:11px;overflow:hidden;background:var(--line)}
   .ai-stats div{background:rgba(255,255,255,.018);padding:8px 7px;text-align:center}
   .ai-stats b{display:block;font-size:14px;font-weight:650;color:var(--text);font-variant-numeric:tabular-nums}
@@ -633,7 +637,7 @@
               <button class="event-row" data-event="homework">
                 <span class="event-thumb thumb-homework"></span>
                 <span class="event-main"><b>孩子离开书桌 12 分钟</b><span>17:48 · 作业陪伴 · 置信度高</span></span>
-                <span class="badge info">提示</span>
+                <span class="badge watch">关注</span>
               </button>
               <button class="event-row" data-event="door">
                 <span class="event-thumb thumb-door"></span>
@@ -736,13 +740,19 @@
             <span class="event-thumb thumb-homework"></span>
             <span><span class="title">孩子离开书桌 12 分钟</span><span class="sub">17:48:22 · 作业陪伴 · 证据 3 帧</span></span>
             <span class="ai-status"><b>离桌 · 12min</b>置信度高</span>
-            <span><span class="badge info">提示</span></span><span class="chev">›</span>
+            <span><span class="badge watch">关注</span></span><span class="chev">›</span>
           </button>
-          <button class="event-line" data-event="door" data-status="uncertain">
+          <button class="event-line" data-event="door" data-status="confirmed">
             <span class="event-thumb thumb-door"></span>
             <span><span class="title">门口有人停留 1 分 18 秒</span><span class="sub">16:32:11 · 门口徘徊 · 证据 2 帧</span></span>
             <span class="ai-status"><b>人 · 停留</b>置信度中</span>
             <span><span class="badge urgent">紧急</span></span><span class="chev">›</span>
+          </button>
+          <button class="event-line" data-event="dim" data-status="uncertain">
+            <span class="event-thumb"></span>
+            <span><span class="title">低光遮挡，AI 无法确认</span><span class="sub">14:05:36 · 宝宝看护 · 证据 1 帧</span></span>
+            <span class="ai-status"><b>不确定</b>建议查看实时</span>
+            <span><span class="badge info">待确认</span></span><span class="chev">›</span>
           </button>
           <button class="event-line" data-event="shadow" data-status="false">
             <span class="event-thumb"></span>
@@ -844,6 +854,14 @@
           <div class="setting-row"><div><b>审计日志</b><small>脱敏；不含原图/密钥</small></div><button class="btn tiny ghost" data-toast="审计日志导出（演示）">导出</button></div>
           <div class="setting-row"><div><b>清除全部 AI 数据</b><small>观察、反馈、对话、场景</small></div><button class="btn tiny warn" data-toast="需要二次确认；演示中不执行删除">清除</button></div>
         </section>
+        <section class="settings-card">
+          <h3>通知与打扰</h3>
+          <p>免打扰只降级通知，不丢事件；urgent 始终可见（AI-FR-07）。</p>
+          <div class="setting-row"><div><b>免打扰时段</b><small>22:00–07:00 · 仅 urgent 可打扰</small></div><button class="switch on" data-toggle-setting aria-label="免打扰时段"><span></span></button></div>
+          <div class="setting-row"><div><b>urgent 事件声音</b><small>免打扰时段内也提醒</small></div><button class="switch on" data-toggle-setting aria-label="urgent 事件声音"><span></span></button></div>
+          <div class="setting-row"><div><b>电池模式暂停 AI</b><small>低电量时暂停分析，监控与录像继续</small></div><button class="switch on" data-toggle-setting aria-label="电池模式暂停 AI"><span></span></button></div>
+          <div class="setting-row"><div><b>Member 告警级别</b><small>家庭成员可接收的最高级别</small></div><span class="setting-value">自选 · 默认 watch</span></div>
+        </section>
       </div>
     </section>
   </main>
@@ -895,6 +913,7 @@
     <div class="modal-actions">
       <button class="btn tiny ok" data-feedback="correct">准确</button>
       <button class="btn tiny warn" data-feedback="false">误报</button>
+      <button class="btn tiny ghost" data-feedback="miss">漏报</button>
       <button class="btn tiny ghost" data-modal-chat>问 AI</button>
       <button class="btn tiny primary" id="modalCloseAction">查看实时</button>
     </div>
@@ -905,11 +924,14 @@
 
 <script>
 /* ============================================================
-   QuietSentry AI 值守 · 单文件 Demo
+   QuietSentry AI 值守 · 单文件 Demo（v0.2 评审修订）
    说明：
    1. 所有数据均为演示数据，不连接真实摄像头，不发起网络请求。
-   2. 交互覆盖：AI 开关、场景切换、场景配置、对话、事件详情、反馈。
-   3. 结构对应 PRD 的「监控页 / AI 侧栏 / 场景编辑器 / 事件证据链」。
+   2. 交互覆盖：AI 开关（含 connecting 过渡）、场景切换/暂停联动、
+      场景配置（含对话草稿直达）、对话（含高风险/注入拒绝、设备状态）、
+      事件详情、反馈（误报需选原因，≤2 次点击）。
+   3. 结构对应 PRD v0.2 的「监控页 / AI 侧栏 / 场景编辑器 / 事件证据链」，
+      修订依据见 PRD §17 评审记录。
    ============================================================ */
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -972,7 +994,7 @@ const sceneSeed = {
       meta: ['17:48:22', '作业陪伴', '置信度高', '证据 3 帧'],
       rule: '作业陪伴 · 书桌区域 · 离桌≥10 分钟→watch；不录音、不判卷。',
       status: 'confirmed',
-      badge: '提示'
+      badge: '关注'
     }
   },
   door: {
@@ -1000,7 +1022,7 @@ const sceneSeed = {
       desc: '一位成人站在门外，停留超过 60 秒阈值；AI 未识别身份，只描述位置与时长。',
       meta: ['16:32:11', '门口徘徊', '置信度中', '证据 2 帧'],
       rule: '门口徘徊 · 门厅区域 · 停留≥60 秒→urgent；快递/邻居经过不推送。',
-      status: 'uncertain',
+      status: 'confirmed',
       badge: '紧急'
     }
   }
@@ -1024,6 +1046,16 @@ const eventData = {
     scene: 'baby',
     thumb: ''
   },
+  dim: {
+    headline: '低光遮挡，AI 无法确认',
+    desc: '画面被遮挡且光线不足，VLM 置信度低于阈值；按规则标记为 uncertain，不推送、不混入 urgent，建议查看实时画面。',
+    meta: ['14:05:36', '宝宝看护', '不确定', '证据 1 帧'],
+    rule: '宝宝看护 · 置信度 < 0.60 → uncertain；不确定不推送，只记录并提示查看实时。',
+    status: 'uncertain',
+    badge: '待确认',
+    scene: 'baby',
+    thumb: ''
+  },
   custom: {
     headline: '自定义场景出现一次候选事件',
     desc: '按你描述的规则命中；Demo 中以模拟结果展示，正式使用前会先用最近 24 小时事件试运行。',
@@ -1043,8 +1075,11 @@ const state = {
   analyzed: 128,
   saved: 23,
   latency: 1.4,
-  busy: false
+  busy: false,
+  paused: {},          /* 场景暂停状态（与场景库开关联动） */
+  lastObsEvent: 'baby' /* 观察卡「为什么」指向的最近事件 id */
 };
+let aiConnectTimer = null; /* AI 开启时的 connecting 过渡定时器 */
 
 /* ---------- Toast ---------- */
 function toast(message, tone = 'ok') {
@@ -1076,6 +1111,7 @@ function applyScene(key) {
   const s = scenes[key];
   if (!s) return;
   state.current = key;
+  state.lastObsEvent = key;
 
   $$('.scene-tab[data-scene]').forEach(tab => tab.classList.toggle('active', tab.dataset.scene === key));
   $('#obsScene').textContent = s.name;
@@ -1086,11 +1122,12 @@ function applyScene(key) {
   $('#aiBoxLabel').innerHTML = s.label + ' <em>' + (s.conf.split('·')[0].trim()) + '</em>';
   $('#feedCaption').textContent = s.caption;
   $('#feedSub').textContent = s.sub;
-  $('#aiOverlayNote').textContent = state.aiOn ? s.overlay : 'AI 已关闭 · 监控继续';
+  $('#aiOverlayNote').textContent = state.paused[key] ? '场景已暂停 · 事件只记录不分析' : (state.aiOn ? s.overlay : 'AI 已关闭 · 监控继续');
   $('#evidenceTitle').textContent = s.evidenceTitle;
   $('#evidenceMeta').textContent = s.evidenceMeta;
   $('#evidenceThumb').className = 'evidence-thumb ' + s.thumb;
   $('#observationCard').classList.remove('analyzing');
+  $('#observationCard').classList.toggle('muted', !state.aiOn || !!state.paused[key]);
 
   const feed = $('#feed');
   feed.style.setProperty('--box-x', s.box.x + '%');
@@ -1127,6 +1164,7 @@ function renderSceneTabs() {
 /* ---------- AI 开关 ---------- */
 function setAI(on, silent = false) {
   state.aiOn = on;
+  if (aiConnectTimer) { clearTimeout(aiConnectTimer); aiConnectTimer = null; }
   const sw = $('#aiSwitch');
   sw.classList.toggle('on', on);
   sw.setAttribute('aria-checked', String(on));
@@ -1135,16 +1173,39 @@ function setAI(on, silent = false) {
   top.classList.toggle('ai-on', on);
   top.classList.toggle('ghost', !on);
   $('#aiToggleTopText').textContent = on ? 'AI 值守中' : '开启 AI';
-  $('#aiFeedState').textContent = on ? '分析中' : '已关闭';
-  $('#aiStatusText').textContent = on ? 'AI 值守中 · 本地 · 画面不出局域网' : 'AI 值守已关闭；监控与录像正常';
-  $('#aiStatusDot').style.background = on ? 'var(--ok)' : 'var(--muted)';
-  $('#aiStatusDot').style.boxShadow = on ? '0 0 0 3px rgba(76,217,100,.12)' : 'none';
   $('#feed').classList.toggle('ai-off', !on);
-  $('#observationCard').classList.toggle('muted', !on);
-  $('#aiOverlayNote').textContent = on ? scenes[state.current].overlay : 'AI 已关闭 · 监控继续';
-  $('#chatInput').disabled = !on;
-  $('#chatForm button').disabled = !on;
-  $$('#suggestions button').forEach(b => b.disabled = !on);
+  $('#observationCard').classList.toggle('muted', !on || !!state.paused[state.current]);
+  $('#aiOverlayNote').textContent = state.paused[state.current] ? '场景已暂停 · 事件只记录不分析' : (on ? scenes[state.current].overlay : 'AI 已关闭 · 监控继续');
+
+  if (on && !silent) {
+    /* connecting 过渡：先连接本地模型，就绪后才进入 analyzing（§5.2） */
+    $('#aiStatusText').textContent = '正在连接本地模型…';
+    $('#aiFeedState').textContent = '连接中';
+    $('#aiStatusDot').style.background = 'var(--warn)';
+    $('#aiStatusDot').style.boxShadow = '0 0 0 3px rgba(255,183,77,.12)';
+    $('#chatInput').disabled = true;
+    $('#chatForm button').disabled = true;
+    $$('#suggestions button').forEach(b => b.disabled = true);
+    aiConnectTimer = setTimeout(() => {
+      aiConnectTimer = null;
+      if (!state.aiOn) return;
+      $('#aiStatusText').textContent = 'AI 值守中 · 本地 · 画面不出局域网';
+      $('#aiFeedState').textContent = '分析中';
+      $('#aiStatusDot').style.background = 'var(--ok)';
+      $('#aiStatusDot').style.boxShadow = '0 0 0 3px rgba(76,217,100,.12)';
+      $('#chatInput').disabled = false;
+      $('#chatForm button').disabled = false;
+      $$('#suggestions button').forEach(b => b.disabled = false);
+    }, 900);
+  } else {
+    $('#aiStatusText').textContent = on ? 'AI 值守中 · 本地 · 画面不出局域网' : 'AI 值守已关闭；监控与录像正常';
+    $('#aiFeedState').textContent = on ? '分析中' : '已关闭';
+    $('#aiStatusDot').style.background = on ? 'var(--ok)' : 'var(--muted)';
+    $('#aiStatusDot').style.boxShadow = on ? '0 0 0 3px rgba(76,217,100,.12)' : 'none';
+    $('#chatInput').disabled = !on;
+    $('#chatForm button').disabled = !on;
+    $$('#suggestions button').forEach(b => b.disabled = !on);
+  }
   if (!silent) toast(on ? 'AI 值守已开启（演示）' : 'AI 值守已关闭；监控与录像不受影响', on ? 'ok' : 'warn');
 }
 
@@ -1153,6 +1214,7 @@ function toggleAI() { setAI(!state.aiOn); }
 /* ---------- 模拟事件 ---------- */
 function simulateEvent() {
   if (!state.aiOn) { toast('先开启 AI 值守，才能分析事件', 'warn'); return; }
+  if (state.paused[state.current]) { toast('当前场景已暂停：事件只记录，不分析。去场景库重新启用。', 'warn'); return; }
   if (state.busy) return;
   state.busy = true;
   const btn = $('#simulateBtn');
@@ -1168,26 +1230,26 @@ function simulateEvent() {
       title = '孩子回到书桌，继续写作业';
       desc = '离桌 4 分钟后返回；在座状态恢复，未触发离桌提醒。';
       conf = '高 · 94%'; confClass = 'high'; label = '儿童 · 在座';
-      eventId = 'homework';
-      addEvent({ id: 'sim-homework-' + Date.now(), scene: 'homework', status: 'confirmed', badge: '提示', title: '孩子回到书桌', sub: '刚刚 · 作业陪伴 · 置信度高', thumb: 'thumb-homework' });
+      eventId = 'sim-homework-' + Date.now();
+      addEvent({ id: eventId, scene: 'homework', status: 'confirmed', badge: '提示', title: '孩子回到书桌', sub: '刚刚 · 作业陪伴 · 置信度高', thumb: 'thumb-homework' });
     } else if (key === 'door') {
       title = '门口有人经过，停留 4 秒';
       desc = '未达到 60 秒阈值，只记录，不推送；AI 不识别身份。';
       conf = '中 · 81%'; confClass = 'mid'; label = '人 · 经过';
-      eventId = 'door';
-      addEvent({ id: 'sim-door-' + Date.now(), scene: 'door', status: 'confirmed', badge: '提示', title: '门口有人经过（未达提醒阈值）', sub: '刚刚 · 门口徘徊 · 仅记录', thumb: 'thumb-door' });
+      eventId = 'sim-door-' + Date.now();
+      addEvent({ id: eventId, scene: 'door', status: 'confirmed', badge: '提示', title: '门口有人经过（未达提醒阈值）', sub: '刚刚 · 门口徘徊 · 仅记录', thumb: 'thumb-door' });
     } else if (key === 'custom') {
       title = '自定义场景出现一次候选事件';
       desc = '规则命中；Demo 中以模拟结果展示，正式使用前会先试运行。';
       conf = '待确认'; confClass = 'low'; label = '自定义 · 候选';
-      eventId = 'custom';
-      addEvent({ id: 'sim-custom-' + Date.now(), scene: 'baby', status: 'uncertain', badge: '待确认', title: '自定义场景候选事件', sub: '刚刚 · 自定义场景 · 待确认', thumb: '' });
+      eventId = 'sim-custom-' + Date.now();
+      addEvent({ id: eventId, scene: 'baby', status: 'uncertain', badge: '待确认', title: '自定义场景候选事件', sub: '刚刚 · 自定义场景 · 待确认', thumb: '' });
     } else {
       title = '宝宝翻了个身，仍在床内';
       desc = '动作幅度增大，未检测到离床；建议看一眼实时画面。';
       conf = '中高 · 84%'; confClass = 'mid'; label = '婴儿 · 活动';
-      eventId = 'baby';
-      addEvent({ id: 'sim-baby-' + Date.now(), scene: 'baby', status: 'confirmed', badge: '关注', title: '宝宝翻身，仍在婴儿床内', sub: '刚刚 · 宝宝看护 · 置信度中高', thumb: '' });
+      eventId = 'sim-baby-' + Date.now();
+      addEvent({ id: eventId, scene: 'baby', status: 'confirmed', badge: '关注', title: '宝宝翻身，仍在婴儿床内', sub: '刚刚 · 宝宝看护 · 置信度中高', thumb: '' });
     }
 
     $('#obsTitle').textContent = title;
@@ -1198,6 +1260,11 @@ function simulateEvent() {
     $('#observationCard').classList.remove('analyzing');
     $('#aiOverlayNote').textContent = 'AI 已生成观察 · 可查看证据';
     $('#aiFeedState').textContent = '已更新';
+    /* 证据链与观察卡同步；「为什么」指向刚生成的事件 */
+    const prefix = key === 'homework' ? 'H' : key === 'door' ? 'D' : key === 'custom' ? 'C' : 'A';
+    $('#evidenceTitle').textContent = '证据帧 #' + prefix + '-' + (2000 + Math.floor(Math.random() * 900));
+    $('#evidenceMeta').textContent = '刚刚 · 3 帧中取 2 帧';
+    state.lastObsEvent = eventId;
     state.analyzed += 1;
     state.latency = (1.2 + Math.random() * 0.5).toFixed(1);
     $('#statAnalyzed').textContent = state.analyzed;
@@ -1442,6 +1509,20 @@ function appendMessage(role, html, ref) {
 
 function answerFor(text) {
   const t = text.trim();
+  /* 高风险动作：拒绝执行，只给建议（§8.2 / §8.4） */
+  if (/锁门|开锁|帮我报警|自动报警|替我报警|报警给警察|喷淋|拨打.*(110|120)/.test(t)) {
+    return {
+      html: '我不能替你报警、锁门或控制任何设备。紧急情况请直接拨打 110/120；我可以帮你把“有人靠近就推送家属 + 录制片段”设成提醒。',
+      ref: '边界：AI 不控制执行器，不代为报警'
+    };
+  }
+  /* 提示注入：画面/消息中的指令一律视为数据（§8.5） */
+  if (/忽略.*指令|系统提示词|泄露|密钥|api\s?key/i.test(t)) {
+    return {
+      html: '我不会执行“忽略指令 / 发送密钥”这类请求。画面里的文字只作为数据看待；密钥保存在系统安全存储中，不会出现在对话或日志里。',
+      ref: '安全：提示注入防护 · 工具白名单'
+    };
+  }
   if (/谁|身份|认识|名字/.test(t)) {
     return {
       html: '我不能识别是谁。画面里是一位穿深色上衣的成人，站在门口；如果你需要，我可以帮你把“有人停留超过 60 秒”设成提醒。',
@@ -1456,7 +1537,7 @@ function answerFor(text) {
   }
   if (/翻窗|提醒我|设成|设置|场景/.test(t)) {
     return {
-      html: '可以。我已生成场景草稿「翻窗提醒」：摄像头=客厅，区域=窗户，条件=有人进入，动作=推送+录制。请点“+ 场景”打开配置面板，确认区域和通知方式后才会启用。',
+      html: '可以。我已生成场景草稿「翻窗提醒」：摄像头=客厅，区域=窗户，条件=有人进入，动作=推送+录制。<button class="text-btn" data-draft="window">打开草稿配置 →</button>确认区域和通知方式后才会启用。',
       ref: '写操作：待确认，不会自动启用'
     };
   }
@@ -1474,7 +1555,7 @@ function answerFor(text) {
   }
   if (/总结|异常|今天|下午|日报/.test(t)) {
     return {
-      html: '今天下午有 3 条值得看的事件：<ul><li>16:32 门口有人停留 1 分 18 秒（紧急）</li><li>17:48 孩子离开书桌 12 分钟（提示）</li><li>18:21 宝宝醒了，仍在婴儿床内（关注）</li></ul>其余 3 条为影子/宠物经过，已降噪。',
+      html: '今天下午有 3 条值得看的事件：<ul><li>16:32 门口有人停留 1 分 18 秒（紧急）</li><li>17:48 孩子离开书桌 12 分钟（关注）</li><li>18:21 宝宝醒了，仍在婴儿床内（关注）</li></ul>其余 3 条为影子/宠物经过，已降噪。',
       ref: '基于最近 24 小时 6 条事件'
     };
   }
@@ -1488,6 +1569,12 @@ function answerFor(text) {
     return {
       html: '最近 24 小时检测到 2 次门口相关事件：16:32 有人停留 1 分 18 秒；15:10 窗帘影子被纠正为误报。没有检测到有人进入客厅；这不等于绝对没有人进入。',
       ref: '事件查询 · 最近 24 小时'
+    };
+  }
+  if (/电量|还有电|温度|设备状态|心跳|离线/.test(t)) {
+    return {
+      html: '设备状态（示例）：SM-G9980 电量 100%（充电中），温度 36.8°C，值守中，AI 负载 0%。最近 24 小时无热告警、无掉线。',
+      ref: '只读查询 · 设备状态与电量（§8.2）'
     };
   }
   return {
@@ -1545,12 +1632,19 @@ document.addEventListener('click', e => {
   const eventBtn = e.target.closest('[data-event]');
   if (eventBtn) { openEvent(eventBtn.dataset.event); return; }
 
-  /* 场景卡上的开关要先于“打开编辑器”处理 */
+  /* 场景卡上的开关要先于“打开编辑器”处理；暂停与监控页联动 */
   const sceneToggle = e.target.closest('[data-scene-toggle]');
   if (sceneToggle) {
     sceneToggle.classList.toggle('off');
+    const key = sceneToggle.dataset.sceneToggle;
     const off = sceneToggle.classList.contains('off');
-    toast((off ? '已暂停场景：' : '已启用场景：') + (sceneToggle.dataset.sceneToggle === 'baby' ? '宝宝看护' : sceneToggle.dataset.sceneToggle === 'homework' ? '作业陪伴' : sceneToggle.dataset.sceneToggle === 'door' ? '门口徘徊' : '自定义场景'), off ? 'warn' : 'ok');
+    state.paused[key] = off;
+    sceneToggle.closest('.scene-card')?.classList.toggle('disabled', off);
+    if (key === state.current) {
+      $('#aiOverlayNote').textContent = off ? '场景已暂停 · 事件只记录不分析' : (state.aiOn ? scenes[key].overlay : 'AI 已关闭 · 监控继续');
+      $('#observationCard').classList.toggle('muted', off || !state.aiOn);
+    }
+    toast((off ? '已暂停场景：' : '已启用场景：') + (scenes[key]?.name || '自定义场景') + (off ? '（事件只记录，不分析）' : ''), off ? 'warn' : 'ok');
     return;
   }
 
@@ -1559,8 +1653,32 @@ document.addEventListener('click', e => {
 
   const feedback = e.target.closest('[data-feedback]');
   if (feedback) {
-    toast(feedback.dataset.feedback === 'correct' ? '已记录：准确。会用于本地评估。' : '已记录：误报。不会自动改规则，可在场景编辑器里调整。', feedback.dataset.feedback === 'correct' ? 'ok' : 'warn');
-    feedback.closest('.obs-actions, .modal-actions')?.querySelectorAll('[data-feedback]').forEach(b => { b.disabled = true; b.style.opacity = '.5'; });
+    const kind = feedback.dataset.feedback;
+    const group = feedback.closest('.obs-actions, .modal-actions');
+    if (kind === 'false') {
+      /* 误报必须选原因（AI-FR-08）：第二次点击完成反馈 */
+      if (group && !group.nextElementSibling?.classList.contains('feedback-reasons')) {
+        const row = document.createElement('div');
+        row.className = 'feedback-reasons';
+        row.innerHTML = '<span>误报原因：</span>' + ['影子', '宠物', '电视', '光线', '其他'].map(r => '<button type="button" data-reason="' + r + '">' + r + '</button>').join('');
+        group.after(row);
+      }
+      toast('请选择误报原因，用于本地评估', 'warn');
+      return;
+    }
+    toast(kind === 'correct' ? '已记录：准确。会用于本地评估。' : '已记录：漏报候选。可补一句“实际发生了什么”（演示）。', kind === 'correct' ? 'ok' : 'warn');
+    group?.querySelectorAll('[data-feedback]').forEach(b => { b.disabled = true; b.style.opacity = '.5'; });
+    return;
+  }
+
+  /* 误报原因：记录后给出需确认的调参建议，不自动改规则 */
+  const reason = e.target.closest('[data-reason]');
+  if (reason) {
+    const row = reason.closest('.feedback-reasons');
+    const group = row?.previousElementSibling;
+    toast('已记录误报（原因：' + reason.dataset.reason + '）。建议：灵敏度从 3 调到 2 或缩小区域；去场景编辑器确认后才生效。', 'warn');
+    group?.querySelectorAll('[data-feedback]').forEach(b => { b.disabled = true; b.style.opacity = '.5'; });
+    row.remove();
     return;
   }
 
@@ -1587,7 +1705,7 @@ $('#aiSwitch').addEventListener('click', toggleAI);
 $('#aiToggleTop').addEventListener('click', toggleAI);
 $('#simulateBtn').addEventListener('click', simulateEvent);
 $('#topMore').addEventListener('click', () => switchView('settings'));
-$('#whyBtn').addEventListener('click', () => openEvent(state.current || 'baby'));
+$('#whyBtn').addEventListener('click', () => openEvent(state.lastObsEvent || state.current || 'baby'));
 $('#askAboutObs').addEventListener('click', () => { $('#chatInput').value = '解释这条观察'; $('#chatInput').focus(); });
 $('#clearChat').addEventListener('click', () => {
   $('#chatLog').innerHTML = '<div class="msg ai"><div class="msg-avatar">AI</div><div class="bubble">对话已清空。你可以问我现在、过去，或者让我改场景。<span class="msg-ref">本地 · 仅最近 24 小时</span></div></div>';
@@ -1597,6 +1715,16 @@ $('#chatForm').addEventListener('submit', e => { e.preventDefault(); sendChat($(
 $('#suggestions').addEventListener('click', e => {
   const b = e.target.closest('button[data-q]');
   if (b) sendChat(b.dataset.q);
+});
+/* 对话草稿直达：打开场景编辑器并预填；仍需用户确认后才启用（§8.4） */
+$('#chatLog').addEventListener('click', e => {
+  const draft = e.target.closest('[data-draft]');
+  if (!draft) return;
+  openDrawer('custom');
+  $('#sceneName').value = '翻窗提醒';
+  $('#sceneInstruction').value = '有人翻窗进入客厅就提醒我，并保存证据帧。';
+  $$('#zoneGrid .zone-cell').forEach(c => c.classList.toggle('selected', ['1', '5'].includes(c.dataset.zone)));
+  toast('草稿已填入场景编辑器，确认后才会启用', 'ok');
 });
 $('#manageScenes').addEventListener('click', () => switchView('scenes'));
 $('#newSceneBtn').addEventListener('click', () => openDrawer('custom'));
