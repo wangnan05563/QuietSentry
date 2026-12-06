@@ -146,7 +146,7 @@ Android 侧的原则是「工具全局、产物收口、整目录可删」。con
 | 类别 | 归属 | 位置 |
 | --- | --- | --- |
 | JDK 17 / Android SDK / Gradle 发行版 | 全局公共目录 | `E:\Android\jdk17`、`E:\Android\sdk`、`E:\Android\gradle-8.9` |
-| Gradle 依赖缓存 | 全局共用（多项目共享） | `GRADLE_USER_HOME=D:\code\Data_Gradle` |
+| Gradle 依赖缓存 | 全局共用（多项目共享） | `GRADLE_USER_HOME=D:\UserData\Data_Gradle` |
 | Gradle 项目缓存 / Kotlin 会话缓存 | 项目内可删产物 | `release/.build/gradle`、`release/.build/kotlin` |
 | Rust 工具链（rustup/cargo） | 全局公共目录 | `~/.rustup`、`~/.cargo` |
 | Rust `target`（编译产物） | 公共构建缓存盘，按项目分目录 | `D:\UserData\Data_build\quietsentry-console\target` |
