@@ -49,6 +49,10 @@ class DeviceServer(
     // /api/status 只能排队到超时（T07198）。上限由 MAX_CLIENTS 在 accept 处兜底。
     private val pool = Executors.newCachedThreadPool()
     private val clients = ConcurrentHashMap.newKeySet<Socket>()
+    /** 每连接最后一次请求完成时刻；连接数打满时优先回收空闲 keep-alive，保住直播/API 入口 */
+    private val clientLastActive = ConcurrentHashMap<Socket, Long>()
+    /** 正在处理请求的连接；下载片段/轮询请求不能被当成空闲连接踢掉 */
+    private val busyClients = ConcurrentHashMap.newKeySet<Socket>()
     /**
      * 走 Basic 认证接入的第三方连接（Web 控制台、外部拉流）。
      * 一键关闭集成时只踢这些：自有观看端靠配对令牌，误踢会让正常值守的画面无故中断。
@@ -154,6 +158,8 @@ class DeviceServer(
         // 直播是长连接，不主动断开会让 stop() 之后 accept 线程之外的工作线程继续跑
         clients.forEach { runCatching { it.close() } }
         clients.clear()
+        clientLastActive.clear()
+        busyClients.clear()
         thirdParty.clear()
         liveLastWrite.clear()
         liveReaper?.shutdownNow()
@@ -175,6 +181,30 @@ class DeviceServer(
         return targets.size
     }
 
+    /**
+     * 连接数已满时回收一个“空闲且非直播/非第三方”的 keep-alive 连接。
+     * 只踢空闲连接：正在处理请求、正在推流、正在跑 ONVIF/Basic 集成的连接都不能误伤；
+     * 若全是活跃连接，宁可拒绝新连接，也不让攻击者用空闲 socket 占死直播入口。
+     */
+    private fun evictIdleClient(excluding: Socket): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        val candidate = clients.asSequence()
+            .filter { socket ->
+                socket !== excluding &&
+                    socket !in busyClients &&
+                    socket !in liveSockets &&
+                    socket !in thirdParty
+            }
+            .minByOrNull { clientLastActive[it] ?: 0L }
+            ?: return false
+        if (now - (clientLastActive[candidate] ?: now) < CLIENT_IDLE_EVICT_MS) return false
+        if (!clients.remove(candidate)) return false
+        clientLastActive.remove(candidate)
+        Log.i(TAG, "evict idle keep-alive client")
+        runCatching { candidate.close() }
+        return true
+    }
+
     private fun acceptLoop(socket: ServerSocket) {
         while (running) {
             val client = try {
@@ -189,10 +219,15 @@ class DeviceServer(
                 continue
             }
             clients += client
-            // 连接数兜底：可伸缩线程池不允许无限建线程；超限直接关闭新连接，
-            // 保住已有观看端和 /api/status 的响应能力。
+            clientLastActive[client] = SystemClock.elapsedRealtime()
+            // 连接数兜底：可伸缩线程池不允许无限建线程；超限时先回收空闲 keep-alive，
+            // 不能让 32 个只轮询状态的连接把 5 路直播挤到永远进不来。
+            while (clients.size > MAX_CLIENTS && evictIdleClient(client)) {
+                // 继续回收，直到回到上限内或只剩活跃连接
+            }
             if (clients.size > MAX_CLIENTS) {
                 clients -= client
+                clientLastActive.remove(client)
                 Log.w(TAG, "too many clients, reject")
                 runCatching { client.close() }
                 continue
@@ -212,6 +247,7 @@ class DeviceServer(
             } catch (e: RejectedExecutionException) {
                 // stop() 与 accept 竞争时线程池可能已关闭；必须在这里收尾，否则 client 会泄漏且 accept 线程退出
                 clients -= client
+                clientLastActive.remove(client)
                 Log.w(TAG, "connection rejected", e)
                 runCatching { client.close() }
             }
@@ -236,18 +272,23 @@ class DeviceServer(
                 } ?: return
                 keepAlive.set(wantsKeepAlive(request))
                 var reuse = false
+                busyClients += socket
                 try {
                     route(socket, request, output)
                     output.flush()
                     // writeHead 遇到无法界定长度的响应（如 content:// 流）会把标记降为 false
                     reuse = keepAlive.get()
                 } finally {
+                    busyClients -= socket
+                    clientLastActive[socket] = SystemClock.elapsedRealtime()
                     keepAlive.remove()
                 }
                 // 直播是 multipart 长流，响应写完连接就该结束，不能进入下一轮解析
                 if (!reuse || request.path == "/api/live") return
             }
         } finally {
+            busyClients -= socket
+            clientLastActive.remove(socket)
             keepAlive.remove()
         }
     }
@@ -1257,6 +1298,9 @@ class DeviceServer(
         private const val BACKLOG = 64
         // 连接处理用可伸缩线程池；accept 处用该上限兜底，避免无限建线程
         private const val MAX_CLIENTS = 32
+
+        /** 连接打满时只回收空闲超过该时长的 keep-alive；活跃请求/直播/第三方连接不参与 */
+        private const val CLIENT_IDLE_EVICT_MS = 1_000L
 
         /** PRD FR-08：单台摄像头并发观看上限 5 人 */
         private const val MAX_VIEWERS = 5
