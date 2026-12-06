@@ -1,0 +1,170 @@
+/** AI 值守领域类型（对应 docs/14-AI增强PRD.md §5 / §8 / §10.4）。 */
+
+export type AiPhase = "off" | "connecting" | "ready" | "analyzing" | "degraded" | "paused";
+
+export type ModelKind = "vlm" | "llm";
+export type ModelPrivacy = "local" | "cloud";
+export type PrivacyPolicy = "local_only" | "local_preferred" | "cloud_allowed";
+export type Severity = "info" | "watch" | "urgent";
+export type ObservationState =
+  | "queued"
+  | "gating"
+  | "analyzing"
+  | "decided"
+  | "stored"
+  | "uncertain"
+  | "failed";
+export type FeedbackType = "correct" | "false_positive" | "missed";
+
+export interface ModelCapabilities {
+  vision: boolean;
+  tools: boolean;
+  jsonMode: boolean;
+  maxImages: number;
+  contextTokens: number;
+}
+
+export interface ModelBudget {
+  monthlyCny: number;
+  usedCny: number;
+}
+
+export interface AiModel {
+  id: string;
+  kind: ModelKind;
+  baseUrl: string;
+  model: string;
+  privacy: ModelPrivacy;
+  capabilities: ModelCapabilities;
+  enabled: boolean;
+  /** 每 1k tokens 估价（人民币）；本地模型可为 0。 */
+  pricePer1kCny?: number;
+  budget?: ModelBudget;
+}
+
+export interface ScheduleWindow {
+  /** 1=周一 … 7=周日。 */
+  days: number[];
+  /** HH:MM，本地时区。 */
+  start: string;
+  end: string;
+}
+
+export interface SceneTrigger {
+  events: Array<"motion" | "human" | "sound">;
+  schedule: ScheduleWindow[];
+}
+
+export interface SceneGate {
+  objects: string[];
+  /** 语义区域名，如 crib / playpen / desk。 */
+  zones: string[];
+  /** 归一化网格索引（4×3 = 0..11）；区域外不送模型。 */
+  zoneGrid: number[];
+  minConfidence: number;
+  maxFrames: number;
+}
+
+export interface SceneVerify {
+  instruction: string;
+  negativeExamples: string[];
+  outputSchema: "ai_observation_v1";
+}
+
+export interface SceneDecision {
+  alertWhen: string[];
+  uncertainBelow: number;
+  cooldownSec: number;
+  severityMap: Record<string, Severity>;
+}
+
+export type SceneAction =
+  | { type: "notification"; severity: Severity }
+  | { type: "snapshot"; retainDays: number }
+  | { type: "voice"; text: string };
+
+export interface ScenePrivacy {
+  modelPolicy: PrivacyPolicy;
+  faceBlur: boolean;
+  retainDays: number;
+  audio: false;
+}
+
+export interface SceneRule {
+  sceneId: string;
+  name: string;
+  cameraId: string;
+  template?: string;
+  instruction: string;
+  enabled: boolean;
+  version: number;
+  trigger: SceneTrigger;
+  gate: SceneGate;
+  verify: SceneVerify;
+  decision: SceneDecision;
+  actions: SceneAction[];
+  privacy: ScenePrivacy;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** Console 侧收到的事件（Android 只提供事件帧，不跑 VLM）。 */
+export interface AiEvent {
+  eventId: string;
+  deviceId: string;
+  type: "motion" | "human" | "sound";
+  occurredAt: number;
+  confidence: number;
+  label?: string;
+  snapshotDataUrl?: string;
+  clipPath?: string;
+  /** 事件所在网格；缺省表示设备未给区域。 */
+  zoneGrid?: number[];
+  /** 设备端帧哈希，用于 60 秒相似帧去重。 */
+  frameHash?: string;
+}
+
+export interface EvidenceFrame {
+  index: number;
+  atMs: number;
+  purpose: "pre" | "during" | "post";
+  hash: string;
+  ref?: string;
+}
+
+export interface Observation {
+  id: string;
+  eventId: string;
+  sceneId: string;
+  sceneVersion: number;
+  modelId: string;
+  summary: string;
+  labels: string[];
+  confidence: number;
+  severity: Severity;
+  state: ObservationState;
+  uncertain: boolean;
+  evidenceFrames: EvidenceFrame[];
+  latencyMs: number;
+  costCny: number;
+  createdAt: number;
+}
+
+export interface AiFeedback {
+  id: string;
+  observationId: string;
+  sceneId: string;
+  type: FeedbackType;
+  reason?: string;
+  note?: string;
+  createdAt: number;
+}
+
+export interface ChatMessage {
+  id: string;
+  conversationId: string;
+  role: "user" | "assistant";
+  content: string;
+  refs: string[];
+  at: number;
+}
