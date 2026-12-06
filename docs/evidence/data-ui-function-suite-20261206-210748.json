@@ -1,0 +1,503 @@
+{
+  "T08530": {
+    "task": "T08530",
+    "name": "add-device-monitor",
+    "steps": [
+      {
+        "title": "监控工作台渲染",
+        "expected": "存在「添加设备」按钮与四路监控卡片",
+        "actual": "hash=#monitor, 按钮=True",
+        "status": "passed",
+        "shot": "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08530\\add-device-monitor-01-monitor.png"
+      },
+      {
+        "title": "正向：打开添加设备弹窗",
+        "expected": "弹出「添加 Android 设备」模态框，1 发现步骤激活",
+        "actual": "click={'ok': True, 'text': '添加设备'}, dialogs=['添加 Android 设备']",
+        "status": "passed",
+        "shot": "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08530\\add-device-monitor-02-dialog-open.png"
+      },
+      {
+        "title": "正向：局域网发现结果区渲染",
+        "expected": "出现扫描结果列表或明确的空结果提示",
+        "actual": "list=True, empty=True",
+        "status": "passed",
+        "shot": "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08530\\add-device-monitor-03-discovery-result.png"
+      },
+      {
+        "title": "重复：关闭后二次打开",
+        "expected": "仅 1 个模态框，无叠加、无残留报错",
+        "actual": "after-close dialogs=[], reopen={'ok': True, 'text': '添加设备'}, dialogs=['添加 Android 设备']",
+        "status": "passed",
+        "shot": "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08530\\add-device-monitor-04-reopen.png"
+      },
+      {
+        "title": "步骤切换：手动输入 IP 与端口",
+        "expected": "进入 2 配对表单",
+        "actual": "click={'ok': True, 'text': '手动输入 IP 与端口'}, 表单host=True",
+        "status": "passed",
+        "shot": null
+      },
+      {
+        "title": "反向：主机名为空",
+        "expected": "提示「请输入设备 IP 或主机名。」",
+        "actual": "提示存在=True",
+        "status": "passed",
+        "shot": "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08530\\add-device-monitor-05-negative-empty-host.png"
+      },
+      {
+        "title": "反向：HTTP-only 端口 8080",
+        "expected": "拒绝配对并提示「HTTP-only 不能配对」",
+        "actual": "提示存在=True",
+        "status": "passed",
+        "shot": "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08530\\add-device-monitor-06-negative-http-only.png"
+      },
+      {
+        "title": "边界：端口 65536",
+        "expected": "被 1–65535 约束拦截（原生 rangeOverflow 或应用提示）",
+        "actual": "native={'overflow': True, 'msg': '值必须小于或等于 65535。'}, 应用提示=False",
+        "status": "passed",
+        "shot": "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08530\\add-device-monitor-07-boundary-port.png"
+      },
+      {
+        "title": "边界：端口非整数",
+        "expected": "仍提示端口必须为 1–65535 的整数，页面不崩溃",
+        "actual": "提示存在=True",
+        "status": "passed",
+        "shot": null
+      },
+      {
+        "title": "收尾：关闭弹窗",
+        "expected": "回到监控工作台，无残留模态框/报错",
+        "actual": "dialogs=[]",
+        "status": "passed",
+        "shot": "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08530\\add-device-monitor-08-closed.png"
+      }
+    ],
+    "shots": [
+      "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08530\\add-device-monitor-01-monitor.png",
+      "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08530\\add-device-monitor-02-dialog-open.png",
+      "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08530\\add-device-monitor-03-discovery-result.png",
+      "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08530\\add-device-monitor-04-reopen.png",
+      "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08530\\add-device-monitor-05-negative-empty-host.png",
+      "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08530\\add-device-monitor-06-negative-http-only.png",
+      "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08530\\add-device-monitor-07-boundary-port.png",
+      "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08530\\add-device-monitor-08-closed.png"
+    ],
+    "passed": true
+  },
+  "T08531": {
+    "task": "T08531",
+    "name": "show-all-monitor",
+    "steps": [
+      {
+        "title": "监控项全量展示",
+        "expected": "监控网格展示全部可监控设备（同屏上限 4 路）",
+        "actual": "gridChildren=4, cards=4, devices=4",
+        "status": "passed",
+        "shot": "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08531\\show-all-monitor-01-monitor-grid.png"
+      },
+      {
+        "title": "「全部」入口存在",
+        "expected": "最近事件面板存在「全部」按钮",
+        "actual": "存在=True",
+        "status": "passed",
+        "shot": null
+      },
+      {
+        "title": "正向：点击「全部」进入事件中心",
+        "expected": "进入事件中心页面并列出全部事件（无筛选）",
+        "actual": "click={'ok': True, 'text': '全部'}, heading=事件中心, hash=#monitor, rows=3, empty=False",
+        "status": "passed",
+        "shot": "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08531\\show-all-monitor-02-events-all.png"
+      },
+      {
+        "title": "重复：再次进入全部",
+        "expected": "两次行数一致，无重复累加",
+        "actual": "第一次=3, 第二次=3",
+        "status": "passed",
+        "shot": "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08531\\show-all-monitor-03-repeat.png"
+      },
+      {
+        "title": "边界：默认筛选为「全部类型/全部演示数据」",
+        "expected": "默认不缩小数据范围",
+        "actual": "selects=['all', 'all']",
+        "status": "passed",
+        "shot": null
+      }
+    ],
+    "shots": [
+      "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08531\\show-all-monitor-01-monitor-grid.png",
+      "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08531\\show-all-monitor-02-events-all.png",
+      "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08531\\show-all-monitor-03-repeat.png"
+    ],
+    "passed": true
+  },
+  "T08532": {
+    "task": "T08532",
+    "name": "export-events",
+    "steps": [
+      {
+        "title": "事件中心渲染",
+        "expected": "存在「导出事件清单」按钮",
+        "actual": "buttons 命中=True",
+        "status": "passed",
+        "shot": null
+      },
+      {
+        "title": "正向：导出 CSV",
+        "expected": "触发下载、提示已导出、文件含表头与事件行",
+        "actual": "click={'ok': True, 'text': '导出事件清单'}, toast=事件清单已导出（CSV），未包含设备令牌。, file=C:\\Users\\hspcadmin\\Downloads\\quietsentry-events (3).csv, rows=3, header=事件ID,时间,设备,地址,类型,置信度,锁定,可回放,已读",
+        "status": "passed",
+        "shot": "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08532\\export-events-01-export-toast.png"
+      },
+      {
+        "title": "重复：连续导出两次",
+        "expected": "第二次同样成功，不覆盖失败、不报错",
+        "actual": "toast=事件清单已导出（CSV），未包含设备令牌。, file=C:\\Users\\hspcadmin\\Downloads\\quietsentry-events (4).csv, new=True",
+        "status": "passed",
+        "shot": "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08532\\export-events-02-export-repeat.png"
+      },
+      {
+        "title": "反向：空结果导出",
+        "expected": "空筛选下仍可导出（仅表头），不报错",
+        "actual": "empty=True, toast=事件清单已导出（CSV），未包含设备令牌。, file=C:\\Users\\hspcadmin\\Downloads\\quietsentry-events (5).csv, rows=0",
+        "status": "passed",
+        "shot": "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08532\\export-events-03-export-empty.png"
+      }
+    ],
+    "shots": [
+      "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08532\\export-events-01-export-toast.png",
+      "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08532\\export-events-02-export-repeat.png",
+      "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08532\\export-events-03-export-empty.png"
+    ],
+    "passed": true
+  },
+  "T08533": {
+    "task": "T08533",
+    "name": "event-search",
+    "steps": [
+      {
+        "title": "搜索框与示例占位符",
+        "expected": "占位符为「例如：前门、人形」",
+        "actual": "placeholder=例如：前门、人形",
+        "status": "passed",
+        "shot": null
+      },
+      {
+        "title": "正向：按设备名筛选「前门」",
+        "expected": "仅保留前门事件，行数减少且标题匹配",
+        "actual": "total=3, rows=1, titles=['前门检测到人形']",
+        "status": "passed",
+        "shot": "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08533\\event-search-01-filter-device.png"
+      },
+      {
+        "title": "正向：按事件类型词「人形」筛选",
+        "expected": "命中包含「人形」的事件",
+        "actual": "rows=1, titles=['前门检测到人形']",
+        "status": "passed",
+        "shot": "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08533\\event-search-02-filter-type.png"
+      },
+      {
+        "title": "重复：清空再输入",
+        "expected": "清空恢复全量、重输得到相同结果",
+        "actual": "clear=3, again=1",
+        "status": "passed",
+        "shot": "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08533\\event-search-03-repeat.png"
+      },
+      {
+        "title": "反向：无匹配关键词",
+        "expected": "0 行并显示空状态（含总数）",
+        "actual": "rows=0, emptyText=True",
+        "status": "passed",
+        "shot": "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08533\\event-search-04-no-match.png"
+      },
+      {
+        "title": "边界：前后空格 / 512 字符输入",
+        "expected": "空格被 trim；超长输入不崩溃并给出空状态",
+        "actual": "trimmedRows=1, longRows=0, empty=True",
+        "status": "passed",
+        "shot": "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08533\\event-search-05-boundary.png"
+      }
+    ],
+    "shots": [
+      "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08533\\event-search-01-filter-device.png",
+      "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08533\\event-search-02-filter-type.png",
+      "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08533\\event-search-03-repeat.png",
+      "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08533\\event-search-04-no-match.png",
+      "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08533\\event-search-05-boundary.png"
+    ],
+    "passed": true
+  },
+  "T08534": {
+    "task": "T08534",
+    "name": "add-device-page",
+    "steps": [
+      {
+        "title": "设备管理渲染",
+        "expected": "显示已授权设备列表与「添加设备」按钮",
+        "actual": "hash=#devices, 设备卡片=5, 按钮=True",
+        "status": "passed",
+        "shot": "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08534\\add-device-page-01-devices.png"
+      },
+      {
+        "title": "正向：打开添加新设备弹窗",
+        "expected": "弹出添加设备模态框并自动扫描",
+        "actual": "click={'ok': True, 'text': '添加设备'}, dialogs=['添加 Android 设备']",
+        "status": "passed",
+        "shot": "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08534\\add-device-page-02-dialog.png"
+      },
+      {
+        "title": "正向：发现步骤可完成",
+        "expected": "扫描结束并给出设备列表或空结果提示",
+        "actual": "发现结果区=True, 空提示=True",
+        "status": "passed",
+        "shot": "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08534\\add-device-page-03-discovery.png"
+      },
+      {
+        "title": "重复：重新扫描",
+        "expected": "扫描中显示进度提示，结束后结果区唯一（列表或空结果）",
+        "actual": "click={'ok': True, 'text': '重新扫描'}, scanning=True, lists=1, empty=True",
+        "status": "passed",
+        "shot": "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08534\\add-device-page-04-rescan.png"
+      },
+      {
+        "title": "反向：端口 80",
+        "expected": "拒绝 HTTP-only 配对",
+        "actual": "提示存在=True",
+        "status": "passed",
+        "shot": "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08534\\add-device-page-05-negative-http.png"
+      },
+      {
+        "title": "边界：端口 65535、配对码为空",
+        "expected": "给出明确的配对/上限校验提示，不崩溃、不新增设备",
+        "actual": "错误=本机最多管理 5 台 Console 设备。请先移除一台再添加。, 设备数=5（初始 5）",
+        "status": "passed",
+        "shot": "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08534\\add-device-page-06-boundary.png"
+      },
+      {
+        "title": "收尾：关闭弹窗",
+        "expected": "回到设备管理，无残留模态框",
+        "actual": "dialogs=[]",
+        "status": "passed",
+        "shot": "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08534\\add-device-page-07-closed.png"
+      }
+    ],
+    "shots": [
+      "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08534\\add-device-page-01-devices.png",
+      "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08534\\add-device-page-02-dialog.png",
+      "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08534\\add-device-page-03-discovery.png",
+      "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08534\\add-device-page-04-rescan.png",
+      "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08534\\add-device-page-05-negative-http.png",
+      "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08534\\add-device-page-06-boundary.png",
+      "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08534\\add-device-page-07-closed.png"
+    ],
+    "passed": true
+  },
+  "T08535": {
+    "task": "T08535",
+    "name": "discovery-result",
+    "steps": [
+      {
+        "title": "发现结果横幅",
+        "expected": "设备管理顶部显示不安全设备发现横幅与「查看发现结果」",
+        "actual": "banner=True, 按钮=True",
+        "status": "passed",
+        "shot": null
+      },
+      {
+        "title": "正向：打开发现结果",
+        "expected": "弹窗展示局域网发现结果（mDNS 扫描）",
+        "actual": "click={'ok': True, 'text': '查看发现结果'}, dialogs=['添加 Android 设备']",
+        "status": "passed",
+        "shot": "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08535\\discovery-result-01-open.png"
+      },
+      {
+        "title": "正向：发现列表/空结果与耗时",
+        "expected": "展示发现条目或空结果，并显示扫描耗时",
+        "actual": "items=0, elapsed=3020, 空结果=True",
+        "status": "passed",
+        "shot": "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08535\\discovery-result-02-result.png"
+      },
+      {
+        "title": "重复：重新扫描结果稳定",
+        "expected": "扫描期间提示出现，结束后条目数不重复累加",
+        "actual": "before=0, scanning=True, after=0",
+        "status": "passed",
+        "shot": "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08535\\discovery-result-03-rescan.png"
+      },
+      {
+        "title": "边界：无发现设备时手动入口保底",
+        "expected": "空结果仍可切换手动输入表单",
+        "actual": "fallbackHint=True, manualForm=True",
+        "status": "passed",
+        "shot": "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08535\\discovery-result-04-manual-fallback.png"
+      }
+    ],
+    "shots": [
+      "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08535\\discovery-result-01-open.png",
+      "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08535\\discovery-result-02-result.png",
+      "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08535\\discovery-result-03-rescan.png",
+      "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08535\\discovery-result-04-manual-fallback.png"
+    ],
+    "passed": true
+  },
+  "T08536": {
+    "task": "T08536",
+    "name": "http-only-limit",
+    "steps": [
+      {
+        "title": "HTTP-only 不安全卡片",
+        "expected": "存在「后院摄像头 · 公开发现信息」不安全设备卡片",
+        "actual": "card=True",
+        "status": "passed",
+        "shot": "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08536\\http-only-limit-01-insecure-card.png"
+      },
+      {
+        "title": "正向：配对按钮禁用",
+        "expected": "「不能配对」按钮 disabled，title 说明原因",
+        "actual": "button={'disabled': True, 'title': 'HTTP-only 设备不能配对', 'text': '不能配对'}",
+        "status": "passed",
+        "shot": "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08536\\http-only-limit-02-disabled-button.png"
+      },
+      {
+        "title": "正向：数据面隔离说明",
+        "expected": "明确不会发送配对码、令牌、事件或控制命令",
+        "actual": "notice=HTTP-only：端口 8080 不提供 TLS。Console 不会向该设备发送配对码、邀请令牌、事件或控制命令。",
+        "status": "passed",
+        "shot": null
+      },
+      {
+        "title": "反向：绕过禁用点击不发起配对",
+        "expected": "不打开配对弹窗、不产生配对请求",
+        "actual": "before=0, after=[]",
+        "status": "passed",
+        "shot": "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08536\\http-only-limit-03-click-blocked.png"
+      },
+      {
+        "title": "反向：手动入口 8080",
+        "expected": "提示 HTTP-only 不能配对",
+        "actual": "提示存在=True",
+        "status": "passed",
+        "shot": "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08536\\http-only-limit-04-manual-8080.png"
+      },
+      {
+        "title": "边界：手动入口 80",
+        "expected": "同样拒绝",
+        "actual": "提示存在=True",
+        "status": "passed",
+        "shot": "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08536\\http-only-limit-05-manual-80.png"
+      }
+    ],
+    "shots": [
+      "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08536\\http-only-limit-01-insecure-card.png",
+      "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08536\\http-only-limit-02-disabled-button.png",
+      "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08536\\http-only-limit-03-click-blocked.png",
+      "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08536\\http-only-limit-04-manual-8080.png",
+      "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08536\\http-only-limit-05-manual-80.png"
+    ],
+    "passed": true
+  },
+  "T08537": {
+    "task": "T08537",
+    "name": "test-notification",
+    "steps": [
+      {
+        "title": "设置页渲染",
+        "expected": "存在「Windows 本地通知」开关与「测试通知」按钮",
+        "actual": "按钮=True",
+        "status": "passed",
+        "shot": null
+      },
+      {
+        "title": "通知开关初始状态",
+        "expected": "开关可读（aria-checked）",
+        "actual": "switch={'checked': 'true'}",
+        "status": "passed",
+        "shot": null
+      },
+      {
+        "title": "正向：开启状态发送测试通知",
+        "expected": "提示「已发送 Windows 本地通知。」",
+        "actual": "click={'ok': True, 'text': '测试通知'}, toast=已发送 Windows 本地通知。",
+        "status": "passed",
+        "shot": "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08537\\test-notification-01-notification-ok.png"
+      },
+      {
+        "title": "重复：再次发送",
+        "expected": "仍发送成功，无报错",
+        "actual": "toast=已发送 Windows 本地通知。",
+        "status": "passed",
+        "shot": "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08537\\test-notification-02-notification-repeat.png"
+      },
+      {
+        "title": "反向：关闭通知后发送",
+        "expected": "提示「系统通知已关闭；事件仍保留在事件中心。」",
+        "actual": "toast=系统通知已关闭；事件仍保留在事件中心。",
+        "status": "passed",
+        "shot": "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08537\\test-notification-03-notification-disabled.png"
+      },
+      {
+        "title": "审计留痕",
+        "expected": "测试通知写入审计（界面计数 +1；计数上限 100 时保持 100）",
+        "actual": "before=100, after=100",
+        "status": "passed",
+        "shot": "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08537\\test-notification-04-audit.png"
+      }
+    ],
+    "shots": [
+      "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08537\\test-notification-01-notification-ok.png",
+      "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08537\\test-notification-02-notification-repeat.png",
+      "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08537\\test-notification-03-notification-disabled.png",
+      "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08537\\test-notification-04-audit.png"
+    ],
+    "passed": true
+  },
+  "T08538": {
+    "task": "T08538",
+    "name": "diagnostics",
+    "steps": [
+      {
+        "title": "设置页渲染",
+        "expected": "存在「生成诊断摘要」按钮",
+        "actual": "按钮=True",
+        "status": "passed",
+        "shot": null
+      },
+      {
+        "title": "正向：生成脱敏诊断包",
+        "expected": "提示已生成并落地 txt 摘要，包含版本/平台/设备信息",
+        "actual": "click={'ok': True, 'text': '生成诊断摘要'}, toast=脱敏诊断包已生成，不含凭据、令牌或媒体文件。, file=C:\\Users\\hspcadmin\\Downloads\\quietsentry-diagnostics (2).txt",
+        "status": "passed",
+        "shot": "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08538\\diagnostics-01-generated.png"
+      },
+      {
+        "title": "安全：不含凭据/令牌",
+        "expected": "诊断摘要不出现配对码值、令牌、Bearer 头；并含「默认排除」声明",
+        "actual": "leak=[], 排除声明=True, 采样=# QuietSentry Console 脱敏诊断包 |  | ## 应用 | - 版本：0.1.0 | - 平台：Windows 10/11 x64 | - WebView：WebView2 | - 设备协议版本：QuietSentry-Android / HTTPS + MJPEG |  | ## 连接状态 | - 前门 |   - 地址：192.16",
+        "status": "passed",
+        "shot": null
+      },
+      {
+        "title": "重复：再次生成",
+        "expected": "第二次同样成功，内容结构一致",
+        "actual": "toast=脱敏诊断包已生成，不含凭据、令牌或媒体文件。, file=C:\\Users\\hspcadmin\\Downloads\\quietsentry-diagnostics (3).txt, new=True",
+        "status": "passed",
+        "shot": "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08538\\diagnostics-02-repeat.png"
+      },
+      {
+        "title": "边界：覆盖离线/异常设备状态",
+        "expected": "诊断摘要包含设备状态或错误码段",
+        "actual": "errBlock=True",
+        "status": "passed",
+        "shot": "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08538\\diagnostics-03-diagnostics-content.png"
+      }
+    ],
+    "shots": [
+      "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08538\\diagnostics-01-generated.png",
+      "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08538\\diagnostics-02-repeat.png",
+      "D:\\code\\otherProjects\\QuietSentry\\docs\\evidence\\t08538\\diagnostics-03-diagnostics-content.png"
+    ],
+    "passed": true
+  }
+}
