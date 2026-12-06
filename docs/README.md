@@ -10,6 +10,7 @@
 | [`PRD-QuietSentry.md`](PRD-QuietSentry.md) | Android 产品需求文档（Markdown，产品边界与 FR/NFR 基线） |
 | [`PRD-QuietSentry-PC.md`](PRD-QuietSentry-PC.md) | PC 控制台产品需求文档（Markdown，Windows 侧范围与验收基线） |
 | [`PRD-QuietSentry-PC-DEMO.html`](PRD-QuietSentry-PC-DEMO.html) | PC PRD 的单文件离线可视化 DEMO |
+| [`PRD-QuietSentry-AI-DEMO.html`](PRD-QuietSentry-AI-DEMO.html) | AI 增强 PRD 的单文件离线交互 DEMO（场景、对话、事件证据与配置） |
 | [`../store/fgs-demo/`](../store/fgs-demo/) | camera 前台服务审核演示视频与封面（商店 DEMO 资产） |
 | [`promo/`](promo/) | 朋友圈 / 社媒宣传图（`01`–`05`）与配套文案 `00-朋友圈文案.md`，`_src/` 为可重渲染的 HTML 源 |
 
@@ -26,6 +27,7 @@
 | [`09-构建产物与release目录.md`](09-构建产物与release目录.md) | `release/` 目录约定、构建脚本与产物布局 |
 | [`10-基础组件规范.md`](10-基础组件规范.md) | 颜色/尺寸 token、基础组件与无障碍规范 |
 | [`12-Tauri构建缓存换机手册.md`](12-Tauri构建缓存换机手册.md) | NSIS 缓存目录、镜像下载、SHA-256 校验与换机恢复 |
+| [`13-AI监控GitHub调研.md`](13-AI监控GitHub调研.md) | 7 个 GitHub AI 监控项目的架构、交互与取舍依据（2026-12-06） |
 | [`evidence/t06349-brand/quietsentry-brand.json`](evidence/t06349-brand/quietsentry-brand.json) | 品牌 token 包（颜色/字号/圆角/组件语义，供外部设计或皮肤复用） |
 
 ## 3 未实现 / 待验收 PRD
@@ -33,6 +35,7 @@
 | 文档 | 用途 |
 | --- | --- |
 | [`08-体验与UI优化PRD.md`](08-体验与UI优化PRD.md) | 当前体验需求、竞品依据与下一轮验收指标 |
+| [`14-AI增强PRD.md`](14-AI增强PRD.md) | AI 值守 P0/P1 范围、14 条 FR、规则 DSL、对话白名单、Console 架构与验收口径（v0.1 评审稿） |
 
 > 真正的未实现/待验收项，以 [`11-质量与验证记录.md`](11-质量与验证记录.md) §7 与 `docs/05` §1.1 为准。
 
@@ -51,7 +54,7 @@
 | T07025 | [`evidence/t07025/report-usb-link-2026-12-04.md`](evidence/t07025/report-usb-link-2026-12-04.md) | USB 调试 PC 端监控安卓全链路联调 |
 | T07048 | [`evidence/t07048/report-console-real-2026-12-04.md`](evidence/t07048/report-console-real-2026-12-04.md) | Console 接入 USB/MJPEG 真机监控链路 |
 | T07154 | [`evidence/t07154/report-1080p-heat-stop-2026-12-05.md`](evidence/t07154/report-1080p-heat-stop-2026-12-05.md)、[`report-720p-quality-soak-2026-12-05.md`](evidence/t07154/report-720p-quality-soak-2026-12-05.md)、[`report-wifi-reconnect-2026-12-05.md`](evidence/t07154/report-wifi-reconnect-2026-12-05.md) | 2h 长稳（1080p 热停 / 720p 通过）、画质档位、Wi-Fi 断开重连 |
-| T07155 | [`evidence/t07155/report-console-real-device-2026-12-05.md`](evidence/t07155/report-console-real-device-2026-12-05.md) | Console MJPEG 拉流、白屏与黑窗修复、真机联调 |
+| T07155 | [`evidence/t07155/report-console-real-device-2026-12-05.md`](evidence/t07155/report-console-real-device-2026-12-05.md)、[`report-480p-live-2026-12-06.md`](evidence/t07155/report-480p-live-2026-12-06.md) | Console MJPEG 拉流、白屏与黑窗修复、480p 录制/直播/并发/慢读回收、2h 长稳 |
 | T07197 | [`evidence/t07197/report-auto-degrade-2026-12-05.md`](evidence/t07197/report-auto-degrade-2026-12-05.md) | `quality=auto` 复验与三路并发送检 |
 | T07198 | [`evidence/t07198/report-connection-leak-2026-12-05.md`](evidence/t07198/report-connection-leak-2026-12-05.md) | 8443 连接泄漏与线程池耗尽修复 |
 

@@ -66,5 +66,6 @@ perf/__pycache__/
 # 被中断轮次的采样、临时导出与草稿属过程件，放 verify-output/ 或就地清理，不入库
 docs/**/_draft/
 docs/evidence/**/raw/
+docs/evidence/**/*.done
 docs/**/*.tmp
 docs/**/*.bak
