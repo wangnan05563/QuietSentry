@@ -57,6 +57,8 @@
 | T07155 | [`evidence/t07155/report-console-real-device-2026-12-05.md`](evidence/t07155/report-console-real-device-2026-12-05.md)、[`report-480p-live-2026-12-06.md`](evidence/t07155/report-480p-live-2026-12-06.md) | Console MJPEG 拉流、白屏与黑窗修复、480p 录制/直播/并发/慢读回收、2h 长稳 |
 | T07197 | [`evidence/t07197/report-auto-degrade-2026-12-05.md`](evidence/t07197/report-auto-degrade-2026-12-05.md) | `quality=auto` 复验与三路并发送检 |
 | T07198 | [`evidence/t07198/report-connection-leak-2026-12-05.md`](evidence/t07198/report-connection-leak-2026-12-05.md) | 8443 连接泄漏与线程池耗尽修复 |
+| T06928 | [`evidence/t06928/report-accept-loop-2026-12-07.md`](evidence/t06928/report-accept-loop-2026-12-07.md) | accept 循环瞬态断连重试：200 次 RST + Wi-Fi 3/3 恢复 |
+| T06931 | [`evidence/t06931/report-quality-comparison-2026-12-07.md`](evidence/t06931/report-quality-comparison-2026-12-07.md) | 1080p/720p 值守 CPU、温度、存储 10 分钟对比 |
 
 ## 6 文档维护规则
 

@@ -1,0 +1,28 @@
+{
+  "test": "T06928 accept-loop transient RST regression",
+  "at": "2026-12-07T00:51:11+08:00",
+  "device": "Samsung SM-G9980 R5CR716VVEM / Android 15",
+  "appVersion": "0.1.0-20261203.2",
+  "serverId": "73:CF:3F:5E:F4:97:B0:90",
+  "pidBefore": "25239",
+  "pidAfter": "25239",
+  "cycles": 200,
+  "connectFailures": 0,
+  "elapsedSec": 0.2,
+  "infoBeforeStatus": 200,
+  "infoAfterStatus": 200,
+  "modeBefore": "guard",
+  "modeAfter": "guard",
+  "infoLatencyMs": [
+    28.5,
+    28.5,
+    21.1,
+    19.0,
+    17.3,
+    20.2,
+    19.4,
+    24.5,
+    19.7,
+    20.1
+  ]
+}

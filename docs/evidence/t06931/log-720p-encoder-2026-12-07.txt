@@ -1,0 +1,3 @@
+T06931 720p 值守编码器实测（adb logcat ResourceManagerService，2026-12-07）
+
+12-07 01:24:23.092  1749 19610 I ResourceManagerService: getMediaResourceInfo (PID : 25239, clientID : -5476376669868576624, non-secure-codec/hw-video-codec:[]:1, 1280x720 (fps:30) - sw codec : no, encoder : yes componentName = c2.qti.avc.encoder bitrate = 12000000)
