@@ -118,7 +118,7 @@ class SettingsActivity : AppCompatActivity() {
         // 用户至少能确认“这台机器能录到多大”，而不是以为应用在偷偷降画质
         val lensSummary = findViewById<TextView>(R.id.settings_lens_summary)
         lensSummary.text = runCatching {
-            CameraCapabilities.describe(this).lineSequence().firstOrNull { it.isNotBlank() }
+            CameraCapabilities.describePrimary(this)
         }.getOrNull() ?: getString(R.string.settings_lens_unavailable)
 
         // 画质档位：越低越省热，2h 长稳推荐 720p；下一次开始值守生效
@@ -126,7 +126,12 @@ class SettingsActivity : AppCompatActivity() {
         renderQuality()
         qualityGroup.setOnCheckedChangeListener { _, checkedId ->
             if (renderingQuality) return@setOnCheckedChangeListener
-            RecordingQuality.set(this, RecordingQuality.fromViewId(checkedId))
+            val next = RecordingQuality.fromViewId(checkedId) ?: run {
+                // 未知 id 不写 prefs，也不假装选中了默认档
+                renderQuality()
+                return@setOnCheckedChangeListener
+            }
+            RecordingQuality.set(this, next)
             renderQualityHint()
         }
 
@@ -507,17 +512,27 @@ class SettingsActivity : AppCompatActivity() {
     private fun renderQuality() {
         val selected = RecordingQuality.selected(this)
         renderingQuality = true
-        qualityGroup.check(selected.viewId)
-        renderingQuality = false
+        try {
+            qualityGroup.check(selected.viewId)
+        } finally {
+            renderingQuality = false
+        }
         renderQualityHint()
     }
 
     private fun renderQualityHint() {
         val selected = RecordingQuality.selected(this)
-        findViewById<TextView>(R.id.settings_quality_hint).text = getString(
-            R.string.settings_quality_hint,
-            getString(selected.labelRes),
-        )
+        val negotiated = RecordingQuality.lastNegotiated(this)
+        val text = if (negotiated != null && negotiated != selected) {
+            getString(
+                R.string.settings_quality_negotiated,
+                getString(selected.labelRes),
+                getString(negotiated.labelRes),
+            )
+        } else {
+            getString(R.string.settings_quality_hint, getString(selected.labelRes))
+        }
+        findViewById<TextView>(R.id.settings_quality_hint).text = text
     }
 
     private fun renderLevel() {

@@ -5,32 +5,48 @@ import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.MediaRecorder
 import android.util.Size
+import androidx.camera.camera2.interop.Camera2CameraInfo
+import androidx.camera.core.CameraInfo
 import androidx.camera.core.CameraSelector
-import androidx.camera.video.FallbackStrategy
-import androidx.camera.video.Quality
+import androidx.camera.core.DynamicRange
 import androidx.camera.video.QualitySelector
 import androidx.camera.video.Recorder
 
 /**
  * 读系统真实能力而不是假设：旧设备的镜头组合与录制分辨率差异很大，
- * 后续画质档位要按这里的结果动态置灰，避免选了不支持的分辨率直接启动失败。
+ * 质量选择必须基于 CameraX 实际会绑定的那颗镜头，不能在这里另选一颗。
  */
 object CameraCapabilities {
 
-    /** 值守要绑定的那一颗镜头；maxRecordSize 为空表示系统没有暴露录制尺寸（极旧设备） */
-    data class Primary(val id: String, val facing: Int, val maxRecordSize: Size?)
+    /** 值守要绑定的那一颗镜头；maxRecordSize 只用于展示，质量判断以 cameraInfo 为准 */
+    data class Primary(
+        val id: String,
+        val facing: Int,
+        val maxRecordSize: Size?,
+        val cameraInfo: CameraInfo,
+    )
 
     /**
-     * 优先后置，其次前置，最后任意可用镜头。
-     * 不能直接绑 DEFAULT_BACK_CAMERA：只有前置镜头的旧平板会当场抛异常，
-     * 用户看到的却是“值守启动失败”，完全不知道该换设备还是换设置。
+     * 从 CameraX 已发现的镜头里优先后置，其次前置，最后任意可用镜头。
+     * 不直接使用 CameraManager.cameraIdList：后者可能包含 CameraX 不暴露的物理 id，
+     * 会造成“能力探测是一颗、实际绑定是另一颗”。也避免 DEFAULT_BACK_CAMERA 在多后置设备上
+     * 选到与 primary 不同的镜头。
      */
-    fun primary(context: Context): Primary? {
+    fun primary(context: Context, cameraInfos: List<CameraInfo>): Primary? {
+        if (cameraInfos.isEmpty()) return null
         val manager = cameraManager(context) ?: return null
-        val cameras = manager.cameraIdList.mapNotNull { id ->
+        val cameras = cameraInfos.mapNotNull { info ->
             runCatching {
-                val chars = manager.getCameraCharacteristics(id)
-                Primary(id, chars.get(CameraCharacteristics.LENS_FACING) ?: UNKNOWN_FACING, maxRecordSize(chars))
+                val id = Camera2CameraInfo.from(info).cameraId
+                val chars = runCatching { manager.getCameraCharacteristics(id) }.getOrNull()
+                Primary(
+                    id = id,
+                    facing = chars?.get(CameraCharacteristics.LENS_FACING)
+                        ?: info.lensFacing
+                        ?: UNKNOWN_FACING,
+                    maxRecordSize = chars?.let(::maxRecordSize),
+                    cameraInfo = info,
+                )
             }.getOrNull()
         }
         return cameras.firstOrNull { it.facing == CameraCharacteristics.LENS_FACING_BACK }
@@ -39,59 +55,75 @@ object CameraCapabilities {
     }
 
     /**
-     * 外接或朝向未知的镜头不能用默认后置选择器：那会绑到另一颗镜头甚至绑定失败，
-     * 只能按朝向精确匹配。
+     * 按 camera id 精确匹配，确保 cameraInfo、Recorder 和实际绑定是同一颗镜头。
+     * 朝向匹配不可靠：多后置/外接设备上可能同时匹配到多颗，CameraX 选哪颗并不由这里决定。
      */
-    fun selector(primary: Primary): CameraSelector = when (primary.facing) {
-        CameraCharacteristics.LENS_FACING_FRONT -> CameraSelector.DEFAULT_FRONT_CAMERA
-        CameraCharacteristics.LENS_FACING_BACK -> CameraSelector.DEFAULT_BACK_CAMERA
-        // 外接镜头不能用默认后置：那会绑到内置镜头，画面与用户预期完全不符
-        else -> CameraSelector.Builder().requireLensFacing(primary.facing).build()
-    }
+    fun selector(primary: Primary): CameraSelector =
+        CameraSelector.Builder()
+            .addCameraFilter { infos ->
+                infos.filter { Camera2CameraInfo.from(it).cameraId == primary.id }
+            }
+            .build()
 
     /**
-     * 用户选择的档位优先；不支持时按“同档 → 更低 → 更高”回退。
-     * 1080p 仍保留给需要清晰度的用户，但默认 720p，避免长稳时过早触发热保护。
+     * 只申请“同档或更低档”的画质，绝不因为低档不支持而自动升到更高档。
+     * 用户选 480p/720p 的目的是省热，静默升到 1080p 会直接违背这个目标。
+     * 返回 null 表示设备没有任何可用画质，由调用方给出明确提示。
      */
-    fun recorder(context: Context): Recorder.Builder {
-        val max = primary(context)?.maxRecordSize
-        val preferred = RecordingQuality.selected(context).cameraX
-        val ordered = when (preferred) {
-            Quality.SD -> listOf(Quality.SD, Quality.HD, Quality.FHD)
-            Quality.HD -> listOf(Quality.HD, Quality.SD, Quality.FHD)
-            else -> listOf(Quality.FHD, Quality.HD, Quality.SD)
-        }
-        val qualities = ordered.filter { quality ->
-            when (quality) {
-                Quality.FHD -> max == null || max.width >= 1920
-                Quality.HD -> max == null || max.width >= 1280
-                else -> max == null || max.width >= 640
-            }
-        }.ifEmpty { listOf(Quality.SD) }
-        return Recorder.Builder().setQualitySelector(
-            QualitySelector.fromOrderedList(
-                qualities,
-                FallbackStrategy.lowerQualityOrHigherThan(Quality.SD)
-            )
-        )
+    fun recorder(primary: Primary, selected: RecordingQuality): Recorder.Builder? {
+        val quality = negotiated(primary, selected) ?: return null
+        return Recorder.Builder().setQualitySelector(QualitySelector.from(quality.cameraX))
+    }
+
+    /** 与 recorder 使用同一套过滤规则，供设置页展示“实际会申请哪一档” */
+    fun negotiated(primary: Primary, selected: RecordingQuality): RecordingQuality? {
+        // 外接/虚拟相机可能没有 VideoCapabilities；探测失败按“不支持”处理，
+        // 不能让异常从 bindCamera 的 try 之前抛出去杀掉值守进程。
+        val supported = runCatching {
+            Recorder.getVideoCapabilities(primary.cameraInfo)
+                .getSupportedQualities(DynamicRange.SDR)
+        }.getOrDefault(emptyList())
+        val quality = selected.qualityOrder.firstOrNull { it in supported } ?: return null
+        return RecordingQuality.entries.firstOrNull { it.cameraX == quality }
     }
 
     fun describe(context: Context): String {
         val manager = cameraManager(context) ?: return "无法获取相机服务"
 
         return buildString {
-            for (id in manager.cameraIdList) {
-                val chars = manager.getCameraCharacteristics(id)
-                val facing = when (chars.get(CameraCharacteristics.LENS_FACING)) {
-                    CameraCharacteristics.LENS_FACING_BACK -> "后置"
-                    CameraCharacteristics.LENS_FACING_FRONT -> "前置"
-                    else -> "外部"
-                }
-                val maxSize = maxRecordSize(chars)
-
-                appendLine("镜头 $id · $facing · 最大录制 ${maxSize?.width ?: 0}x${maxSize?.height ?: 0}")
+            for (id in runCatching { manager.cameraIdList }.getOrDefault(emptyArray())) {
+                val chars = runCatching { manager.getCameraCharacteristics(id) }.getOrNull() ?: continue
+                appendLine(describeLens(id, chars))
             }
         }.trim()
+    }
+
+    /**
+     * 设置页展示“值守会优先用哪颗”：与 primary 的优先后置规则一致。
+     * 真正的绑定仍以 CameraX 可用列表为准，所以文案要保留“实际由设备可用性决定”。
+     */
+    fun describePrimary(context: Context): String? {
+        val manager = cameraManager(context) ?: return null
+        val ids = runCatching { manager.cameraIdList }.getOrDefault(emptyArray())
+        val candidates = ids.mapNotNull { id ->
+            runCatching { manager.getCameraCharacteristics(id) }.getOrNull()?.let { id to it }
+        }
+        val chosen = candidates.firstOrNull {
+            it.second.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK
+        } ?: candidates.firstOrNull {
+            it.second.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_FRONT
+        } ?: candidates.firstOrNull()
+        return chosen?.let { (id, chars) -> describeLens(id, chars) }
+    }
+
+    private fun describeLens(id: String, chars: CameraCharacteristics): String {
+        val facing = when (chars.get(CameraCharacteristics.LENS_FACING)) {
+            CameraCharacteristics.LENS_FACING_BACK -> "后置"
+            CameraCharacteristics.LENS_FACING_FRONT -> "前置"
+            else -> "外部"
+        }
+        val maxSize = maxRecordSize(chars)
+        return "镜头 $id · $facing · 最大录制 ${maxSize?.width ?: 0}x${maxSize?.height ?: 0}"
     }
 
     private fun cameraManager(context: Context): CameraManager? =

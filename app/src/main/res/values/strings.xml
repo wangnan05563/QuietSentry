@@ -19,6 +19,7 @@
     <string name="camera_retrying">相机暂不可用，正在重试（%1$d/%2$d）</string>
     <string name="camera_missing_title">静哨 · 无法进入值守</string>
     <string name="camera_missing">本机没有可用相机，值守无法启动；可改用黑屏记录模式</string>
+    <string name="camera_quality_unsupported">当前相机不支持所选录制画质（%1$s），请在设置中选择更低或设备支持的档位</string>
     <string name="segment_error">分片录制中断：错误码 %1$d</string>
     <string name="segment_storage_full">存储空间不足，已停止值守</string>
     <string name="segment_storage_full_hint">请清理设备存储或调低保留天数后重新开始值守。</string>
@@ -54,13 +55,14 @@
     <!-- 设置页第一个分组：设计文档要求「镜头与画质」排最前，MVP 仅展示只读能力 -->
     <string name="settings_section_lens">镜头与画质</string>
     <string name="settings_lens_reading">正在读取相机能力…</string>
-    <string name="settings_lens_hint">值守固定使用主摄；录制分辨率在所选档位内按设备能力回退。</string>
+    <string name="settings_lens_hint">值守优先后置镜头；实际镜头由设备可用性决定。录制分辨率只会在所选档位或更低档内选择，不会静默升档。</string>
     <string name="settings_lens_unavailable">未检测到可用相机</string>
     <string name="settings_section_quality">录制画质</string>
     <string name="settings_quality_fhd">1080p · 最清晰</string>
     <string name="settings_quality_hd">720p · 推荐</string>
     <string name="settings_quality_sd">480p · 最省热</string>
-    <string name="settings_quality_hint">当前：%1$s。画质越低发热越小；变更会在下一次开始值守时生效。</string>
+    <string name="settings_quality_hint">已选择：%1$s。实际分辨率以设备协商结果为准；画质越低发热越小；变更会在下一次开始值守时生效。</string>
+    <string name="settings_quality_negotiated">已选择：%1$s；上次值守实际申请：%2$s。变更会在下一次开始值守时生效。</string>
     <!-- 预览面是纯画面，读屏用户与 UI 自动化都拿不到任何语义，补一句说明 -->
     <string name="preview_desc">摄像头实时预览，用于调整值守拍摄角度</string>
     <string name="scan_preview_desc">扫码取景框，对准摄像头端配对与设备页上的二维码</string>

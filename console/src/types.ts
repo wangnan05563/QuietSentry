@@ -11,6 +11,9 @@ export type DeviceState =
 
 export type SceneKind = "door" | "garage" | "yard" | "room";
 
+/** main/sub 为固定码流；auto 由设备端主码流起手、写入过慢时单向降级。 */
+export type StreamKind = "main" | "sub" | "auto";
+
 export interface Device {
   id: number;
   name: string;
@@ -22,7 +25,7 @@ export interface Device {
   resolution: string;
   fps: number;
   latency: string;
-  stream: "main" | "sub";
+  stream: StreamKind;
   scene: SceneKind;
   authorizedCount: number;
   fingerprint?: string;

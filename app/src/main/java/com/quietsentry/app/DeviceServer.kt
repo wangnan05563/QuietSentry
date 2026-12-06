@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
+import android.os.SystemClock
 import android.os.StatFs
 import android.util.Base64
 import android.util.Log
@@ -24,6 +25,8 @@ import java.net.URLDecoder
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -62,6 +65,12 @@ class DeviceServer(
 
     /** 正在推流的直播连接；用于区分「真在看」与「已断开但写失败尚未回收」的僵尸连接 */
     private val liveSockets = ConcurrentHashMap.newKeySet<Socket>()
+
+    /** 每路直播最后一次成功写帧的单调时刻；慢读/半开连接由它判定，不再用带外数据探测 */
+    private val liveLastWrite = ConcurrentHashMap<Socket, Long>()
+
+    /** 定时回收写不动的直播连接：阻塞在 write() 的线程没有别的机会发现对端已死 */
+    private var liveReaper: java.util.concurrent.ScheduledExecutorService? = null
 
     @Volatile
     private var running = false
@@ -122,6 +131,16 @@ class DeviceServer(
             }
             Log.i(TAG, "tls listening on $chosenTls")
         }.onFailure { Log.w(TAG, "tls unavailable, http only", it) }
+        liveReaper = Executors.newSingleThreadScheduledExecutor { runnable ->
+            Thread(runnable, "live-reaper").apply { isDaemon = true }
+        }.also { reaper ->
+            reaper.scheduleAtFixedRate(
+                { reapStalledLiveSockets() },
+                LIVE_REAP_INTERVAL_MS,
+                LIVE_REAP_INTERVAL_MS,
+                TimeUnit.MILLISECONDS,
+            )
+        }
         return chosen
     }
 
@@ -136,6 +155,9 @@ class DeviceServer(
         clients.forEach { runCatching { it.close() } }
         clients.clear()
         thirdParty.clear()
+        liveLastWrite.clear()
+        liveReaper?.shutdownNow()
+        liveReaper = null
         pool.shutdownNow()
     }
 
@@ -175,16 +197,23 @@ class DeviceServer(
                 runCatching { client.close() }
                 continue
             }
-            pool.execute {
-                try {
-                    handle(client)
-                } catch (e: Exception) {
-                    Log.w(TAG, "request failed", e)
-                } finally {
-                    clients -= client
-                    thirdParty -= client
-                    runCatching { client.close() }
+            try {
+                pool.execute {
+                    try {
+                        handle(client)
+                    } catch (e: Exception) {
+                        Log.w(TAG, "request failed", e)
+                    } finally {
+                        clients -= client
+                        thirdParty -= client
+                        runCatching { client.close() }
+                    }
                 }
+            } catch (e: RejectedExecutionException) {
+                // stop() 与 accept 竞争时线程池可能已关闭；必须在这里收尾，否则 client 会泄漏且 accept 线程退出
+                clients -= client
+                Log.w(TAG, "connection rejected", e)
+                runCatching { client.close() }
             }
         }
     }
@@ -495,13 +524,17 @@ class DeviceServer(
                 writeFrame(out, cached.second)
                 session.lastSequence = cached.first
                 out.flush()
+                liveLastWrite[socket] = SystemClock.elapsedRealtime()
             }
             pumpFrames(socket, out, session)
         } catch (e: IOException) {
             // 观看端主动断开是最常见的结束方式，不当作错误
         } finally {
-            // 用 remove 的返回值保证只回收一次：admit 阶段可能已把僵尸连接移出集合
-            if (liveSockets.remove(socket)) viewers.decrementAndGet()
+            // 用 remove 的返回值保证只回收一次：admit/reaper 可能已把僵尸连接移出集合
+            if (liveSockets.remove(socket)) {
+                liveLastWrite.remove(socket)
+                viewers.decrementAndGet()
+            }
         }
     }
 
@@ -509,26 +542,21 @@ class DeviceServer(
     private fun admitViewer(socket: Socket, out: OutputStream): Boolean {
         if (viewers.incrementAndGet() <= MAX_VIEWERS) {
             liveSockets += socket
+            liveLastWrite[socket] = SystemClock.elapsedRealtime()
             return true
         }
         viewers.decrementAndGet()
-        // 超限时先剔除「已断开但还没被写失败回收」的连接：观看端快速切换画质/重连时，
-        // 旧连接的 TCP 已经断开，服务端却要等下一次写帧失败才回收，这中间会误报“并发已满”。
-        // 只探测并清理真正断开的连接，绝不能踢掉仍在观看的人。
-        val dead = liveSockets.filter { it !== socket && !isSocketAlive(it) }
-        if (dead.isNotEmpty()) {
-            dead.forEach { stale ->
-                if (liveSockets.remove(stale)) viewers.decrementAndGet()
-                runCatching { stale.close() }
-            }
-            // 等被关闭连接的工作线程走完 finally，再复核一次名额
-            Thread.sleep(50)
-            if (viewers.incrementAndGet() <= MAX_VIEWERS) {
-                liveSockets += socket
-                return true
-            }
-            viewers.decrementAndGet()
+        // 超限时先回收「写不动/已断开」的连接。不能用 sendUrgentData：TLS 连接不支持带外数据，
+        // 会把仍在观看的 SSLSocket 误判为死亡；lastWrite 由实际写帧路径维护，对 TLS 同样成立。
+        reapStalledLiveSockets()
+        // 回收动作与工作线程 finally 有竞态，等它们把名额真正还回来再复核
+        Thread.sleep(50)
+        if (viewers.incrementAndGet() <= MAX_VIEWERS) {
+            liveSockets += socket
+            liveLastWrite[socket] = SystemClock.elapsedRealtime()
+            return true
         }
+        viewers.decrementAndGet()
         respond(
             out,
             429,
@@ -538,14 +566,22 @@ class DeviceServer(
     }
 
     /**
-     * TCP 层存活探测：对端已断开时 sendUrgentData 会抛异常，仍在线则只多发 1 字节带外数据。
-     * 注意对端刚发 FIN 时第一次写往往仍成功（数据被对端内核丢弃），必须间隔后再写一次，
-     * 第二次才会因 RST 失败——单次探测会把「已关闭」误判成「只是空闲」。
+     * 关闭超过阈值没有成功写帧的直播连接。
+     * 慢读客户端会让 write() 永久阻塞，读探测和 OOB 都救不了；只有从外部 close 才能让写线程退出。
+     * 正常空闲由 pumpFrames 的 5 秒 idle 自行收尾，这里的阈值更宽，避免误杀刚开始推流的连接。
      */
-    private fun isSocketAlive(socket: Socket): Boolean {
-        if (!runCatching { socket.sendUrgentData(0) }.isSuccess) return false
-        Thread.sleep(20)
-        return runCatching { socket.sendUrgentData(0) }.isSuccess
+    private fun reapStalledLiveSockets() {
+        val now = SystemClock.elapsedRealtime()
+        val stale = liveSockets.filter { socket ->
+            now - (liveLastWrite[socket] ?: now) > LIVE_STALE_MS
+        }
+        stale.forEach { socket ->
+            if (liveSockets.remove(socket)) {
+                liveLastWrite.remove(socket)
+                viewers.decrementAndGet()
+            }
+            runCatching { socket.close() }
+        }
     }
 
     private fun writeStreamHead(out: OutputStream) {
@@ -580,6 +616,7 @@ class DeviceServer(
             writeFrame(out, next.second)
             session.lastSequence = next.first
             out.flush()
+            liveLastWrite[socket] = SystemClock.elapsedRealtime()
             // 一帧 JPEG 在局域网通常 <10ms；超过 300ms 说明链路已经跟不上主码流。
             // 只降不升：回升会与降级反复抖动，画面反而更卡
             if (session.auto && session.main && (System.nanoTime() - writeStart) / 1_000_000 >= DEGRADE_WRITE_MS) {
@@ -1238,6 +1275,10 @@ class DeviceServer(
 
         /** 连续 5 个空窗（5 秒）无新帧即关闭直播连接，让观看端落到“设备未在直播” */
         private const val LIVE_IDLE_TICKS = 5
+
+        /** 超过该时长没有成功写帧即视为慢读/半开连接，由 reaper 主动 close，避免写线程永久阻塞 */
+        private const val LIVE_STALE_MS = 8_000L
+        private const val LIVE_REAP_INTERVAL_MS = 1_000L
 
         /** 直播空闲时探测对端是否已断开的读超时；只用于发现 FIN，不等待业务数据 */
         private const val PEER_PROBE_TIMEOUT_MS = 50

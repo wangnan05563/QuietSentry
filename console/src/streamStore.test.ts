@@ -1,17 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { fallbackStream, streamProfile } from "./streamStore";
+import { buildMjpegEndpoint, fallbackStream, streamProfile } from "./streamStore";
 
-describe("T06715 主/子码流", () => {
-  it("主码流为 720p25，子码流为 480p15", () => {
-    expect(streamProfile("main").resolution).toBe("1280×720");
-    expect(streamProfile("main").fps).toBe(25);
-    expect(streamProfile("sub").resolution).toBe("640×480");
-    expect(streamProfile("sub").fps).toBe(15);
+describe("主/子/自动码流", () => {
+  it("主码流为 640x480，子码流为 320x240（MJPEG 分析帧口径）", () => {
+    expect(streamProfile("main").resolution).toBe("640×480");
+    expect(streamProfile("sub").resolution).toBe("320×240");
+    expect(streamProfile("auto").label).toBe("自动码流");
   });
 
   it("主码流首帧失败回退子码流", () => {
     expect(fallbackStream("main", true)).toBe("sub");
     expect(fallbackStream("main", false)).toBe("main");
     expect(fallbackStream("sub", true)).toBe("sub");
+    expect(fallbackStream("auto", true)).toBe("auto");
+  });
+
+  it("MJPEG 端点走设备实际存在的 /api/live", () => {
+    expect(buildMjpegEndpoint("192.168.1.10", 8443, "auto").url).toBe(
+      "https://192.168.1.10:8443/api/live?quality=auto",
+    );
   });
 });

@@ -1,9 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { hasTauriRuntime } from "./auditStore";
+import type { StreamKind } from "./types";
 
-/** main/sub 为固定码流；auto 由设备端按写入速度单向降级（热降载时 sub 可能无帧）。 */
-export type StreamKind = "main" | "sub" | "auto";
+export type { StreamKind } from "./types";
 
 export type RealStreamState = "connecting" | "streaming" | "reconnecting" | "failed" | "stopped";
 

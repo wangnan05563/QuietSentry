@@ -114,6 +114,9 @@ class CaptureService : LifecycleService() {
     /** 最近一次绑定成功时刻：自身 unbindAll→bind 也会收到可用性回调，用它过滤自己造成的噪音 */
     private var lastBindAtMs = 0L
 
+    /** 本次值守开始时快照的画质；重绑相机继续沿用，避免中途改设置导致录制档位跳变 */
+    private var guardQuality = RecordingQuality.DEFAULT
+
     private var soundDetector: SoundDetector? = null
     private var recording: Recording? = null
     private var running = false
@@ -213,6 +216,8 @@ class CaptureService : LifecycleService() {
         keepStandbyAfterStop = false
         running = true
         isRunning = true
+        // 档位只在“开始这次值守”时确定；下面相机被抢占后的重绑不能把中途修改提前带进来
+        guardQuality = RecordingQuality.selected(this)
         // 标记仍是“值守中”说明上次是被杀或设备重启：这就是被杀检测的证据，先记账再继续采集
         if (GuardState.isActive(this)) {
             val count = GuardState.crashCount(this) + 1
@@ -272,13 +277,21 @@ class CaptureService : LifecycleService() {
         val active = recording
         recording = null
         active?.stop()
-        val primary = CameraCapabilities.primary(this)
+        val primary = CameraCapabilities.primary(this, cameraProvider.availableCameraInfos)
         if (primary == null) {
             reportCameraMissing()
             return
         }
         watchCamera(primary.id)
-        val capture = VideoCapture.withOutput(CameraCapabilities.recorder(this).build())
+        val recorderBuilder = CameraCapabilities.recorder(primary, guardQuality)
+        if (recorderBuilder == null) {
+            reportQualityUnsupported()
+            return
+        }
+        CameraCapabilities.negotiated(primary, guardQuality)?.let {
+            RecordingQuality.recordNegotiated(this, it)
+        }
+        val capture = VideoCapture.withOutput(recorderBuilder.build())
         videoCapture = capture
         // 检测前的算力探测（W26）：低端机降分辨率并隔帧送检，避免检测本身成为耗电主因
         val detection = DetectionProfile.of(this)
@@ -318,6 +331,19 @@ class CaptureService : LifecycleService() {
     private fun reportCameraMissing() {
         updateNotification(getString(R.string.camera_missing))
         notifier.showGuardNote(getString(R.string.camera_missing_title), getString(R.string.camera_missing))
+        running = false
+        isRunning = false
+        markGuardActive(false)
+    }
+
+    /** 所选档位在真实相机上没有可用编码档：明确提示换档，不能静默改用更高画质 */
+    private fun reportQualityUnsupported() {
+        val message = getString(
+            R.string.camera_quality_unsupported,
+            getString(guardQuality.labelRes),
+        )
+        updateNotification(message)
+        notifier.showGuardNote(getString(R.string.camera_missing_title), message)
         running = false
         isRunning = false
         markGuardActive(false)

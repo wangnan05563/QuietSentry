@@ -64,7 +64,10 @@ function loadSavedRealDevices(): Device[] {
         resolution: "真机 JPEG",
         fps: 1,
         latency: "等待连接",
-        stream: "sub" as const,
+        // 旧记录没有 stream 时用 auto：热降载下固定 sub 会“连上但无帧”。
+        stream: item.stream === "main" || item.stream === "sub" || item.stream === "auto"
+          ? item.stream
+          : "auto",
         scene: "room" as const,
         authorizedCount: Number(item.authorizedCount) || 1,
         fingerprint: item.fingerprint,
@@ -91,6 +94,7 @@ function saveRealDevices(devices: Device[]) {
         host: device.host,
         port: device.port,
         role: device.role,
+        stream: device.stream,
         authorizedCount: device.authorizedCount,
         fingerprint: device.fingerprint,
         thermal: device.thermal,
@@ -297,7 +301,7 @@ export default function App() {
   // 未在拉流时降级为「状态轮询 + 快照兜底」，两者互不阻塞。
   const realDeviceKey = devices
     .filter((device) => device.real)
-    .map((device) => `${device.id}:${device.host}:${device.port}:${device.stream}`)
+    .map((device) => `${device.id}:${device.host}:${device.port}`)
     .join("|");
 
   useEffect(() => {
@@ -372,9 +376,8 @@ export default function App() {
     })();
 
     for (const device of realDevices) {
-      // auto：设备端起手主码流、写不动再降级。固定 sub 在热降载时会停止产帧，
-      // 表现为「连上了但一直没有帧」，只能靠快照兜底。
-      void startRealDeviceStream(device.host, device.port, "auto").catch(() => {
+      // 尊重每台设备保存的 main/sub/auto；auto 由设备端起手主码流、写不动再降级。
+      void startRealDeviceStream(device.host, device.port, device.stream).catch(() => {
         const key = realDeviceStreamKey(device.host, device.port);
         streamStatesRef.current = { ...streamStatesRef.current, [key]: "failed" };
         setStreamStates((current) => ({ ...current, [key]: "failed" }));
@@ -578,21 +581,34 @@ export default function App() {
   };
 
   const handleStreamToggle = (device: Device) => {
-    const next = device.stream === "main" ? "sub" : "main";
+    // auto 是显式状态，不再用“非 main 即 sub”的二态猜测；用户可在自动/主/子之间循环。
+    const next = device.stream === "auto" ? "main" : device.stream === "main" ? "sub" : "auto";
     const profile = streamProfile(next);
     setDevices((current) =>
       current.map((item) => (item.id === device.id ? { ...item, stream: next } : item)),
     );
-    showToast(
-      `${device.name}：已切换${profile.label} ${profile.resolution}@${profile.fps}fps；MJPEG 端点同步更新，主码流失败时回退子码流。`,
-    );
-    pushAudit(`切换码流 · ${device.name}`, `${profile.label} ${profile.resolution}`);
+    // Rust 注册表按 host:port 去重：不先停止会直接返回 Ok，旧码流继续跑。
+    if (device.real && hasTauriRuntime()) {
+      const key = realDeviceStreamKey(device.host, device.port);
+      streamStatesRef.current = { ...streamStatesRef.current, [key]: "connecting" };
+      void stopRealDeviceStream(device.host, device.port)
+        .then(() => startRealDeviceStream(device.host, device.port, next))
+        .catch(() => {
+          streamStatesRef.current = { ...streamStatesRef.current, [key]: "failed" };
+          setStreamStates((current) => ({ ...current, [key]: "failed" }));
+        });
+    }
+    const detail = next === "auto"
+      ? "主码流起手，写入过慢时自动降子码流"
+      : `${profile.resolution}@${profile.fps}fps`;
+    showToast(`${device.name}：已切换${profile.label}（${detail}）；MJPEG 端点同步更新。`);
+    pushAudit(`切换码流 · ${device.name}`, `${profile.label} ${detail}`);
   };
 
   const handleStreamEndpoint = (device: Device) => {
     try {
       const endpoint = buildMjpegEndpoint(device.host, device.port, device.stream);
-      showToast(`${device.name}：${endpoint.url}（HTTPS · MJPEG，证书 pin 通过后播放）`);
+      showToast(`${device.name}：${endpoint.url}（HTTPS · MJPEG；请求需带 x-auth-token）`);
       pushAudit(`查看 MJPEG 端点 · ${device.name}`, endpoint.url);
     } catch (error) {
       showToast(`${device.name}：${error instanceof Error ? error.message : String(error)}`);
@@ -698,7 +714,7 @@ export default function App() {
       resolution: "真机 JPEG",
       fps: 1,
       latency: `${Math.round(performance.now() - started)} ms`,
-      stream: "sub",
+      stream: "auto",
       scene: "room",
       authorizedCount: result.status.grants,
       fingerprint: result.fingerprint,
@@ -1486,7 +1502,7 @@ function CameraCard({
               </button>
             )}
             <button className="mini-button" type="button" onClick={() => onStream(device)} disabled={offline}>
-              {device.stream === "sub" ? "切主码流" : "切子码流"}
+              切换码流
             </button>
           </div>
         </div>
@@ -1495,7 +1511,7 @@ function CameraCard({
         <span className={`status-dot ${offline ? "off" : ""}`} />
         {device.real
           ? `真机 ${device.frameSource === "stream" ? "/api/live" : "/api/snapshot"} · ${device.deviceMode ?? "unknown"} · ${realLive ? (device.frameSource === "stream" ? `实时流 ${device.streamFps ? device.streamFps.toFixed(1) + " fps" : ""}` : "实时快照") : "缓存帧"}`
-          : offline ? "仅缓存帧" : `${device.stream === "sub" ? "子码流" : "主码流"} · ${device.securityMode === "https-pinned" ? "HTTPS + pin" : "HTTP-only"}`}
+          : offline ? "仅缓存帧" : `${profile.label} · ${device.securityMode === "https-pinned" ? "HTTPS + pin" : "HTTP-only"}`}
         {device.fingerprint ? (
           <span className={`fingerprint-line ${device.fingerprintVerified ? "verified" : ""}`} title={device.fingerprint}>
             指纹 {device.fingerprintVerified ? "已核对" : "待核对"} · {device.fingerprint.slice(0, 19)}…
@@ -1744,7 +1760,7 @@ function DevicesPage({
                 </div>
                 <div>
                   <span>码流</span>
-                  <strong>{device.stream === "sub" ? "子码流 · MJPEG" : "主码流 · MJPEG"}</strong>
+                  <strong>{streamProfile(device.stream).label} · MJPEG</strong>
                 </div>
                 <div>
                   <span>授权身份</span>

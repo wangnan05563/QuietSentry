@@ -38,7 +38,7 @@
 - 端口转发：
   - `adb -s R5CR716VVEM forward tcp:18444 tcp:8443`
   - `adb -s R5CR716VVEM forward tcp:18446 tcp:8080`
-- 有效设备凭据（member token）：`<member-token-已从文档移除>`。**2026-12-05 14:06 更正**：该 token 在 14:04 覆盖安装后仍有效；此前“令牌轮换/401”是测试请求误用了 `Authorization: Basic`，设备端 `/api/status` 只认 `x-auth-token`。改用 `-H 'x-auth-token: …'` 后同一 token 返回 200。**安全处理**：凭据不得写入证据文件；需在设备端用 `/api/leave` 撤销该 member 授权，撤销前视同已泄露。
+- 有效设备凭据（member token）：`<member-token-已从文档移除>`。**2026-12-05 14:06 更正**：该 token 在 14:04 覆盖安装后仍有效；此前“令牌轮换/401”是测试请求误用了 `Authorization: Basic`，设备端 `/api/status` 只认 `x-auth-token`。改用 `-H 'x-auth-token: …'` 后同一 token 返回 200。**安全处理**：凭据不得写入证据文件；2026-12-06 复核时应用为 23:31 全新安装，`/api/info` 返回 `hasOwner=false`、配对库为空，该旧 member token 已不可用。
 - `/api/status`（2026-12-05 12:01 左右）：
   `mode=guard, thermal=0, throttled=false, storageFreeMb≈19.8GB, live=true, watching=1, grants=3`。
 - `/api/events?limit=3`：id 80–82，type=sound，`hasClip=true`，`since` 增量正常。
