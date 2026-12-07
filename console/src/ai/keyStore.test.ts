@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   MemoryVault,
+  TauriVault,
   UnavailableVault,
   credentialTarget,
   hasModelKey,
@@ -50,5 +51,42 @@ describe("密钥存储契约", () => {
     const vault = new UnavailableVault();
     await expect(storeModelKey(vault, "cloud-a", "sk-live-abcdef1234567890")).rejects.toThrow(/DPAPI/);
     expect(await vault.has("anything")).toBe(false);
+  });
+});
+
+describe("Tauri Credential Manager 适配", () => {
+  it("只把模型标识与密钥交给 Rust，不在前端回读密钥", async () => {
+    const calls: Array<{ command: string; args: Record<string, unknown> }> = [];
+    const vault = new TauriVault(async (command, args = {}) => {
+      calls.push({ command, args });
+      if (command === "ai_key_status") return { present: true, backend: "windows-credential-manager" };
+      if (command === "ai_key_store") return { present: true, backend: "windows-credential-manager" };
+      return true;
+    });
+
+    await storeModelKey(vault, "cloud-a", "sk-live-abcdef1234567890");
+    expect(calls[0]).toEqual({
+      command: "ai_key_store",
+      args: { modelId: "cloud-a", key: "sk-live-abcdef1234567890" },
+    });
+    expect(await hasModelKey(vault, "cloud-a")).toBe(true);
+    expect(calls[1]).toEqual({ command: "ai_key_status", args: { modelId: "cloud-a" } });
+    expect(await removeModelKey(vault, "cloud-a")).toBe(true);
+    expect(calls[2]).toEqual({ command: "ai_key_remove", args: { modelId: "cloud-a" } });
+  });
+
+  it("拒绝绕过 credentialTarget 的任意 target", async () => {
+    let invoked = false;
+    const vault = new TauriVault(async () => {
+      invoked = true;
+      return true;
+    });
+    await expect(vault.set("Other/ai/key", "sk-live-abcdef1234567890")).rejects.toThrow(/QuietSentry\/ai/);
+    expect(invoked).toBe(false);
+  });
+
+  it("Rust 未确认写入时显式失败", async () => {
+    const vault = new TauriVault(async () => ({ present: false }));
+    await expect(storeModelKey(vault, "cloud-a", "sk-live-abcdef1234567890")).rejects.toThrow(/未确认/);
   });
 });

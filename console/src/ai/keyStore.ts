@@ -79,3 +79,48 @@ export class UnavailableVault implements SecretVault {
     return false;
   }
 }
+
+type InvokeFn = (command: string, args?: Record<string, unknown>) => Promise<unknown>;
+
+function modelIdFromTarget(name: string): string {
+  if (!name.startsWith(AI_KEY_PREFIX)) {
+    throw new Error("AI 密钥 target 必须以 QuietSentry/ai/ 开头");
+  }
+  const modelId = name.slice(AI_KEY_PREFIX.length);
+  // 复用 credentialTarget 的白名单校验，防止把任意 target 传给 Rust。
+  credentialTarget(modelId);
+  return modelId;
+}
+
+/** Rust core 的 Windows Credential Manager 适配；密钥只经 IPC 写入，不回读渲染层。 */
+export class TauriVault implements SecretVault {
+  constructor(private readonly invokeImpl?: InvokeFn) {}
+
+  private invoke(command: string, args: Record<string, unknown>): Promise<unknown> {
+    if (this.invokeImpl) return this.invokeImpl(command, args);
+    return import("@tauri-apps/api/core").then(({ invoke }) => invoke(command, args));
+  }
+
+  async set(name: string, value: string): Promise<void> {
+    const modelId = modelIdFromTarget(name);
+    const result = (await this.invoke("ai_key_store", { modelId, key: value })) as { present?: boolean };
+    if (!result?.present) throw new Error("Windows Credential Manager 未确认密钥写入");
+  }
+
+  async has(name: string): Promise<boolean> {
+    const modelId = modelIdFromTarget(name);
+    const result = (await this.invoke("ai_key_status", { modelId })) as { present?: boolean };
+    return Boolean(result?.present);
+  }
+
+  async remove(name: string): Promise<boolean> {
+    const modelId = modelIdFromTarget(name);
+    return Boolean(await this.invoke("ai_key_remove", { modelId }));
+  }
+}
+
+/** 仅 Tauri 运行时启用；浏览器预览显式失败，避免把密钥落进 localStorage。 */
+export function createDefaultVault(): SecretVault {
+  if (typeof window !== "undefined" && "__TAURI_INTERNALS__" in window) return new TauriVault();
+  return new UnavailableVault();
+}

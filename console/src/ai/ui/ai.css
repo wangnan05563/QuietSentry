@@ -121,6 +121,20 @@
   }
 }
 
+.ai-key-status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0 12px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.ai-key-settings .field {
+  margin-top: 10px;
+}
+
 .ai-status {
   display: flex;
   align-items: center;

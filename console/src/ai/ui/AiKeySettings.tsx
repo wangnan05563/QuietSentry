@@ -1,0 +1,112 @@
+import { useEffect, useState } from "react";
+import { createDefaultVault, hasModelKey, removeModelKey, storeModelKey, validateAiKey } from "../keyStore";
+
+type KeyState = "checking" | "present" | "missing";
+
+/** 设置页 AI 密钥：只写入 Windows Credential Manager，不回读明文。 */
+export function AiKeySettings() {
+  const [vault] = useState(() => createDefaultVault());
+  const [modelId, setModelId] = useState("local-vlm");
+  const [key, setKey] = useState("");
+  const [state, setState] = useState<KeyState>("checking");
+  const [message, setMessage] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const refresh = async () => {
+    try {
+      const present = await hasModelKey(vault, modelId.trim());
+      setState(present ? "present" : "missing");
+      setMessage((current) => (current?.startsWith("读取失败") ? null : current));
+    } catch (error) {
+      setState("missing");
+      setMessage(`读取失败：${error instanceof Error ? error.message : String(error)}`);
+    }
+  };
+
+  useEffect(() => {
+    setState("checking");
+    void refresh();
+    // modelId 改变时只刷新状态，不触碰已输入密钥。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [modelId]);
+
+  const save = async () => {
+    const check = validateAiKey(key);
+    if (!check.ok) {
+      setMessage(check.reason ?? "密钥不合法");
+      return;
+    }
+    setBusy(true);
+    try {
+      await storeModelKey(vault, modelId.trim(), key);
+      setKey("");
+      setState("present");
+      setMessage("已写入 Windows Credential Manager；密钥不会进入日志或 SQLite。");
+    } catch (error) {
+      setMessage(`保存失败：${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async () => {
+    setBusy(true);
+    try {
+      const removed = await removeModelKey(vault, modelId.trim());
+      setState("missing");
+      setMessage(removed ? "已删除该模型的密钥。" : "该模型没有已保存的密钥。");
+    } catch (error) {
+      setMessage(`删除失败：${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="panel settings-card ai-key-settings" aria-labelledby="aiKeySettingsTitle">
+      <h2 id="aiKeySettingsTitle">AI 模型密钥</h2>
+      <p>密钥只写入 Windows Credential Manager / DPAPI，不写 localStorage、SQLite、日志或崩溃报告。</p>
+      <div className="ai-key-status" role="status" aria-live="polite">
+        <span className={`badge ${state === "present" ? "ok" : state === "checking" ? "" : "warn"}`}>
+          {state === "present" ? "已安全保存" : state === "checking" ? "检查中" : "未配置"}
+        </span>
+        <span>模型：{modelId.trim() || "未填写"}</span>
+      </div>
+      <label className="field">
+        <span>模型标识</span>
+        <input
+          className="input"
+          value={modelId}
+          onChange={(event) => setModelId(event.target.value)}
+          placeholder="local-vlm"
+          autoComplete="off"
+        />
+      </label>
+      <label className="field">
+        <span>API Key</span>
+        <input
+          className="input"
+          type="password"
+          value={key}
+          onChange={(event) => setKey(event.target.value)}
+          placeholder="保存后输入框会清空"
+          autoComplete="off"
+        />
+      </label>
+      <div className="dialog-actions start">
+        <button className="button primary" type="button" onClick={() => void save()} disabled={busy || !key.trim()}>
+          保存密钥
+        </button>
+        <button className="button" type="button" onClick={() => void remove()} disabled={busy || state !== "present"}>
+          删除密钥
+        </button>
+      </div>
+      {message && (
+        <p className="notice" role="status">
+          {message}
+        </p>
+      )}
+      <p className="settings-meta">密钥失效或被轮换时，在这里重新保存即可覆盖旧值；无需修改场景。</p>
+    </section>
+  );
+}

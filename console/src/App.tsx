@@ -6,6 +6,7 @@ import { AiStateMachine } from "./ai/stateMachine";
 import type { SceneRule } from "./ai/types";
 import { AiWorkspace } from "./ai/ui/AiWorkspace";
 import { AiQuickStatus } from "./ai/ui/AiQuickStatus";
+import { AiKeySettings } from "./ai/ui/AiKeySettings";
 import { CameraScene } from "./CameraScene";
 import { verifyCertificatePin } from "./certificateStore";
 import { removeDeviceCredential } from "./credentialStore";
@@ -1935,6 +1936,7 @@ function SettingsPage({
           </ul>
           <div className="notice">设备端仍需补齐“仅 Owner 可暂停”的服务端校验；未完成前 P0 不可验收。</div>
         </section>
+        <AiKeySettings />
         <section className="panel settings-card" aria-labelledby="diagnosticsTitle">
           <h2 id="diagnosticsTitle">诊断与审计</h2>
           <p>导出内容只包含操作类型、时间与结果，不包含令牌或配对码。</p>

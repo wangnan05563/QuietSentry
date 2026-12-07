@@ -9,8 +9,10 @@ use windows_sys::Win32::{
     },
 };
 
-const TARGET_PREFIX: &str = "QuietSentry/device/";
+const DEVICE_TARGET_PREFIX: &str = "QuietSentry/device/";
+const AI_TARGET_PREFIX: &str = "QuietSentry/ai/";
 const MAX_TOKEN_BYTES: usize = 512;
+const MIN_AI_KEY_BYTES: usize = 16;
 
 #[derive(Debug, Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -29,22 +31,35 @@ pub struct CredentialStatus {
     pub backend: &'static str,
 }
 
-fn validate_device_id(device_id: &str) -> Result<(), String> {
-    if device_id.is_empty() || device_id.len() > 64 {
-        return Err("设备标识长度必须在 1–64 之间".to_string());
+#[derive(Debug, Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct AiKeyStatus {
+    pub model_id: String,
+    pub present: bool,
+    pub backend: &'static str,
+}
+
+fn validate_credential_id(id: &str, label: &str) -> Result<(), String> {
+    if id.is_empty() || id.len() > 64 {
+        return Err(format!("{label}长度必须在 1–64 之间"));
     }
-    if !device_id
+    if !id
         .chars()
         .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.'))
     {
-        return Err("设备标识只能包含字母、数字、连字符、下划线或点".to_string());
+        return Err(format!("{label}只能包含字母、数字、连字符、下划线或点"));
     }
     Ok(())
 }
 
 fn target_name(device_id: &str) -> Result<String, String> {
-    validate_device_id(device_id)?;
-    Ok(format!("{TARGET_PREFIX}{device_id}"))
+    validate_credential_id(device_id, "设备标识")?;
+    Ok(format!("{DEVICE_TARGET_PREFIX}{device_id}"))
+}
+
+fn ai_target_name(model_id: &str) -> Result<String, String> {
+    validate_credential_id(model_id, "模型标识")?;
+    Ok(format!("{AI_TARGET_PREFIX}{model_id}"))
 }
 
 fn wide(value: &str) -> Vec<u16> {
@@ -153,6 +168,51 @@ pub fn remove_device_token(device_id: &str) -> Result<bool, String> {
     delete_raw(&target)
 }
 
+fn validate_ai_key(key: &str) -> Result<(), String> {
+    if key.len() < MIN_AI_KEY_BYTES {
+        return Err(format!("AI 密钥长度不足 {MIN_AI_KEY_BYTES} 位"));
+    }
+    if key.len() > MAX_TOKEN_BYTES {
+        return Err(format!("AI 密钥超过 Credential Manager 上限（{MAX_TOKEN_BYTES} 字节）"));
+    }
+    if key.chars().any(char::is_whitespace) {
+        return Err("AI 密钥不能包含空白字符".to_string());
+    }
+    Ok(())
+}
+
+pub fn store_ai_key(model_id: &str, key: &str) -> Result<AiKeyStatus, String> {
+    validate_ai_key(key)?;
+    let target = ai_target_name(model_id)?;
+    write_raw(&target, key)?;
+    Ok(AiKeyStatus {
+        model_id: model_id.to_string(),
+        present: true,
+        backend: "windows-credential-manager",
+    })
+}
+
+pub fn ai_key_state(model_id: &str) -> Result<AiKeyStatus, String> {
+    let target = ai_target_name(model_id)?;
+    let present = read_raw(&target)?.is_some();
+    Ok(AiKeyStatus {
+        model_id: model_id.to_string(),
+        present,
+        backend: "windows-credential-manager",
+    })
+}
+
+pub fn remove_ai_key(model_id: &str) -> Result<bool, String> {
+    let target = ai_target_name(model_id)?;
+    delete_raw(&target)
+}
+
+#[allow(dead_code)]
+pub fn read_ai_key(model_id: &str) -> Result<Option<String>, String> {
+    let target = ai_target_name(model_id)?;
+    read_raw(&target)
+}
+
 #[allow(dead_code)]
 pub fn read_device_token(device_id: &str) -> Result<Option<String>, String> {
     let target = target_name(device_id)?;
@@ -173,6 +233,21 @@ pub fn credential_status(device_id: String) -> Result<CredentialStatus, String> 
 #[tauri::command]
 pub fn credential_remove(device_id: String) -> Result<bool, String> {
     remove_device_token(&device_id)
+}
+
+#[tauri::command]
+pub fn ai_key_store(model_id: String, key: String) -> Result<AiKeyStatus, String> {
+    store_ai_key(&model_id, &key)
+}
+
+#[tauri::command]
+pub fn ai_key_status(model_id: String) -> Result<AiKeyStatus, String> {
+    ai_key_state(&model_id)
+}
+
+#[tauri::command]
+pub fn ai_key_remove(model_id: String) -> Result<bool, String> {
+    remove_ai_key(&model_id)
 }
 
 #[cfg(test)]
@@ -212,5 +287,28 @@ mod tests {
     fn removes_missing_token_idempotently() {
         let device_id = test_device_id();
         assert!(!remove_device_token(&device_id).expect("remove missing"));
+    }
+
+    #[test]
+    fn roundtrips_ai_key_through_windows_credential_manager() {
+        let model_id = format!("ai-test-{}", Uuid::new_v4().simple());
+        let key = format!("sk-qs-test-{}", Uuid::new_v4().simple());
+        let stored = store_ai_key(&model_id, &key).expect("store ai key");
+        assert_eq!(stored.backend, "windows-credential-manager");
+        assert!(stored.present);
+
+        assert!(ai_key_state(&model_id).expect("status").present);
+        assert_eq!(read_ai_key(&model_id).expect("read"), Some(key));
+
+        assert!(remove_ai_key(&model_id).expect("remove ai key"));
+        assert!(!ai_key_state(&model_id).expect("status after remove").present);
+    }
+
+    #[test]
+    fn rejects_invalid_ai_key_and_model_id() {
+        assert!(store_ai_key("valid-model", "short").is_err());
+        assert!(store_ai_key("valid-model", "sk-has space-1234567890").is_err());
+        assert!(ai_target_name("../escape").is_err());
+        assert!(ai_target_name("has space").is_err());
     }
 }
