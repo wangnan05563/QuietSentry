@@ -1,5 +1,6 @@
 import { describe, expect, it, beforeEach } from "vitest";
 import {
+  eventRefreshSince,
   formatEventTime,
   mapRealEvent,
   mergeRealDeviceEvents,
@@ -121,6 +122,21 @@ describe("mergeRealDeviceEvents", () => {
     expect(merged[0].read).toBe(true);
   });
 
+  it("refreshes clip availability when an event finishes recording after the first poll", () => {
+    const target = device();
+    const first = [mapRealEvent(raw({ id: 22, hasClip: false, hasPrev: false, clipOffsetMs: 0 }), target, NOW)];
+    const seeded = mergeRealDeviceEvents([], target.id, first);
+    expect(seeded[0].clipAvailable).toBe(false);
+
+    const again = [
+      mapRealEvent(raw({ id: 22, hasClip: true, hasPrev: false, clipOffsetMs: 5200 }), target, NOW),
+    ];
+    const merged = mergeRealDeviceEvents(seeded, target.id, again);
+    expect(merged[0].id).toBe(seeded[0].id);
+    expect(merged[0].clipAvailable).toBe(true);
+    expect(merged[0].prevSeconds).toBe(5);
+  });
+
   it("keeps demo devices and other real devices untouched", () => {
     const first = device({ id: 1700000000001 });
     const second = device({ id: 1700000000002, name: "Pixel" });
@@ -149,5 +165,17 @@ describe("nextEventCursor", () => {
     expect(nextEventCursor(500, page)).toBe(2500);
     expect(nextEventCursor(3000, page)).toBe(3000);
     expect(nextEventCursor(0, {})).toBe(0);
+  });
+});
+
+describe("eventRefreshSince", () => {
+  it("looks back two minutes so late clip attachment is re-fetched", () => {
+    expect(eventRefreshSince(0)).toBe(0);
+    expect(eventRefreshSince(1_000)).toBe(0);
+    expect(eventRefreshSince(1796647040811)).toBe(1796647040811 - 120_000);
+  });
+
+  it("accepts an explicit lookback for tests and future tuning", () => {
+    expect(eventRefreshSince(10_000, 5_000)).toBe(5_000);
   });
 });

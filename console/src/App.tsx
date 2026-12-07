@@ -32,7 +32,7 @@ import {
   stopRealDeviceStream,
   streamStateLabel,
 } from "./realDeviceStream";
-import { mapRealEvent, mergeRealDeviceEvents, nextEventCursor } from "./realDeviceEvents";
+import { eventRefreshSince, mapRealEvent, mergeRealDeviceEvents, nextEventCursor } from "./realDeviceEvents";
 import { eventTypeLabels, initialDevices, initialEvents, roleLabels, stateLabels } from "./data";
 import { buildClipManifest, buildPreludePlan, concatOrder } from "./clipStore";
 import { saveSnapshot, snapshotReason } from "./snapshotStore";
@@ -511,7 +511,7 @@ export default function App() {
     };
   }, [realDeviceKey, pushAudit]);
 
-  // 真机事件增量对账：3 秒一轮，只追加 since 之后的新事件；
+  // 真机事件增量对账：3 秒一轮，回看最近 2 分钟以刷新刚收尾的分片状态；
   // 演示设备的事件与真机事件通过 source/deviceId 隔离，互不覆盖。
   useEffect(() => {
     if (!hasTauriRuntime() || !realDeviceKey) return undefined;
@@ -525,7 +525,12 @@ export default function App() {
         if (cancelled) return;
         const key = realDeviceStreamKey(device.host, device.port);
         try {
-          const page = await readRealDeviceEvents(device.host, device.port, 20, cursors[key] ?? 0);
+          const page = await readRealDeviceEvents(
+            device.host,
+            device.port,
+            20,
+            eventRefreshSince(cursors[key] ?? 0),
+          );
           if (cancelled) return;
           const incoming = (page.events ?? []).map((raw) => mapRealEvent(raw, device));
           if (incoming.length > 0) {

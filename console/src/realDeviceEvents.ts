@@ -129,3 +129,14 @@ export function nextEventCursor(previous: number, page: RealEventsPage): number 
     previous,
   );
 }
+
+/**
+ * 事件刚入库时还没有可播片段，分片要等 30 秒上限收尾后才回填 hasClip。
+ * 每轮只拉 `occurredAt > cursor` 会让这些事件永远停在“检测中”，
+ * 因此轮询时回看最近 2 分钟，靠 remoteId 合并刷新 clipAvailable。
+ */
+export const REAL_EVENT_REFRESH_LOOKBACK_MS = 120_000;
+
+export function eventRefreshSince(previous: number, lookbackMs = REAL_EVENT_REFRESH_LOOKBACK_MS): number {
+  return Math.max(0, previous - lookbackMs);
+}
