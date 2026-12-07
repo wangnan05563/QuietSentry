@@ -5,6 +5,7 @@ import { appendAuditLog, exportAuditLog, hasTauriRuntime, loadAuditLog, readAudi
 import { AiStateMachine } from "./ai/stateMachine";
 import { createWorkspaceOrchestrator, eventTimestamp, type WorkspaceEvent } from "./ai/workspaceData";
 import { compileScene } from "./ai/sceneCompiler";
+import { loadScenes, persistScenes, upsertScene } from "./ai/sceneStore";
 import type { AiEvent, AiFeedback, FeedbackType, SceneRule } from "./ai/types";
 import { AiWorkspace } from "./ai/ui/AiWorkspace";
 import { AiQuickStatus } from "./ai/ui/AiQuickStatus";
@@ -171,7 +172,10 @@ function downloadText(filename: string, text: string, mime = "text/plain;charset
 export default function App() {
   const [view, setView] = useState<View>(readViewFromHash);
   const [aiMachine] = useState(() => new AiStateMachine());
-  const [aiScenes, setAiScenes] = useState<SceneRule[]>([]);
+  const [aiScenes, setAiScenes] = useState<SceneRule[]>(() => loadScenes());
+  useEffect(() => {
+    persistScenes(aiScenes);
+  }, [aiScenes]);
   const [aiFeedback, setAiFeedback] = useState<AiFeedback[]>([]);
   // 安装包版本来自 Tauri（构建时由 scripts/build-pc.ps1 用 version-patch 覆盖），
   // 不能写死 0.1.0：否则在线更新把每个 `0.1.0-YYYYMMDD.N` 都当成同版本。
@@ -1021,16 +1025,12 @@ export default function App() {
                   return;
                 }
                 const draft = compiled.draft;
-                const existing = aiScenes.find((scene) => scene.name === draft.name);
-                const scene = existing
-                  ? { ...draft, sceneId: existing.sceneId, version: existing.version + 1, enabled: true }
-                  : { ...draft, enabled: true };
-                setAiScenes((list) => [...list.filter((item) => item.sceneId !== scene.sceneId), scene]);
-                pushAudit("AI 对话创建场景", scene.name);
-                showToast(`场景已创建并启用：${scene.name}`);
+                setAiScenes((list) => upsertScene(list, { ...draft, enabled: true }, { matchByName: true }));
+                pushAudit("AI 对话创建场景", draft.name);
+                showToast(`场景已创建并启用：${draft.name}`);
               }}
               onSaveScene={(scene) => {
-                setAiScenes((list) => [...list.filter((item) => item.sceneId !== scene.sceneId), scene]);
+                setAiScenes((list) => upsertScene(list, scene));
                 pushAudit("保存 AI 场景", scene.name);
                 showToast(`已保存并启用场景：${scene.name}`);
               }}

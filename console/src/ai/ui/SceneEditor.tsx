@@ -153,7 +153,7 @@ export function SceneEditor({ devices, scene, scenes = [], events = [], onSelect
               <strong>{item.name}</strong>
               <span>
                 {devices.find((device) => device.id === item.cameraId)?.name ?? item.cameraId}
-                {item.enabled ? " · 已启用" : " · 未启用"}
+                {item.enabled ? " · 已启用" : " · 未启用"} · v{item.version}
               </span>
             </button>
           ))}

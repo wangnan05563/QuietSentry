@@ -287,6 +287,18 @@ describe("反馈与场景保存", () => {
     expect(container.textContent).toContain("已保存并启用");
   });
 
+  it("场景卡展示已启用状态与版本号", () => {
+    const onSave = vi.fn();
+    const container = render(
+      <SceneEditor
+        devices={[{ id: "dev-1", name: "客厅" }]}
+        scenes={[scene({ version: 2 })]}
+        onSave={onSave}
+      />,
+    );
+    expect(container.textContent).toContain("客厅 · 已启用 · v2");
+  });
+
   it("区域按钮可切换选中态", () => {
     const onSave = vi.fn();
     const container = render(
