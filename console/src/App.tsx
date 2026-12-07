@@ -3,10 +3,12 @@ import { getVersion } from "@tauri-apps/api/app";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { appendAuditLog, exportAuditLog, hasTauriRuntime, loadAuditLog, readAuditStoreInfo, type AuditStoreInfo } from "./auditStore";
 import { AiStateMachine } from "./ai/stateMachine";
+import { AiRuntime } from "./ai/aiRuntime";
+import { describeActiveModel, loadModels } from "./ai/modelConfig";
 import { createWorkspaceOrchestrator, eventTimestamp, type WorkspaceEvent } from "./ai/workspaceData";
 import { compileScene } from "./ai/sceneCompiler";
 import { loadScenes, persistScenes, upsertScene } from "./ai/sceneStore";
-import type { AiEvent, AiFeedback, FeedbackType, SceneRule } from "./ai/types";
+import type { AiEvent, AiFeedback, FeedbackType, Observation, SceneRule } from "./ai/types";
 import { AiWorkspace } from "./ai/ui/AiWorkspace";
 import { AiQuickStatus } from "./ai/ui/AiQuickStatus";
 import { AiKeySettings } from "./ai/ui/AiKeySettings";
@@ -21,7 +23,7 @@ import { FirstRunGate } from "./FirstRunGate";
 import { probeManualTarget, type ManualProbe } from "./manualStore";
 import { validatePairingClaim, type PairingClaim } from "./pairingStore";
 import { buildMjpegEndpoint, streamProfile } from "./streamStore";
-import { pairRealDevice, readRealDeviceEvents, readRealDeviceFrame, readRealDeviceStatus, realDeviceStopReasonLabel, removeRealDeviceCredential } from "./realDeviceStore";
+import { pairRealDevice, readRealDeviceEvents, readRealDeviceFrame, readRealDeviceStatus, readRealDeviceThumbnail, realDeviceStopReasonLabel, removeRealDeviceCredential } from "./realDeviceStore";
 import {
   createFrameMeter,
   isStreamLive,
@@ -293,6 +295,41 @@ export default function App() {
       });
   }, []);
 
+  // AI 值守运行时（T08604）：真实事件 + 设备缩略图 → VLM 流水线 → Observation，
+  // 再喂给「最近判断」、对话与叠层；模型不可用时只降级，不伪造观察。
+  const [aiObservations, setAiObservations] = useState<Observation[]>([]);
+  const aiScenesRef = useRef(aiScenes);
+  useEffect(() => {
+    aiScenesRef.current = aiScenes;
+  }, [aiScenes]);
+  const eventsRef = useRef(events);
+  useEffect(() => {
+    eventsRef.current = events;
+  }, [events]);
+  const [aiModelLabel] = useState(() => describeActiveModel(loadModels()));
+  const [aiRuntime] = useState(
+    () =>
+      new AiRuntime({
+        machine: aiMachine,
+        models: () => loadModels(),
+        scenes: () => aiScenesRef.current,
+        onObservation: (observation) => {
+          pushAudit(`AI 判断 · ${observation.severity}`, observation.summary);
+        },
+        onAlert: (observation) => {
+          showToast(`AI 告警：${observation.summary}`);
+          pushAudit("AI 告警通知", observation.summary);
+        },
+      }),
+  );
+  useEffect(() => {
+    const unsubscribe = aiRuntime.subscribe(setAiObservations);
+    return () => {
+      unsubscribe();
+      aiRuntime.dispose();
+    };
+  }, [aiRuntime]);
+
   useEffect(() => {
     if (legalStatus !== "accepted") return;
     let cancelled = false;
@@ -510,7 +547,7 @@ export default function App() {
       cancelled = true;
       if (timer !== undefined) window.clearTimeout(timer);
     };
-  }, [realDeviceKey, pushAudit]);
+  }, [realDeviceKey, pushAudit, aiMachine, aiRuntime]);
 
   // 真机事件增量对账：3 秒一轮，回看最近 2 分钟以刷新刚收尾的分片状态；
   // 演示设备的事件与真机事件通过 source/deviceId 隔离，互不覆盖。
@@ -519,6 +556,7 @@ export default function App() {
     let cancelled = false;
     let timer: number | undefined;
     const cursors: Record<string, number> = {};
+    const aiSubmitted = new Set<string>();
     const realDevices = devicesRef.current.filter((device) => device.real);
 
     const poll = async () => {
@@ -536,6 +574,41 @@ export default function App() {
           const incoming = (page.events ?? []).map((raw) => mapRealEvent(raw, device));
           if (incoming.length > 0) {
             setEvents((current) => mergeRealDeviceEvents(current, device.id, incoming));
+          }
+          // AI 值守：新事件带缩略图且 AI 可读帧时才取证据图，交给真实流水线；
+          // 暂停/关闭时不上传、不读画面（PRD §10.3 隐私开关）。
+          if (incoming.length > 0 && aiMachine.canReadFrames()) {
+            for (const raw of page.events ?? []) {
+              if (!raw.hasThumbnail) continue;
+              const key = `${device.id}:${raw.id}`;
+              if (aiSubmitted.has(key)) continue;
+              const ui = incoming.find((event) => event.remoteId === raw.id);
+              const merged = eventsRef.current.find(
+                (event) =>
+                  event.source === "real" && event.deviceId === device.id && event.remoteId === raw.id,
+              );
+              const uiId = merged?.id ?? ui?.id;
+              if (uiId === undefined) continue;
+              aiSubmitted.add(key);
+              const aiType: AiEvent["type"] =
+                raw.type === "person" ? "human" : raw.type === "sound" ? "sound" : "motion";
+              void readRealDeviceThumbnail(device.host, device.port, raw.id)
+                .then((jpegBase64) => {
+                  aiRuntime.submit({
+                    eventId: String(uiId),
+                    deviceId: String(device.id),
+                    type: aiType,
+                    occurredAt: raw.occurredAt,
+                    confidence: Math.max(0, Math.min(1, (raw.confidence ?? 0) / 100)),
+                    label: ui?.title,
+                    snapshotDataUrl: `data:image/jpeg;base64,${jpegBase64}`,
+                  });
+                })
+                .catch(() => {
+                  // 缩略图还没生成或读取失败：下一轮再试，不伪造证据帧。
+                  aiSubmitted.delete(key);
+                });
+            }
           }
           cursors[key] = nextEventCursor(cursors[key] ?? 0, page);
         } catch {
@@ -602,8 +675,9 @@ export default function App() {
         devices,
         onlineCount,
         canReadFrames: () => aiMachine.canReadFrames(),
+        observations: aiObservations,
       }),
-    [workspaceEvents, aiScenes, devices, onlineCount, aiMachine],
+    [workspaceEvents, aiScenes, devices, onlineCount, aiMachine, aiObservations],
   );
 
   const filteredEvents = useMemo(() => {
@@ -1011,6 +1085,8 @@ export default function App() {
               scenes={aiScenes}
               devices={devices.map((device) => ({ id: String(device.id), name: device.name }))}
               events={aiEvents}
+              observations={aiObservations}
+              modelLabel={aiModelLabel}
               onSend={(text, onChunk) => aiConversation.send(text, onChunk)}
               onConfirm={(pending) => {
                 if (pending.tool !== "draft_scene" && pending.tool !== "draft_scene_update") {
@@ -1069,6 +1145,19 @@ export default function App() {
                     setModal({ kind: "event", event: target });
                     return;
                   }
+                }
+                if (kind === "observation") {
+                  const observation = aiObservations.find((item) => item.id === id);
+                  const target = observation
+                    ? events.find((item) => String(item.id) === observation.eventId)
+                    : undefined;
+                  if (target) {
+                    setModal({ kind: "event", event: target });
+                    return;
+                  }
+                  setView("ai");
+                  showToast("已定位到 AI 最近判断。");
+                  return;
                 }
                 if (kind === "scene") {
                   setView("ai");

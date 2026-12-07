@@ -411,6 +411,29 @@ fn events_impl(host: String, port: u16, limit: u16, since: Option<i64>) -> Resul
     parse_json::<Value>(&bytes, "/api/events")
 }
 
+/// 事件缩略图（AI 复核证据帧）：设备端 /api/thumbnail 返回 JPEG，
+/// 由 Rust 侧带配对令牌取回并以 base64 交给 WebView，页面不接触令牌。
+fn thumbnail_impl(host: String, port: u16, event_id: i64) -> Result<String, String> {
+    if event_id <= 0 {
+        return Err("事件 ID 无效".to_string());
+    }
+    const MAX_THUMBNAIL_BYTES: usize = 4 * 1024 * 1024;
+    let base = base_url(&host, port)?;
+    let token = stored_token(&host, port)?;
+    let bytes = curl_with_token(&base, &format!("/api/thumbnail?id={event_id}"), &token, &[])?;
+    if bytes.is_empty() {
+        return Err("设备返回空缩略图（该事件可能没有截图）".to_string());
+    }
+    if bytes.len() > MAX_THUMBNAIL_BYTES {
+        return Err(format!("缩略图过大（{} 字节）", bytes.len()));
+    }
+    if bytes.first() == Some(&b'{') {
+        let value = String::from_utf8_lossy(&bytes);
+        return Err(format!("设备未返回 JPEG：{}", truncate(&value, 200)));
+    }
+    Ok(STANDARD.encode(&bytes))
+}
+
 fn clip_cache_dir() -> PathBuf {
     std::env::temp_dir().join("quietsentry-clips")
 }
@@ -618,6 +641,13 @@ pub async fn real_device_events(host: String, port: u16, limit: u16, since: Opti
 }
 
 #[tauri::command]
+pub async fn real_device_thumbnail(host: String, port: u16, event_id: i64) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || thumbnail_impl(host, port, event_id))
+        .await
+        .map_err(|error| format!("缩略图任务异常：{error}"))?
+}
+
+#[tauri::command]
 pub async fn real_device_clip(
     host: String,
     port: u16,
@@ -632,9 +662,7 @@ pub async fn real_device_clip(
 #[tauri::command]
 pub fn real_device_clip_cleanup(paths: Vec<String>) -> Result<usize, String> {
     cleanup_clips_impl(paths)
-}
-
-#[tauri::command]
+}#[tauri::command]
 pub async fn real_device_remove(host: String, port: u16) -> Result<bool, String> {
     tauri::async_runtime::spawn_blocking(move || remove_impl(host, port))
         .await
@@ -655,6 +683,11 @@ pub async fn real_device_info(host: String, port: u16) -> Result<DeviceInfo, Str
 mod tests {
     use super::*;
 
+    #[test]
+    fn thumbnail_rejects_invalid_event_id() {
+        let err = thumbnail_impl("127.0.0.1".to_string(), 1, 0).unwrap_err();
+        assert!(err.contains("事件 ID"));
+    }
     /// 手工联调入口：
     /// $env:QS_DEVICE_HOST="127.0.0.1"; $env:QS_DEVICE_PORT="18444";
     /// $env:QS_PAIR_CODE="123456"; $env:QS_FINGERPRINT="E1:07:…";

@@ -1,4 +1,5 @@
 import { ConversationOrchestrator } from "./conversation";
+import type { Observation } from "./types";
 
 export interface WorkspaceEvent {
   id: number;
@@ -28,6 +29,8 @@ export interface WorkspaceDataOptions {
   devices: WorkspaceDevice[];
   onlineCount: number;
   canReadFrames: () => boolean;
+  /** AI 值守流水线产出的真实观察；缺省时如实回答“没有判断记录”。 */
+  observations?: Observation[];
   now?: () => number;
 }
 
@@ -69,11 +72,17 @@ export function eventWindow(daysAgo: number, now = Date.now()): { from: number; 
 }
 
 /**
- * 对话数据适配层：把 Console 的真实事件、场景与设备状态接到 ConversationOrchestrator，
+ * 对话数据适配层：把 Console 的真实事件、场景、设备状态与 AI 观察接到 ConversationOrchestrator，
  * 只读查询；写操作仍由 UI 的确认卡接管。没有 VLM 观察时不伪造 AI 结论。
  */
 export function createWorkspaceOrchestrator(options: WorkspaceDataOptions): ConversationOrchestrator {
   const now = options.now ?? Date.now;
+  const observations = options.observations ?? [];
+  const latestObservation = (): Observation | undefined =>
+    [...observations].sort((a, b) => b.createdAt - a.createdAt)[0];
+  const sceneName = (sceneId: string): string =>
+    options.scenes.find((scene) => scene.sceneId === sceneId)?.name ?? sceneId;
+
   return new ConversationOrchestrator({
     async execute(name, args) {
       if (name === "query_events") {
@@ -128,13 +137,35 @@ export function createWorkspaceOrchestrator(options: WorkspaceDataOptions): Conv
         if (!options.canReadFrames()) {
           return { summary: "AI 值守未开启，我不会读取实时画面；监控与录像不受影响。", refs: ["snapshot:live"] };
         }
+        const latest = latestObservation();
+        if (latest) {
+          return {
+            summary: `AI 值守已开启。最近一次判断（${sceneName(latest.sceneId)}）：${latest.summary}，置信度 ${(latest.confidence * 100).toFixed(0)}%${latest.uncertain ? "，不确定，不告警" : ""}。`,
+            refs: [`event:${latest.eventId}`, "snapshot:live"],
+          };
+        }
         return { summary: "AI 值守已开启，正在按场景门控抽取证据帧；当前没有可展示的判断。", refs: ["snapshot:live"] };
       }
       if (name === "get_latest_observation") {
-        return { summary: "当前还没有 VLM 判断记录；需要开启 AI 值守并接入本地模型。", refs: [] };
+        const latest = latestObservation();
+        if (!latest) {
+          return { summary: "当前还没有 VLM 判断记录；需要开启 AI 值守并接入本地模型。", refs: [] };
+        }
+        const at = new Date(latest.createdAt).toLocaleString("zh-CN", { hour12: false });
+        return {
+          summary: `最近一次判断（${sceneName(latest.sceneId)}，${at}）：${latest.summary}。置信度 ${(latest.confidence * 100).toFixed(0)}%，级别 ${latest.severity}${latest.uncertain ? "，不确定，不告警" : ""}。模型 ${latest.modelId}。`,
+          refs: [`event:${latest.eventId}`, `observation:${latest.id}`],
+        };
       }
       if (name === "submit_feedback") {
-        return { summary: "请在「最近判断」或事件详情里点误报/漏报，我会按具体观察记录。", refs: [] };
+        const latest = latestObservation();
+        if (latest) {
+          return {
+            summary: `请在「最近判断」里对「${latest.summary}」点误报/漏报，我会按具体观察记录。`,
+            refs: [`observation:${latest.id}`],
+          };
+        }
+        return { summary: "当前没有可反馈的 AI 判断；先开启值守并等待一次分析。", refs: [] };
       }
       return { summary: "当前版本还没有接入这项数据。", refs: [] };
     },

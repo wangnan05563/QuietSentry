@@ -10,7 +10,7 @@ import { ChatPanel } from "./ChatPanel";
 import { FeedbackBar } from "./FeedbackBar";
 import { OverlayLayer } from "./OverlayLayer";
 import { SceneEditor } from "./SceneEditor";
-import type { SceneRule } from "../types";
+import type { Observation, SceneRule } from "../types";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -96,6 +96,43 @@ describe("AI 工作区组件", () => {
     act(() => buttonByText(container, "开启 AI 值守").click());
     expect(container.querySelector(".ai-status-text")?.textContent).toContain("正在连接本地模型");
     expect(container.querySelector(".ai-badge")?.textContent).toBe("连接中");
+  });
+
+  it("最近判断展示真实观察，叠层引用同一时间", () => {
+    const machine = new AiStateMachine(() => NOW);
+    machine.enable();
+    machine.healthOk();
+    const observation: Observation = {
+      id: "obs-9-v1",
+      eventId: "9",
+      sceneId: "scene-baby",
+      sceneVersion: 1,
+      modelId: "local-vlm",
+      summary: "宝宝在婴儿床内坐起",
+      labels: ["baby_awake"],
+      confidence: 0.83,
+      severity: "watch",
+      state: "stored",
+      uncertain: false,
+      evidenceFrames: [],
+      latencyMs: 520,
+      costCny: 0,
+      createdAt: NOW,
+    };
+    const container = render(
+      <AiWorkspace
+        machine={machine}
+        scenes={[scene()]}
+        devices={[{ id: "dev-1", name: "客厅" }]}
+        observations={[observation]}
+        modelLabel="本地 · qwen2.5vl:3b"
+      />,
+    );
+    expect(container.textContent).toContain("宝宝在婴儿床内坐起");
+    expect(container.textContent).toContain("83%");
+    expect(container.textContent).toContain("本地 · qwen2.5vl:3b");
+    expect(container.textContent).toContain("最近分析");
+    expect(container.textContent).not.toContain("还没有 AI 判断");
   });
 
   it("对话建议可得到结论，写操作出现确认卡", async () => {

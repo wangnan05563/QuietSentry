@@ -89,6 +89,15 @@ export async function readRealDeviceEvents(
   return invoke<RealEventsPage>("real_device_events", { host, port, limit, since });
 }
 
+/** 事件缩略图（AI 复核证据帧）：Rust 侧带配对令牌取回 JPEG，返回 base64。 */
+export async function readRealDeviceThumbnail(
+  host: string,
+  port: number,
+  eventId: number,
+): Promise<string> {
+  return invoke<string>("real_device_thumbnail", { host, port, eventId });
+}
+
 export async function removeRealDeviceCredential(host: string, port: number): Promise<boolean> {
   return invoke<boolean>("real_device_remove", { host, port });
 }

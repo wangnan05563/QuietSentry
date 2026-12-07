@@ -115,4 +115,46 @@ describe("对话数据适配层", () => {
     expect(reply.refusal).toBe("high_risk");
     expect(reply.refs).toEqual([]);
   });
+
+  it("有真实观察时对话引用最近判断，不回答“没有记录”", async () => {
+    const withObservations = createWorkspaceOrchestrator({
+      events,
+      scenes: [
+        { sceneId: "baby", name: "宝宝看护", enabled: true },
+        { sceneId: "door", name: "门口提醒", enabled: false },
+      ],
+      devices: [{ id: 1, name: "客厅", state: "online" }],
+      onlineCount: 1,
+      canReadFrames: () => true,
+      observations: [
+        {
+          id: "obs-1-v2",
+          eventId: "1",
+          sceneId: "baby",
+          sceneVersion: 2,
+          modelId: "local-vlm",
+          summary: "宝宝在婴儿床内坐起",
+          labels: ["baby_awake"],
+          confidence: 0.82,
+          severity: "watch",
+          state: "stored",
+          uncertain: false,
+          evidenceFrames: [],
+          latencyMs: 640,
+          costCny: 0,
+          createdAt: new Date(2026, 11, 7, 9, 13).getTime(),
+        },
+      ],
+      now: () => NOW,
+    });
+    const latest = await withObservations.send("最近的观察结果是什么");
+    expect(latest.text).toContain("宝宝在婴儿床内坐起");
+    expect(latest.text).toContain("宝宝看护");
+    expect(latest.refs).toContain("observation:obs-1-v2");
+    expect(latest.refs).toContain("event:1");
+
+    const live = await withObservations.send("现在客厅有人吗");
+    expect(live.text).toContain("宝宝在婴儿床内坐起");
+    expect(live.text).toContain("最近一次判断");
+  });
 });

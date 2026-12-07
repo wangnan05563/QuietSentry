@@ -19,6 +19,10 @@ export interface AiWorkspaceProps {
   devices: Array<{ id: string; name: string }>;
   events?: AiEvent[];
   observations?: Observation[];
+  /** 状态卡上的模型标签；缺省按场景策略说明。 */
+  modelLabel?: string;
+  /** 流水线排队数（真实队列）；缺省用观察状态统计。 */
+  queued?: number;
   feedback?: AiFeedback[];
   onSaveScene?: (scene: SceneRule) => void;
   onFeedback?: (observationId: string, sceneId: string, type: FeedbackType, reason?: FeedbackReason) => void;
@@ -69,7 +73,8 @@ export function AiWorkspace(props: AiWorkspaceProps) {
     [sceneList, selectedSceneId],
   );
   const latest = props.observations?.[0];
-  const queued = props.observations?.filter((item) => item.state === "queued").length ?? 0;
+  const queued =
+    props.queued ?? props.observations?.filter((item) => item.state === "queued").length ?? 0;
   const sceneStats = latest ? feedbackStats(props.feedback ?? [], latest.sceneId) : undefined;
   const send = props.onSend ?? ((text, onChunk) => demo.send(text, onChunk));
 
@@ -86,7 +91,7 @@ export function AiWorkspace(props: AiWorkspaceProps) {
       <AiStatusPanel
         phase={state.phase}
         statusText={machine.statusText(activeScene?.name)}
-        modelLabel="本地 VLM（按场景策略）"
+        modelLabel={props.modelLabel ?? "本地 VLM（按场景策略）"}
         queued={queued}
         onEnable={() => machine.enable()}
         onDisable={() => machine.disable()}

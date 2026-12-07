@@ -106,6 +106,7 @@ pub fn run() {
             real_device::real_device_status,
             real_device::real_device_frame,
             real_device::real_device_events,
+            real_device::real_device_thumbnail,
             real_device::real_device_clip,
             real_device::real_device_clip_cleanup,
             real_device::real_device_remove

@@ -178,7 +178,7 @@ export class ModelGateway {
   private readonly fetchImpl: typeof fetch;
 
   constructor(private readonly models: AiModel[], private readonly deps: GatewayDeps = {}) {
-    this.fetchImpl = deps.fetchImpl ?? fetch;
+    this.fetchImpl = deps.fetchImpl ?? globalThis.fetch.bind(globalThis);
   }
 
   listModels(): AiModel[] {

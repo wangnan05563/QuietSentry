@@ -116,5 +116,29 @@ describe("AI 流水线", () => {
     expect(audit.list().some((entry) => entry.action === "ai.queue.drop")).toBe(true);
     expect(pipeline.size).toBe(0);
   });
+
+  it("隐私暂停丢弃未开始的任务并写审计", () => {
+    const { pipeline, audit, store } = setup();
+    expect(pipeline.submit(event("p1")).accepted).toBe(true);
+    expect(pipeline.submit(event("p2")).accepted).toBe(true);
+    expect(pipeline.size).toBe(2);
+    expect(pipeline.discard("ai_paused")).toBe(2);
+    expect(pipeline.size).toBe(0);
+    expect(store.stats().total).toBe(0);
+    expect(audit.list().some((entry) => entry.action === "ai.queue.discard")).toBe(true);
+  });
+
+  it("shouldContinue 为假时在两条事件之间停下，剩余保留在队列", async () => {
+    const { pipeline } = setup();
+    pipeline.submit(event("c1"));
+    pipeline.submit(event("c2"));
+    let calls = 0;
+    const outcomes = await pipeline.drain(() => {
+      calls += 1;
+      return calls <= 1;
+    });
+    expect(outcomes).toHaveLength(1);
+    expect(pipeline.size).toBe(1);
+  });
 });
 

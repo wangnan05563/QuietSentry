@@ -96,13 +96,31 @@ export class AiPipeline {
     return this.queue.length ? 0 : -1;
   }
 
-  async drain(): Promise<PipelineOutcome[]> {
+  /**
+   * 逐条处理队列；`shouldContinue` 为假时（隐私暂停/关闭）在两条事件之间停下，
+   * 剩余事件保留在队列里，由 `discard` 显式清理并审计。
+   */
+  async drain(shouldContinue: () => boolean = () => true): Promise<PipelineOutcome[]> {
     const outcomes: PipelineOutcome[] = [];
-    while (this.queue.length) {
+    while (this.queue.length && shouldContinue()) {
       const entry = this.queue.shift()!;
       outcomes.push(await this.process(entry));
     }
     return outcomes;
+  }
+
+  /** AI 关闭/隐私暂停时丢弃未开始的任务；调用方已保证不会读取新帧。 */
+  discard(reason = "canceled"): number {
+    const dropped = this.queue.length;
+    if (!dropped) return 0;
+    this.queue.length = 0;
+    this.deps.audit.append({
+      actor: "system",
+      action: "ai.queue.discard",
+      result: "blocked",
+      detail: `丢弃 ${dropped} 条未分析事件（${reason}）`,
+    });
+    return dropped;
   }
 
   private async process(entry: QueueEntry): Promise<PipelineOutcome> {

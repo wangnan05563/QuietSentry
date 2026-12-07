@@ -155,6 +155,24 @@ describe("模型调用", () => {
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
+  it("未注入 fetch 时以 Window 为 this 调用，避免 Illegal invocation", async () => {
+    const original = globalThis.fetch;
+    const bound = vi.fn(function (this: unknown) {
+      // 浏览器里 fetch 必须挂在 Window 上调用；抽成变量后直接调用会 Illegal invocation。
+      if (this !== globalThis) throw new TypeError("Illegal invocation");
+      return Promise.resolve(jsonResponse({ choices: [{ message: { content: '{"summary":"ok"}' } }] }));
+    });
+    globalThis.fetch = bound as unknown as typeof fetch;
+    try {
+      const gateway = new ModelGateway([model()]);
+      const result = await gateway.complete(model(), { system: "s", user: "u", json: true });
+      expect(result.modelId).toBe("local-vlm");
+      expect(bound).toHaveBeenCalledTimes(1);
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
   it("错误信息脱敏，不泄露密钥", async () => {
     const fetchImpl = vi.fn().mockResolvedValue(jsonResponse({ error: "bad" }, 502));
     const gateway = new ModelGateway([model()], { fetchImpl: fetchImpl as unknown as typeof fetch });
