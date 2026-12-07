@@ -1168,6 +1168,10 @@ a {
   gap: 12px;
 }
 
+.settings-ai {
+  margin-bottom: 12px;
+}
+
 .settings-card {
   padding: 18px;
 }

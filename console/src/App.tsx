@@ -5,6 +5,7 @@ import { appendAuditLog, exportAuditLog, hasTauriRuntime, loadAuditLog, readAudi
 import { AiStateMachine } from "./ai/stateMachine";
 import type { SceneRule } from "./ai/types";
 import { AiWorkspace } from "./ai/ui/AiWorkspace";
+import { AiQuickStatus } from "./ai/ui/AiQuickStatus";
 import { CameraScene } from "./CameraScene";
 import { verifyCertificatePin } from "./certificateStore";
 import { removeDeviceCredential } from "./credentialStore";
@@ -941,6 +942,8 @@ export default function App() {
               onPause={(device) => setModal({ kind: "pause", device })}
               onOpenEvent={openEvent}
               onAllEvents={() => setView("events")}
+              aiMachine={aiMachine}
+              onAiToggle={(enabled) => pushAudit("AI 值守开关", enabled ? "开启" : "关闭")}
             />
           )}
           {view === "ai" && (
@@ -1052,6 +1055,8 @@ export default function App() {
                 pushAudit("生成脱敏诊断包");
                 showToast("脱敏诊断包已生成，不含凭据、令牌或媒体文件。");
               }}
+              aiMachine={aiMachine}
+              onAiToggle={(enabled) => pushAudit("AI 值守开关", enabled ? "开启" : "关闭")}
             />
           )}
           {view === "update" && (
@@ -1214,6 +1219,8 @@ function MonitorPage({
   onPause,
   onOpenEvent,
   onAllEvents,
+  aiMachine,
+  onAiToggle,
 }: {
   devices: Device[];
   events: SecurityEvent[];
@@ -1233,6 +1240,8 @@ function MonitorPage({
   onPause: (device: Device) => void;
   onOpenEvent: (event: SecurityEvent) => void;
   onAllEvents: () => void;
+  aiMachine: AiStateMachine;
+  onAiToggle: (enabled: boolean) => void;
 }) {
   // 四路同屏是容量上限，不是“只能看前四个”；真实设备优先占位，避免真机配对后落在第 5 个而不可见。
   const monitorDevices = [...devices]
@@ -1249,6 +1258,7 @@ function MonitorPage({
           <p>四路本地画面，事件与控制状态在同一处可见。</p>
         </div>
         <div className="head-actions">
+          <AiQuickStatus machine={aiMachine} compact onToggle={onAiToggle} />
           <button className="button" type="button" onClick={onAdd}>
             <Icon name="plus" />
             添加设备
@@ -1826,6 +1836,8 @@ function SettingsPage({
   onClearCache,
   onExportAudit,
   onExportDiagnostics,
+  aiMachine,
+  onAiToggle,
 }: {
   prefs: Preferences;
   auditCount: number;
@@ -1836,6 +1848,8 @@ function SettingsPage({
   onClearCache: () => void;
   onExportAudit: () => void;
   onExportDiagnostics: () => void;
+  aiMachine: AiStateMachine;
+  onAiToggle: (enabled: boolean) => void;
 }) {
   const quotaStatus = evaluateCacheQuota(prefs.cacheUsedGb, prefs.cacheQuotaGb, prefs.protectedGb ?? 0);
   const [perf, setPerf] = useState(() => buildPerformanceReport());
@@ -1849,6 +1863,9 @@ function SettingsPage({
           <h1>设置</h1>
           <p>通知、缓存与安全边界均可检查；本页面不写入真实用户数据。</p>
         </div>
+      </div>
+      <div className="settings-ai">
+        <AiQuickStatus machine={aiMachine} onToggle={onAiToggle} />
       </div>
       <div className="settings-grid">
         <section className="panel settings-card" aria-labelledby="generalSettingsTitle">

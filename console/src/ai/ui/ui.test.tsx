@@ -5,6 +5,7 @@ import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AiStateMachine } from "../stateMachine";
 import { AiWorkspace } from "./AiWorkspace";
+import { AiQuickStatus } from "./AiQuickStatus";
 import { FeedbackBar } from "./FeedbackBar";
 import { OverlayLayer } from "./OverlayLayer";
 import { SceneEditor } from "./SceneEditor";
@@ -64,6 +65,19 @@ afterEach(() => {
 });
 
 describe("AI 工作区组件", () => {
+  it("监控/设置页快捷开关展示隐私与最近分析时间", () => {
+    const machine = new AiStateMachine(() => NOW);
+    const onToggle = vi.fn();
+    const container = render(<AiQuickStatus machine={machine} compact onToggle={onToggle} />);
+    expect(container.textContent).toContain("已关闭");
+    expect(container.textContent).toContain("本地 · 画面不出局域网");
+    expect(container.textContent).toContain("最近分析 尚未分析");
+    act(() => buttonByText(container, "开启 AI 值守").click());
+    expect(machine.phase).toBe("connecting");
+    expect(container.textContent).toContain("连接中");
+    expect(onToggle).toHaveBeenCalledWith(true);
+  });
+
   it("状态卡从关闭切换到连接中", () => {
     const machine = new AiStateMachine(() => NOW);
     const container = render(
