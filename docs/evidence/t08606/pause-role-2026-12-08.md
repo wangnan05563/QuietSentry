@@ -45,6 +45,7 @@ member_check=True
 - `cd console && npx tsc -b`：0 错误。
 - `cd console && npx vitest run`：46 个文件 / 272 项全通过（含新增跨天演示事件用例）。
 - 设备端真机复核见上；未修改 Android 鉴权代码，无需重新构建 APK。
+- Console 从 `32838ba` 干净构建：`dirty=false`、`commit=32838ba`，setup SHA256 `7DC9B92DBDD821474DCAE2217DEC08E2A7F967F8EBFC5B9EADA7853725A513D7`；静默安装退出码 0，启动窗口 `QuietSentry Console`；打包后的 `dist/assets/index-*.js` 已确认包含新提示、不再包含旧提示。
 
 ## 产物
 
