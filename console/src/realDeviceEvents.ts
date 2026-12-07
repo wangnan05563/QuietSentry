@@ -29,6 +29,20 @@ const eventTypeLabel: Record<EventType, string> = {
 };
 
 const KNOWN_TYPES: EventType[] = ["person", "motion", "sound"];
+export const PRE_ROLL_MS = 5_000;
+
+/** 与 Android EventPlayerActivity 同一口径：只有真的有 prev 才借前片尾部。 */
+export function deviceClipPlan(
+  offsetMs: number | undefined,
+  hasPrev: boolean | undefined,
+): { prevSeconds: number; mainStartSeconds: number } {
+  const offset = Math.max(0, offsetMs ?? 0);
+  const preludeMs = hasPrev && offset < PRE_ROLL_MS ? PRE_ROLL_MS - offset : 0;
+  return {
+    prevSeconds: Math.round(preludeMs / 100) / 10,
+    mainStartSeconds: Math.round(Math.max(0, offset - PRE_ROLL_MS) / 100) / 10,
+  };
+}
 
 /** 真机事件在 UI 里的临时 id：负数避免与演示事件（101/102/103）撞号。 */
 let nextRealEventId = -1;
@@ -61,6 +75,7 @@ export function mapRealEvent(
   const type: EventType = KNOWN_TYPES.includes(raw.type as EventType)
     ? (raw.type as EventType)
     : "motion";
+  const clipPlan = deviceClipPlan(raw.clipOffsetMs, raw.hasPrev);
   return {
     id,
     type,
@@ -72,7 +87,10 @@ export function mapRealEvent(
     locked: Boolean(raw.locked),
     read: Boolean(raw.read),
     clipAvailable: Boolean(raw.hasClip || raw.hasPrev),
-    prevSeconds: Math.max(0, Math.round((raw.clipOffsetMs ?? 0) / 1000)),
+    prevSeconds: clipPlan.prevSeconds,
+    mainStartSeconds: clipPlan.mainStartSeconds,
+    clipOffsetMs: Math.max(0, raw.clipOffsetMs ?? 0),
+    hasPrev: Boolean(raw.hasPrev),
     source: "real",
     remoteId: raw.id,
   };
@@ -92,16 +110,22 @@ export function mergeRealDeviceEvents(
       .filter((event) => event.source === "real" && event.deviceId === deviceId)
       .map((event) => [event.remoteId, event]),
   );
+  const incomingByRemote = new Map(incoming.map((event) => [event.remoteId, event]));
+  const updated: SecurityEvent[] = current
+    .filter((event) => event.source === "real" && event.deviceId === deviceId)
+    .map((event) => {
+      const next = incomingByRemote.get(event.remoteId);
+      if (!next) return event;
+      incomingByRemote.delete(event.remoteId);
+      return { ...next, id: event.id, read: event.read || next.read };
+    });
+  for (const event of incomingByRemote.values()) {
+    if (!existing.has(event.remoteId)) updated.push(event);
+  }
   const kept = current.filter(
     (event) => !(event.source === "real" && event.deviceId === deviceId),
   );
-  const added = incoming.map((event) => {
-    const previous = existing.get(event.remoteId);
-    return previous
-      ? { ...event, id: previous.id, read: previous.read || event.read }
-      : event;
-  });
-  return sortSecurityEvents([...kept, ...added]);
+  return sortSecurityEvents([...kept, ...updated]);
 }
 
 /** 真机事件按毫秒时间倒序；演示事件没有真实时刻，排在真机事件之后并保持原顺序。 */

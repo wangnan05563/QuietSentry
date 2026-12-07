@@ -1,3 +1,5 @@
+use std::fs;
+use std::path::PathBuf;
 use std::process::Command;
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
@@ -98,6 +100,16 @@ pub struct FrameResult {
     pub byte_length: usize,
     pub captured_at: String,
     pub status: DeviceStatus,
+}
+
+/// 已落盘的设备片段。页面只拿到本地缓存路径，配对令牌仍留在 Rust 侧。
+#[derive(Debug, Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct ClipResult {
+    pub file_path: String,
+    pub byte_length: u64,
+    pub content_type: String,
+    pub part: String,
 }
 
 fn normalize_host(host: &str) -> Result<String, String> {
@@ -399,6 +411,148 @@ fn events_impl(host: String, port: u16, limit: u16, since: Option<i64>) -> Resul
     parse_json::<Value>(&bytes, "/api/events")
 }
 
+fn clip_cache_dir() -> PathBuf {
+    std::env::temp_dir().join("quietsentry-clips")
+}
+
+fn normalize_clip_part(part: &str) -> Result<String, String> {
+    match part.trim().to_ascii_lowercase().as_str() {
+        "main" => Ok("main".to_string()),
+        "prev" => Ok("prev".to_string()),
+        _ => Err("片段类型只能是 main 或 prev".to_string()),
+    }
+}
+
+fn header_value(headers: &str, name: &str) -> Option<String> {
+    headers.lines().find_map(|line| {
+        let (key, value) = line.split_once(':')?;
+        if key.trim().eq_ignore_ascii_case(name) {
+            Some(value.trim().to_string())
+        } else {
+            None
+        }
+    })
+}
+
+fn validate_mp4(bytes: &[u8]) -> Result<(), String> {
+    if bytes.len() < 1024 {
+        return Err(format!("设备返回的片段过小（{} 字节）", bytes.len()));
+    }
+    if bytes.len() < 12 || &bytes[4..8] != b"ftyp" {
+        return Err("设备返回的内容不是可识别的 MP4（缺少 ftyp 文件头）".to_string());
+    }
+    Ok(())
+}
+
+/// 把设备片段完整下载到本机临时缓存，再由 Tauri asset 协议按 Range 提供给 `<video>`。
+/// 页面拿不到配对令牌，也不能直接访问设备 HTTPS；失败时保留 HTTP 状态与设备响应片段。
+fn clip_impl(host: String, port: u16, event_id: i64, part: String) -> Result<ClipResult, String> {
+    if event_id <= 0 {
+        return Err("事件 ID 无效".to_string());
+    }
+    let part = normalize_clip_part(&part)?;
+    let base = base_url(&host, port)?;
+    let token = stored_token(&host, port)?;
+    let dir = clip_cache_dir();
+    fs::create_dir_all(&dir).map_err(|error| format!("创建片段缓存目录失败：{error}"))?;
+
+    let suffix = uuid::Uuid::new_v4();
+    let body_path = dir.join(format!("event-{event_id}-{part}-{suffix}.mp4"));
+    let header_path = dir.join(format!("event-{event_id}-{part}-{suffix}.headers"));
+    let config = token_config(&token)?;
+
+    let mut command = curl_command();
+    command.args([
+        "--silent",
+        "--show-error",
+        "--insecure",
+        "--connect-timeout",
+        "3",
+        "--max-time",
+        "120",
+    ]);
+    command.arg("--config").arg(&config);
+    command.arg("--output").arg(&body_path);
+    command.arg("--dump-header").arg(&header_path);
+    command.arg("--write-out").arg("%{http_code}");
+    command.arg(format!("{base}/api/clip?id={event_id}&part={part}"));
+
+    let output = command
+        .output()
+        .map_err(|error| format!("读取片段失败：无法启动 curl（{error}）"));
+    let _ = fs::remove_file(&config);
+
+    let output = match output {
+        Ok(output) => output,
+        Err(error) => {
+            let _ = fs::remove_file(&body_path);
+            let _ = fs::remove_file(&header_path);
+            return Err(error);
+        }
+    };
+
+    let status = String::from_utf8_lossy(&output.stdout)
+        .trim()
+        .parse::<u16>()
+        .unwrap_or(0);
+    let headers = fs::read_to_string(&header_path).unwrap_or_default();
+    let _ = fs::remove_file(&header_path);
+
+    if !output.status.success() || !(200..=299).contains(&status) {
+        let body = fs::read(&body_path).unwrap_or_default();
+        let detail = if body.is_empty() {
+            String::from_utf8_lossy(&output.stderr).trim().to_string()
+        } else {
+            String::from_utf8_lossy(&body).trim().to_string()
+        };
+        let _ = fs::remove_file(&body_path);
+        let reason = if status == 0 {
+            "设备未返回 HTTP 状态".to_string()
+        } else {
+            format!("设备返回 HTTP {status}")
+        };
+        return Err(format!("读取片段失败：{reason}；{}", truncate(&detail, 240)));
+    }
+
+    let bytes = match fs::read(&body_path) {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            let _ = fs::remove_file(&body_path);
+            return Err(format!("读取片段缓存失败：{error}"));
+        }
+    };
+    if let Err(error) = validate_mp4(&bytes) {
+        let _ = fs::remove_file(&body_path);
+        return Err(error);
+    }
+
+    let file_path = body_path.to_string_lossy().to_string();
+
+    Ok(ClipResult {
+        file_path,
+        byte_length: bytes.len() as u64,
+        content_type: header_value(&headers, "content-type").unwrap_or_else(|| "video/mp4".to_string()),
+        part,
+    })
+}
+
+fn cleanup_clips_impl(paths: Vec<String>) -> Result<usize, String> {
+    let root = clip_cache_dir();
+    let Ok(root) = fs::canonicalize(&root) else {
+        return Ok(0);
+    };
+    let mut removed = 0;
+    for raw in paths {
+        let Ok(path) = fs::canonicalize(&raw) else {
+            continue;
+        };
+        if path.starts_with(&root) && fs::remove_file(&path).is_ok() {
+            removed += 1;
+        }
+    }
+    Ok(removed)
+}
+
 fn remove_impl(host: String, port: u16) -> Result<bool, String> {
     let id = credential_id(&normalize_host(&host)?, port);
     credentials::remove_device_token(&id)
@@ -464,6 +618,23 @@ pub async fn real_device_events(host: String, port: u16, limit: u16, since: Opti
 }
 
 #[tauri::command]
+pub async fn real_device_clip(
+    host: String,
+    port: u16,
+    event_id: i64,
+    part: String,
+) -> Result<ClipResult, String> {
+    tauri::async_runtime::spawn_blocking(move || clip_impl(host, port, event_id, part))
+        .await
+        .map_err(|error| format!("片段任务异常：{error}"))?
+}
+
+#[tauri::command]
+pub fn real_device_clip_cleanup(paths: Vec<String>) -> Result<usize, String> {
+    cleanup_clips_impl(paths)
+}
+
+#[tauri::command]
 pub async fn real_device_remove(host: String, port: u16) -> Result<bool, String> {
     tauri::async_runtime::spawn_blocking(move || remove_impl(host, port))
         .await
@@ -518,5 +689,49 @@ mod tests {
             frame.byte_length, frame.status.mode, frame.status.frame_cached, frame.status.stopped_reason
         );
         assert!(frame.byte_length > 1024, "JPEG too small");
+    }
+
+    #[test]
+    fn clip_part_and_mp4_validation() {
+        assert_eq!(normalize_clip_part(" MAIN ").unwrap(), "main");
+        assert_eq!(normalize_clip_part("prev").unwrap(), "prev");
+        assert!(normalize_clip_part("thumbnail").is_err());
+
+        let mut mp4 = vec![0u8; 2048];
+        mp4[4..8].copy_from_slice(b"ftyp");
+        assert!(validate_mp4(&mp4).is_ok());
+
+        let mut bad = vec![0u8; 2048];
+        bad[4..8].copy_from_slice(b"jpeg");
+        assert!(validate_mp4(&bad).is_err());
+        assert!(validate_mp4(&[0u8; 8]).is_err());
+    }
+
+    /// 手工真机联调（使用 Windows Credential Manager 里已配对令牌）：
+    /// $env:QS_DEVICE_HOST="192.168.1.239"; $env:QS_DEVICE_PORT="8443";
+    /// $env:QS_EVENT_ID="206"; $env:QS_CLIP_PART="main";
+    /// cargo test real_device_live_clip -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn real_device_live_clip() {
+        let host = std::env::var("QS_DEVICE_HOST").expect("QS_DEVICE_HOST");
+        let port: u16 = std::env::var("QS_DEVICE_PORT")
+            .expect("QS_DEVICE_PORT")
+            .parse()
+            .expect("port");
+        let event_id: i64 = std::env::var("QS_EVENT_ID")
+            .expect("QS_EVENT_ID")
+            .parse()
+            .expect("event id");
+        let part = std::env::var("QS_CLIP_PART").unwrap_or_else(|_| "main".to_string());
+        let clip = clip_impl(host, port, event_id, part).expect("clip");
+        println!(
+            "clip: part={} bytes={} type={} path={}",
+            clip.part, clip.byte_length, clip.content_type, clip.file_path
+        );
+        assert!(clip.byte_length > 1024, "clip too small");
+        assert_eq!(clip.content_type.to_ascii_lowercase().contains("mp4"), true);
+        let removed = cleanup_clips_impl(vec![clip.file_path]).expect("cleanup");
+        assert_eq!(removed, 1);
     }
 }

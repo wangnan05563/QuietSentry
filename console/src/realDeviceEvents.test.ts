@@ -66,11 +66,40 @@ describe("mapRealEvent", () => {
     expect(event.deviceId).toBe(1700000000001);
     expect(event.confidence).toBe(77);
     expect(event.clipAvailable).toBe(true);
-    expect(event.prevSeconds).toBe(5);
+    expect(event.prevSeconds).toBe(0);
+    expect(event.mainStartSeconds).toBe(0.2);
     expect(event.source).toBe("real");
     expect(event.remoteId).toBe(1796400000000);
     expect(event.occurredAtMs).toBe(1796400000000);
     expect(event.id).toBeLessThan(0);
+  });
+
+  it("only borrows a prev tail when the device really kept the previous segment", () => {
+    const withPrev = mapRealEvent(
+      raw({ id: 71, hasPrev: true, clipOffsetMs: 2379 }),
+      device(),
+      NOW,
+    );
+    expect(withPrev.prevSeconds).toBe(2.6);
+    expect(withPrev.mainStartSeconds).toBe(0);
+
+    const noPrev = mapRealEvent(
+      raw({ id: 72, hasPrev: false, clipOffsetMs: 2379 }),
+      device(),
+      NOW,
+    );
+    expect(noPrev.prevSeconds).toBe(0);
+    expect(noPrev.mainStartSeconds).toBe(0);
+  });
+
+  it("starts the main clip five seconds before an event deep inside the segment", () => {
+    const event = mapRealEvent(
+      raw({ id: 73, hasPrev: false, clipOffsetMs: 15254 }),
+      device(),
+      NOW,
+    );
+    expect(event.prevSeconds).toBe(0);
+    expect(event.mainStartSeconds).toBe(10.3);
   });
 
   it("falls back to motion for unknown types and clamps confidence", () => {
@@ -134,7 +163,22 @@ describe("mergeRealDeviceEvents", () => {
     const merged = mergeRealDeviceEvents(seeded, target.id, again);
     expect(merged[0].id).toBe(seeded[0].id);
     expect(merged[0].clipAvailable).toBe(true);
-    expect(merged[0].prevSeconds).toBe(5);
+    expect(merged[0].prevSeconds).toBe(0);
+    expect(merged[0].mainStartSeconds).toBe(0.2);
+  });
+
+  it("keeps older real events when a lookback poll only returns recent ones", () => {
+    const target = device();
+    const older = mapRealEvent(raw({ id: 23, occurredAt: 1000, hasClip: false }), target, NOW);
+    const newer = mapRealEvent(raw({ id: 24, occurredAt: 2000 }), target, NOW);
+    const seeded = mergeRealDeviceEvents([], target.id, [older, newer]);
+    const refreshed = [
+      mapRealEvent(raw({ id: 24, occurredAt: 2000, hasClip: true }), target, NOW),
+    ];
+    const merged = mergeRealDeviceEvents(seeded, target.id, refreshed);
+    expect(merged.filter((event) => event.source === "real")).toHaveLength(2);
+    expect(merged.find((event) => event.remoteId === 23)?.clipAvailable).toBe(false);
+    expect(merged.find((event) => event.remoteId === 24)?.clipAvailable).toBe(true);
   });
 
   it("keeps demo devices and other real devices untouched", () => {

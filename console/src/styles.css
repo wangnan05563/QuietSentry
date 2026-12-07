@@ -1548,6 +1548,89 @@ a {
   margin: 14px 0;
 }
 
+.clip-player {
+  display: grid;
+  min-width: 0;
+  gap: 9px;
+  margin: 14px 0;
+  padding: 10px;
+  border: 1px solid #2c3634;
+  border-radius: 10px;
+  background: #101514;
+}
+
+.clip-player .notice {
+  overflow-wrap: anywhere;
+}
+
+.clip-player-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.clip-player-head span,
+.clip-player-meta {
+  color: #8b9894;
+  font-size: 11px;
+}
+
+.clip-player-state {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #b7c2be;
+  font-size: 12px;
+}
+
+.clip-spinner {
+  width: 13px;
+  height: 13px;
+  border: 2px solid #35413d;
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: clip-spin 0.8s linear infinite;
+}
+
+@keyframes clip-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.clip-video {
+  width: 100%;
+  max-height: 360px;
+  border-radius: 8px;
+  background: #000;
+}
+
+.clip-player-controls {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+}
+
+.clip-seek {
+  width: 100%;
+  accent-color: var(--accent);
+}
+
+.clip-time {
+  color: #b7c2be;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.clip-player-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
 .clip-progress {
   height: 7px;
   overflow: hidden;

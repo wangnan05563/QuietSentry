@@ -69,6 +69,9 @@ docs/evidence/**/raw/
 docs/evidence/**/*.done
 docs/**/*.tmp
 docs/**/*.bak
+# 片段缓存与下载头只用于本机复核，不把原始 MP4/头文件入库
+docs/evidence/**/*.mp4
+docs/evidence/**/*.headers
 
 # ---------- AI 值守任务的本地验证过程件 ----------
 # 一次性探针日志、接口采样与临时脚本输出，复核完即清理，不入库

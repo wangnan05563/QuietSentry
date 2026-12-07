@@ -36,4 +36,11 @@ describe("T06719 前 5 秒拼接", () => {
     expect(plan.shortfallSeconds).toBe(3.2);
     expect(plan.segments.map((segment) => segment.part)).toEqual(["prev", "main"]);
   });
+
+  it("没有前片时不列 prev 端点，也不伪造 0 秒前片", () => {
+    const manifest = buildClipManifest(103, 0, 30);
+    expect(manifest.endpoints.map((segment) => segment.part)).toEqual(["main"]);
+    expect(manifest.totalSeconds).toBe(30);
+    expect(buildPreludePlan(0).segments.map((segment) => segment.part)).toEqual(["main"]);
+  });
 });

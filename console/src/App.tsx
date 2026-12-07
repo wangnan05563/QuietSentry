@@ -35,6 +35,7 @@ import {
 import { eventRefreshSince, mapRealEvent, mergeRealDeviceEvents, nextEventCursor } from "./realDeviceEvents";
 import { eventTypeLabels, initialDevices, initialEvents, roleLabels, stateLabels } from "./data";
 import { buildClipManifest, buildPreludePlan, concatOrder } from "./clipStore";
+import { RealClipPlayer } from "./RealClipPlayer";
 import { saveSnapshot, snapshotReason } from "./snapshotStore";
 import { evaluateCacheQuota, normalizeQuota } from "./cacheQuota";
 import { authorizationSummary, revokeAuthorization, seedAuthorizations, type RevokeResult } from "./authorization";
@@ -528,7 +529,7 @@ export default function App() {
           const page = await readRealDeviceEvents(
             device.host,
             device.port,
-            20,
+            25,
             eventRefreshSince(cursors[key] ?? 0),
           );
           if (cancelled) return;
@@ -2634,10 +2635,18 @@ function EventDialog({
   onFeedback: (type: FeedbackType, reason?: FeedbackReason) => void;
   onUndoFeedback: () => void;
 }) {
+  const clipEventId = event.source === "real" ? (event.remoteId ?? event.id) : event.id;
+  const defaultMainSeconds = event.source === "real" ? 30 : 12;
   const [playing, setPlaying] = useState(false);
   const [progress, setProgress] = useState(0);
-  const manifest = event.clipAvailable ? buildClipManifest(event.id, event.prevSeconds) : null;
+  const [mainSeconds, setMainSeconds] = useState(defaultMainSeconds);
+  const manifest = event.clipAvailable ? buildClipManifest(clipEventId, event.prevSeconds, mainSeconds) : null;
   const preludePlan = event.clipAvailable ? buildPreludePlan(event.prevSeconds) : null;
+  const realClip = event.source === "real" && Boolean(device?.real);
+
+  useEffect(() => {
+    setMainSeconds(defaultMainSeconds);
+  }, [event.id, event.remoteId, defaultMainSeconds]);
 
   useEffect(() => {
     if (!playing) return;
@@ -2676,27 +2685,47 @@ function EventDialog({
             <span>片段</span>
             <strong>
               {manifest
-                ? `main + prev · 前片 ${manifest.preludeSeconds} 秒 · 总 ${manifest.totalSeconds} 秒`
+                ? manifest.preludeSeconds > 0
+                  ? `main + prev · 前片 ${manifest.preludeSeconds} 秒 · 总 ${manifest.totalSeconds} 秒`
+                  : `main · 无前片 · 总 ${manifest.totalSeconds} 秒`
                 : "片段不可用"}
             </strong>
           </div>
         </div>
         {event.clipAvailable ? (
-          <div className="clip-demo">
-            <button className="button primary" type="button" onClick={() => setPlaying((current) => !current)}>
-              {playing ? "暂停演示回放" : progress >= 100 ? "重新演示回放" : "演示片段回放"}
-            </button>
-            <div className="clip-progress" aria-hidden="true">
-              <span style={{ width: `${progress}%` }} />
+          realClip && clipEventId > 0 ? (
+            <RealClipPlayer
+              host={device?.host ?? ""}
+              port={device?.port ?? 0}
+              eventId={clipEventId}
+              prevSeconds={event.prevSeconds}
+              mainStartSeconds={event.mainStartSeconds ?? 0}
+              defaultMainSeconds={defaultMainSeconds}
+              onMainDuration={(seconds) => setMainSeconds(Math.round(seconds * 10) / 10)}
+            />
+          ) : event.source === "real" ? (
+            <div className="notice danger">真实事件缺少设备连接信息，无法读取片段；不会回退到演示回放。</div>
+          ) : (
+            <div className="clip-demo">
+              <button className="button primary" type="button" onClick={() => setPlaying((current) => !current)}>
+                {playing ? "暂停演示回放" : progress >= 100 ? "重新演示回放" : "演示片段回放"}
+              </button>
+              <div className="clip-progress" aria-hidden="true">
+                <span style={{ width: `${progress}%` }} />
+              </div>
             </div>
-          </div>
+          )
         ) : (
           <div className="notice warn">设备未提供可读片段；Console 不修复损坏的 MP4，也不伪造回放。</div>
         )}
         {manifest && device && (
           <div className="clip-segments">
             <div className="clip-segments-head">
-              <strong>片段拼接顺序：前片 → 主片段</strong>
+              <strong>
+                {manifest.endpoints.length > 1
+                  ? "片段拼接顺序：前片 → 主片段"
+                  : "片段：主片段"}
+              </strong>
               <span>https://{device.host}:{device.port}</span>
             </div>
             {concatOrder(manifest).map((segment) => (
@@ -2707,9 +2736,13 @@ function EventDialog({
               </div>
             ))}
             <span className="clip-segments-note">
-              {preludePlan && preludePlan.shortfallSeconds === 0
-                ? `前片满 ${preludePlan.targetSeconds} 秒，取前片尾部 → 主片段直接拼接。`
-                : `首分片仅 ${preludePlan?.availableSeconds ?? 0} 秒，缺口 ${preludePlan?.shortfallSeconds ?? 0} 秒；只拼现有前片尾部，不补帧。`}
+              {preludePlan && preludePlan.availableSeconds > 0
+                ? preludePlan.shortfallSeconds === 0
+                  ? `前片满 ${preludePlan.targetSeconds} 秒，取前片尾部 → 主片段直接拼接。`
+                  : `前片仅 ${preludePlan.availableSeconds} 秒，缺口 ${preludePlan.shortfallSeconds} 秒；只拼现有前片尾部，不补帧。`
+                : (event.mainStartSeconds ?? 0) > 0
+                  ? `事件在分片内已超过 5 秒，主片段从第 ${event.mainStartSeconds} 秒（事件前 5 秒）起播。`
+                  : "设备未提供可用的前片，主片段从头播放，事件前 5 秒不完整。"}
             </span>
           </div>
         )}

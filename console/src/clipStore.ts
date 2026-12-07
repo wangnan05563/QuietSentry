@@ -35,6 +35,21 @@ export function buildClipManifest(eventId: number, prevSeconds: number, mainSeco
   if (!Number.isInteger(eventId) || eventId <= 0) throw new Error("事件 ID 无效");
   if (!Number.isFinite(mainSeconds) || mainSeconds <= 0) throw new Error("主片段时长无效");
   const preludeSeconds = clampPrelude(prevSeconds);
+  const endpoints: ClipEndpoint[] = [];
+  if (preludeSeconds > 0) {
+    endpoints.push({
+      part: "prev",
+      path: clipPath(eventId, "prev"),
+      durationSeconds: preludeSeconds,
+      role: "事件前片",
+    });
+  }
+  endpoints.push({
+    part: "main",
+    path: clipPath(eventId, "main"),
+    durationSeconds: mainSeconds,
+    role: "事件主片段",
+  });
   return {
     eventId,
     mainSeconds,
@@ -42,10 +57,7 @@ export function buildClipManifest(eventId: number, prevSeconds: number, mainSeco
     preludeShortfall: Math.round((PRELUDE_TARGET_SECONDS - preludeSeconds) * 10) / 10,
     totalSeconds: Math.round((preludeSeconds + mainSeconds) * 10) / 10,
     preludeComplete: preludeSeconds >= PRELUDE_TARGET_SECONDS,
-    endpoints: [
-      { part: "prev", path: clipPath(eventId, "prev"), durationSeconds: preludeSeconds, role: "事件前片" },
-      { part: "main", path: clipPath(eventId, "main"), durationSeconds: mainSeconds, role: "事件主片段" },
-    ],
+    endpoints,
   };
 }
 
@@ -66,15 +78,17 @@ export interface PreludePlan {
 
 export function buildPreludePlan(prevSeconds: number): PreludePlan {
   const availableSeconds = clampPrelude(prevSeconds);
+  const segments: PreludeSegment[] = [];
+  if (availableSeconds > 0) {
+    segments.push({ part: "prev", role: "前片尾部", durationSeconds: availableSeconds });
+  }
+  segments.push({ part: "main", role: "主片段", durationSeconds: 12 });
   return {
     targetSeconds: PRELUDE_TARGET_SECONDS,
     availableSeconds,
     shortfallSeconds: Math.round((PRELUDE_TARGET_SECONDS - availableSeconds) * 10) / 10,
     sourceTailSeconds: availableSeconds,
-    segments: [
-      { part: "prev", role: "前片尾部", durationSeconds: availableSeconds },
-      { part: "main", role: "主片段", durationSeconds: 12 },
-    ],
+    segments,
   };
 }
 

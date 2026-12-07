@@ -61,7 +61,14 @@ export interface SecurityEvent {
   locked: boolean;
   read: boolean;
   clipAvailable: boolean;
+  /** 可用的前片尾部秒数（只有设备确实有上一分片时才大于 0）。 */
   prevSeconds: number;
+  /** 主片段内跳过多少秒再开始播（事件在分片内超过 5 秒时取事件前 5 秒）。 */
+  mainStartSeconds?: number;
+  /** 设备端事件在分片内的偏移，保留原始值用于核对片段口径。 */
+  clipOffsetMs?: number;
+  /** 设备是否真的保留了上一分片。 */
+  hasPrev?: boolean;
   /** 数据来源：演示设备的事件永远留在演示侧，真机事件不与其混写。 */
   source?: "demo" | "real";
   /** 真机事件 id（设备端 Long）；用于增量去重，演示事件为空。 */
