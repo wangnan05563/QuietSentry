@@ -2080,7 +2080,7 @@ function SettingsPage({
               </li>
             ))}
           </ul>
-          <div className="notice">设备端仍需补齐“仅 Owner 可暂停”的服务端校验；未完成前 P0 不可验收。</div>
+          <div className="notice">设备端已校验：远程暂停仅 Owner 可发起，Member/Guest 返回 403 owner_required；恢复仍需在 Android 本机确认。</div>
         </section>
         <AiKeySettings />
         <section className="panel settings-card" aria-labelledby="diagnosticsTitle">
