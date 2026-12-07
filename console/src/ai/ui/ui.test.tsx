@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { AiStateMachine } from "../stateMachine";
 import { AiWorkspace } from "./AiWorkspace";
 import { AiQuickStatus } from "./AiQuickStatus";
+import { ChatPanel } from "./ChatPanel";
 import { FeedbackBar } from "./FeedbackBar";
 import { OverlayLayer } from "./OverlayLayer";
 import { SceneEditor } from "./SceneEditor";
@@ -55,6 +56,14 @@ function buttonByText(container: HTMLElement, text: string): HTMLButtonElement {
   const button = [...container.querySelectorAll("button")].find((item) => item.textContent?.includes(text));
   if (!button) throw new Error(`找不到按钮：${text}`);
   return button as HTMLButtonElement;
+}
+
+function setTextarea(textarea: HTMLTextAreaElement, value: string) {
+  const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
+  act(() => {
+    setter?.call(textarea, value);
+    textarea.dispatchEvent(new Event("input", { bubbles: true }));
+  });
 }
 
 afterEach(() => {
@@ -125,6 +134,7 @@ describe("AI 工作区组件", () => {
         boxes={[{ id: "b1", x: 0, y: 0, w: 0.5, h: 0.33, label: "婴儿床", severity: "watch" }]}
         statusText="AI 正在理解画面"
         lastAnalyzedAt={NOW}
+        now={NOW}
         sceneName="宝宝看护"
       />,
     );
@@ -132,6 +142,103 @@ describe("AI 工作区组件", () => {
     expect(container.textContent).toContain("婴儿床");
     expect(container.textContent).toContain("最近分析");
     expect(container.textContent).toContain("不代表身份判断");
+  });
+
+  it("AI 关闭时不渲染叠层框", () => {
+    const container = render(
+      <OverlayLayer
+        boxes={[{ id: "b1", x: 0, y: 0, w: 0.5, h: 0.33, label: "婴儿床" }]}
+        statusText="AI 未读取画面"
+        active={false}
+        lastAnalyzedAt={NOW}
+        now={NOW}
+      />,
+    );
+    expect(container.querySelectorAll(".ai-box")).toHaveLength(0);
+    expect(container.querySelector(".ai-dot-off")).not.toBeNull();
+    expect(container.textContent).toContain("AI 未开启");
+  });
+
+  it("超过 10 秒无更新淡出并转为黄色状态点", () => {
+    const container = render(
+      <OverlayLayer
+        boxes={[{ id: "b1", x: 0, y: 0, w: 0.5, h: 0.33, label: "婴儿床" }]}
+        statusText="AI 正在理解画面"
+        active
+        lastAnalyzedAt={NOW - 11_000}
+        now={NOW}
+      />,
+    );
+    expect(container.querySelector(".ai-overlay-stale")).not.toBeNull();
+    expect(container.querySelector(".ai-dot-warn")).not.toBeNull();
+    expect(container.textContent).toContain("超过 10 秒未更新");
+  });
+});
+
+describe("对话面板", () => {
+  it("证据 chip 可点击打开对应事件", async () => {
+    const onSend = vi.fn().mockResolvedValue({ text: "昨天有 1 条宝宝醒来。", refs: ["event:3"] });
+    const onOpenRef = vi.fn();
+    const container = render(<ChatPanel onSend={onSend} onOpenRef={onOpenRef} />);
+    await act(async () => {
+      buttonByText(container, "昨天有哪些事件").click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    const chip = buttonByText(container, "event:3");
+    expect(chip.className).toContain("ai-ref-link");
+    act(() => chip.click());
+    expect(onOpenRef).toHaveBeenCalledWith("event:3");
+  });
+
+  it("越界请求展示只读范围提示", async () => {
+    const onSend = vi
+      .fn()
+      .mockResolvedValue({ text: "抱歉，我不能替你开门。", refs: [], refusal: "unsafe_control" });
+    const container = render(<ChatPanel onSend={onSend} />);
+    await act(async () => {
+      buttonByText(container, "现在客厅有人吗").click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(container.querySelector(".ai-refusal")?.textContent).toContain("超出了只读范围");
+    expect(container.querySelector(".ai-refusal")?.textContent).toContain("unsafe_control");
+  });
+
+  it("Enter 发送，Shift+Enter 只换行", async () => {
+    const onSend = vi.fn().mockResolvedValue({ text: "收到", refs: [] });
+    const container = render(<ChatPanel onSend={onSend} />);
+    const textarea = container.querySelector("textarea") as HTMLTextAreaElement;
+    setTextarea(textarea, "第一行");
+    act(() => {
+      textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", shiftKey: true, bubbles: true }));
+    });
+    expect(onSend).not.toHaveBeenCalled();
+    act(() => {
+      textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(onSend).toHaveBeenCalledTimes(1);
+    expect(onSend.mock.calls[0][0]).toBe("第一行");
+  });
+
+  it("流式输出中断时保留已生成内容并提示重试", async () => {
+    const onSend = vi.fn(async (_text: string, onChunk: (piece: string) => void) => {
+      onChunk("查到一半");
+      throw new Error("socket closed");
+    });
+    const container = render(<ChatPanel onSend={onSend} />);
+    await act(async () => {
+      buttonByText(container, "现在客厅有人吗").click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(container.textContent).toContain("查到一半");
+    expect(container.textContent).toContain("输出中断");
+    expect(buttonByText(container, "发送").disabled).toBe(true);
   });
 });
 
@@ -146,6 +253,27 @@ describe("反馈与场景保存", () => {
     act(() => buttonByText(container, "影子/窗帘").click());
     expect(onSubmit).toHaveBeenCalledWith("false_positive", "shadow");
     expect(container.textContent).toContain("已记录误报");
+  });
+
+  it("已有反馈展示场景统计并可撤销", () => {
+    const onSubmit = vi.fn();
+    const onUndo = vi.fn();
+    const container = render(
+      <FeedbackBar
+        observationId="o1"
+        sceneId="s1"
+        existing={{ id: "f1", observationId: "o1", sceneId: "s1", type: "false_positive", reason: "shadow", createdAt: NOW }}
+        stats={{ total: 4, correct: 2, falsePositive: 1, missed: 1, falsePositiveRate: 0.25, accuracy: 0.5 }}
+        onSubmit={onSubmit}
+        onUndo={onUndo}
+      />,
+    );
+    expect(container.textContent).toContain("已记录误报");
+    expect(container.textContent).toContain("准确率 50%");
+    expect(container.textContent).toContain("误报 1 次");
+    act(() => buttonByText(container, "撤销反馈").click());
+    expect(onUndo).toHaveBeenCalledTimes(1);
+    expect(container.textContent).toContain("这条判断准吗");
   });
 
   it("已有合法场景可直接保存并启用", () => {

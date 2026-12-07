@@ -5,6 +5,8 @@ export interface ChatPanelProps {
   onSend: (text: string, onChunk: (piece: string) => void) => Promise<AssistantReply>;
   onConfirm?: (pending: PendingConfirm) => void;
   suggestions?: string[];
+  /** 点击证据 chip 时跳转到事件/场景/快照。 */
+  onOpenRef?: (ref: string) => void;
 }
 
 interface Bubble {
@@ -14,12 +16,13 @@ interface Bubble {
   refs: string[];
   pending?: PendingConfirm;
   confirmed?: boolean;
+  refusal?: string;
 }
 
 const DEFAULT_SUGGESTIONS = ["现在客厅有人吗", "昨天有哪些事件", "创建一个宝宝看护场景", "这次是误报"];
 
 /** AI 对话面板：结论 + 引用 + 写操作待确认卡片。 */
-export function ChatPanel({ onSend, onConfirm, suggestions = DEFAULT_SUGGESTIONS }: ChatPanelProps) {
+export function ChatPanel({ onSend, onConfirm, suggestions = DEFAULT_SUGGESTIONS, onOpenRef }: ChatPanelProps) {
   const [bubbles, setBubbles] = useState<Bubble[]>([
     { id: 0, role: "assistant", text: "我在。可以问家里的实时情况、昨天的事件，或者让我起草一个场景。", refs: [] },
   ]);
@@ -48,14 +51,21 @@ export function ChatPanel({ onSend, onConfirm, suggestions = DEFAULT_SUGGESTIONS
       setBubbles((list) =>
         list.map((bubble) =>
           bubble.id === assistantId
-            ? { ...bubble, text: reply.text, refs: reply.refs, pending: reply.pendingConfirm }
+            ? { ...bubble, text: reply.text, refs: reply.refs, pending: reply.pendingConfirm, refusal: reply.refusal }
             : bubble,
         ),
       );
     } catch {
       setBubbles((list) =>
         list.map((bubble) =>
-          bubble.id === assistantId ? { ...bubble, text: "抱歉，刚才没连上本地的 AI，稍后再试。" } : bubble,
+          bubble.id === assistantId
+            ? {
+                ...bubble,
+                text: bubble.text
+                  ? `${bubble.text}\n\n（输出中断，已保留已生成内容，可重试）`
+                  : "抱歉，刚才没连上本地的 AI，稍后再试。",
+              }
+            : bubble,
         ),
       );
     } finally {
@@ -82,11 +92,28 @@ export function ChatPanel({ onSend, onConfirm, suggestions = DEFAULT_SUGGESTIONS
             <div className="ai-bubble-text">{bubble.text || (bubble.role === "assistant" ? "…" : "")}</div>
             {bubble.refs.length > 0 && (
               <div className="ai-refs">
-                {bubble.refs.map((ref) => (
-                  <span key={ref} className="ai-ref">
-                    {ref}
-                  </span>
-                ))}
+                {bubble.refs.map((ref) =>
+                  onOpenRef ? (
+                    <button
+                      key={ref}
+                      type="button"
+                      className="ai-ref ai-ref-link"
+                      onClick={() => onOpenRef(ref)}
+                      title="打开证据"
+                    >
+                      {ref}
+                    </button>
+                  ) : (
+                    <span key={ref} className="ai-ref">
+                      {ref}
+                    </span>
+                  ),
+                )}
+              </div>
+            )}
+            {bubble.refusal && (
+              <div className="ai-refusal" role="status">
+                这个请求超出了只读范围（{bubble.refusal}）：AI 只能查询家里的事件与画面，不能控制设备、绕过权限或读取凭据。
               </div>
             )}
             {bubble.pending && (
@@ -133,10 +160,17 @@ export function ChatPanel({ onSend, onConfirm, suggestions = DEFAULT_SUGGESTIONS
           void send(input);
         }}
       >
-        <input
+        <textarea
           value={input}
-          placeholder="例如：宝宝现在在床里吗？"
+          placeholder="例如：宝宝现在在床里吗？（Shift+Enter 换行）"
           onChange={(event) => setInput(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.shiftKey) {
+              event.preventDefault();
+              void send(input);
+            }
+          }}
+          rows={2}
           aria-label="输入问题"
         />
         <button type="submit" className="ai-btn ai-btn-primary" disabled={busy || !input.trim()}>

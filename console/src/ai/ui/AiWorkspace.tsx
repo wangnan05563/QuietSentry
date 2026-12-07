@@ -4,6 +4,7 @@ import type { AiStateMachine } from "../stateMachine";
 import { ConversationOrchestrator } from "../conversation";
 import type { AssistantReply, PendingConfirm } from "../conversation";
 import type { FeedbackReason } from "../feedback";
+import { feedbackStats } from "../feedback";
 import { AiStatusPanel } from "./AiStatusPanel";
 import { ChatPanel } from "./ChatPanel";
 import { FeedbackBar } from "./FeedbackBar";
@@ -21,8 +22,10 @@ export interface AiWorkspaceProps {
   feedback?: AiFeedback[];
   onSaveScene?: (scene: SceneRule) => void;
   onFeedback?: (observationId: string, sceneId: string, type: FeedbackType, reason?: FeedbackReason) => void;
+  onUndoFeedback?: (observationId: string) => void;
   onSend?: (text: string, onChunk: (piece: string) => void) => Promise<AssistantReply>;
   onConfirm?: (pending: PendingConfirm) => void;
+  onOpenRef?: (ref: string) => void;
 }
 
 function zoneBoxes(scene: SceneRule | undefined): OverlayBox[] {
@@ -67,6 +70,7 @@ export function AiWorkspace(props: AiWorkspaceProps) {
   );
   const latest = props.observations?.[0];
   const queued = props.observations?.filter((item) => item.state === "queued").length ?? 0;
+  const sceneStats = latest ? feedbackStats(props.feedback ?? [], latest.sceneId) : undefined;
   const send = props.onSend ?? ((text, onChunk) => demo.send(text, onChunk));
 
   const saveScene = (scene: SceneRule) => {
@@ -114,7 +118,17 @@ export function AiWorkspace(props: AiWorkspaceProps) {
             <div className="ai-stage">
               <OverlayLayer
                 boxes={zoneBoxes(activeScene)}
-                statusText={machine.canReadFrames() ? "AI 正在理解画面" : "AI 未读取画面"}
+                active={machine.canReadFrames()}
+                status={
+                  state.phase === "ready" || state.phase === "analyzing"
+                    ? "ok"
+                    : state.phase === "off" || state.phase === "paused"
+                      ? "off"
+                      : "warn"
+                }
+                statusText={
+                  machine.canReadFrames() ? "AI 正在理解画面" : machine.statusText(activeScene?.name)
+                }
                 lastAnalyzedAt={latest?.createdAt}
                 sceneName={activeScene?.name}
               />
@@ -123,7 +137,7 @@ export function AiWorkspace(props: AiWorkspaceProps) {
         </div>
 
         <div className="ai-col">
-          <ChatPanel onSend={send} onConfirm={props.onConfirm} />
+          <ChatPanel onSend={send} onConfirm={props.onConfirm} onOpenRef={props.onOpenRef} />
           <section className="ai-card">
             <header className="ai-card-head">
               <h2>最近判断</h2>
@@ -142,7 +156,9 @@ export function AiWorkspace(props: AiWorkspaceProps) {
                 <FeedbackBar
                   observationId={latest.id}
                   sceneId={latest.sceneId}
+                  stats={sceneStats}
                   onSubmit={(type, reason) => props.onFeedback?.(latest.id, latest.sceneId, type, reason)}
+                  onUndo={props.onUndoFeedback ? () => props.onUndoFeedback?.(latest.id) : undefined}
                 />
               </div>
             ) : (

@@ -233,6 +233,20 @@
   background: var(--muted);
 }
 
+.ai-dot-off {
+  background: var(--muted);
+  box-shadow: none;
+}
+
+.ai-overlay-stale .ai-box {
+  opacity: 0.25;
+  transition: opacity 240ms ease;
+}
+
+.ai-overlay-inactive .ai-overlay-grid {
+  opacity: 0.2;
+}
+
 .ai-actions {
   display: flex;
   gap: 8px;
@@ -296,7 +310,8 @@
 .ai-field textarea,
 .ai-field input,
 .ai-field select,
-.ai-chat-input input {
+.ai-chat-input input,
+.ai-chat-input textarea {
   width: 100%;
   background: var(--surface-2);
   border: 1px solid var(--line);
@@ -637,6 +652,27 @@
   color: var(--muted);
 }
 
+.ai-ref-link {
+  border: 1px solid var(--line);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.ai-ref-link:hover {
+  color: var(--text);
+  border-color: var(--accent);
+}
+
+.ai-refusal {
+  margin-top: 6px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--warn, #b7791f);
+  background: color-mix(in srgb, var(--warn, #b7791f) 10%, transparent);
+  font-size: 12px;
+}
+
 .ai-confirm {
   margin-top: 8px;
   padding: 10px;
@@ -681,8 +717,16 @@
   gap: 8px;
 }
 
-.ai-chat-input input {
+.ai-chat-input input,
+.ai-chat-input textarea {
   flex: 1;
+}
+
+.ai-chat-input textarea {
+  resize: vertical;
+  min-height: 44px;
+  font-family: inherit;
+  line-height: 1.45;
 }
 
 .ai-feedback {
@@ -712,6 +756,33 @@
 .ai-feedback-done {
   justify-content: space-between;
   color: var(--ok);
+}
+
+.ai-feedback-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ai-feedback-stats {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.event-feedback {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 12px 0 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-2);
+}
+
+.event-feedback > strong {
+  font-size: 13px;
 }
 
 .ai-latest {

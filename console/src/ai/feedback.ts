@@ -44,10 +44,29 @@ export function suggestTuning(reason: FeedbackReason): TuningSuggestion {
 
 export interface FeedbackStats {
   total: number;
+  correct: number;
   falsePositive: number;
   missed: number;
   /** 误报率（false_positive / total），无反馈时为 0。 */
   falsePositiveRate: number;
+  /** 准确率（correct / total），无反馈时为 0。 */
+  accuracy: number;
+}
+
+/** 由已存储反馈计算统计，供 React 状态直接渲染。 */
+export function feedbackStats(items: AiFeedback[], sceneId?: string): FeedbackStats {
+  const list = sceneId ? items.filter((item) => item.sceneId === sceneId) : items;
+  const correct = list.filter((item) => item.type === "correct").length;
+  const falsePositive = list.filter((item) => item.type === "false_positive").length;
+  const missed = list.filter((item) => item.type === "missed").length;
+  return {
+    total: list.length,
+    correct,
+    falsePositive,
+    missed,
+    falsePositiveRate: list.length ? falsePositive / list.length : 0,
+    accuracy: list.length ? correct / list.length : 0,
+  };
 }
 
 /** 反馈存储：按观察与场景聚合，供场景统计与调参建议使用。 */
@@ -84,14 +103,24 @@ export class FeedbackStore {
 
   stats(sceneId?: string): FeedbackStats {
     const list = this.list(sceneId);
+    const correct = list.filter((item) => item.type === "correct").length;
     const falsePositive = list.filter((item) => item.type === "false_positive").length;
     const missed = list.filter((item) => item.type === "missed").length;
     return {
       total: list.length,
+      correct,
       falsePositive,
       missed,
       falsePositiveRate: list.length ? falsePositive / list.length : 0,
+      accuracy: list.length ? correct / list.length : 0,
     };
+  }
+
+  /** 撤销某次观察的反馈；同一观察只保留最新一条。 */
+  remove(observationId: string): AiFeedback | undefined {
+    const index = this.items.findIndex((item) => item.observationId === observationId);
+    if (index < 0) return undefined;
+    return this.items.splice(index, 1)[0];
   }
 
   /** 某场景误报最多的原因，用于 UI 提示。 */

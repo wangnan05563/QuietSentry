@@ -3,10 +3,15 @@ import { getVersion } from "@tauri-apps/api/app";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { appendAuditLog, exportAuditLog, hasTauriRuntime, loadAuditLog, readAuditStoreInfo, type AuditStoreInfo } from "./auditStore";
 import { AiStateMachine } from "./ai/stateMachine";
-import type { SceneRule } from "./ai/types";
+import { createWorkspaceOrchestrator, eventTimestamp, type WorkspaceEvent } from "./ai/workspaceData";
+import { compileScene } from "./ai/sceneCompiler";
+import type { AiEvent, AiFeedback, FeedbackType, SceneRule } from "./ai/types";
 import { AiWorkspace } from "./ai/ui/AiWorkspace";
 import { AiQuickStatus } from "./ai/ui/AiQuickStatus";
 import { AiKeySettings } from "./ai/ui/AiKeySettings";
+import { FeedbackBar } from "./ai/ui/FeedbackBar";
+import type { FeedbackReason, FeedbackStats } from "./ai/feedback";
+import { feedbackStats } from "./ai/feedback";
 import { CameraScene } from "./CameraScene";
 import { verifyCertificatePin } from "./certificateStore";
 import { removeDeviceCredential } from "./credentialStore";
@@ -167,6 +172,7 @@ export default function App() {
   const [view, setView] = useState<View>(readViewFromHash);
   const [aiMachine] = useState(() => new AiStateMachine());
   const [aiScenes, setAiScenes] = useState<SceneRule[]>([]);
+  const [aiFeedback, setAiFeedback] = useState<AiFeedback[]>([]);
   // 安装包版本来自 Tauri（构建时由 scripts/build-pc.ps1 用 version-patch 覆盖），
   // 不能写死 0.1.0：否则在线更新把每个 `0.1.0-YYYYMMDD.N` 都当成同版本。
   const [appVersion, setAppVersion] = useState("0.1.0");
@@ -547,6 +553,48 @@ export default function App() {
   const onlineCount = devices.filter((device) => device.state === "online").length;
   const streamCount = devices.filter((device) => device.state === "online").length;
   const unreadCount = events.filter((event) => !event.read).length;
+
+  const aiEvents = useMemo<AiEvent[]>(
+    () =>
+      events.map((event) => {
+        const occurredAt = eventTimestamp(event);
+        return {
+          eventId: String(event.id),
+          deviceId: String(event.deviceId),
+          type: event.type === "person" ? "human" : event.type,
+          occurredAt,
+          confidence: event.confidence,
+          label: event.title,
+        };
+      }),
+    [events],
+  );
+
+  const workspaceEvents = useMemo<WorkspaceEvent[]>(
+    () =>
+      events.map((event) => ({
+        id: event.id,
+        type: event.type,
+        title: event.title,
+        deviceId: event.deviceId,
+        occurredAt: event.occurredAt,
+        occurredAtMs: eventTimestamp(event),
+        confidence: event.confidence / 100,
+      })),
+    [events],
+  );
+
+  const aiConversation = useMemo(
+    () =>
+      createWorkspaceOrchestrator({
+        events: workspaceEvents,
+        scenes: aiScenes,
+        devices,
+        onlineCount,
+        canReadFrames: () => aiMachine.canReadFrames(),
+      }),
+    [workspaceEvents, aiScenes, devices, onlineCount, aiMachine],
+  );
 
   const filteredEvents = useMemo(() => {
     const normalized = query.trim().toLowerCase();
@@ -952,18 +1000,81 @@ export default function App() {
               machine={aiMachine}
               scenes={aiScenes}
               devices={devices.map((device) => ({ id: String(device.id), name: device.name }))}
+              events={aiEvents}
+              onSend={(text, onChunk) => aiConversation.send(text, onChunk)}
+              onConfirm={(pending) => {
+                if (pending.tool !== "draft_scene" && pending.tool !== "draft_scene_update") {
+                  showToast("这个操作需要在具体观察或场景里完成。");
+                  return;
+                }
+                const compiled = compileScene({
+                  text: String(pending.args.text ?? ""),
+                  cameraId: devices[0] ? String(devices[0].id) : undefined,
+                  scenes: aiScenes,
+                });
+                if (compiled.status === "rejected") {
+                  showToast(compiled.rejection?.message ?? "场景被安全规则拒绝。");
+                  return;
+                }
+                if (compiled.status !== "draft" || !compiled.draft) {
+                  showToast(compiled.questions[0] ?? "还缺场景信息，请在左侧补充。");
+                  return;
+                }
+                const draft = compiled.draft;
+                const existing = aiScenes.find((scene) => scene.name === draft.name);
+                const scene = existing
+                  ? { ...draft, sceneId: existing.sceneId, version: existing.version + 1, enabled: true }
+                  : { ...draft, enabled: true };
+                setAiScenes((list) => [...list.filter((item) => item.sceneId !== scene.sceneId), scene]);
+                pushAudit("AI 对话创建场景", scene.name);
+                showToast(`场景已创建并启用：${scene.name}`);
+              }}
               onSaveScene={(scene) => {
                 setAiScenes((list) => [...list.filter((item) => item.sceneId !== scene.sceneId), scene]);
                 pushAudit("保存 AI 场景", scene.name);
                 showToast(`已保存并启用场景：${scene.name}`);
               }}
-              onFeedback={(_observationId, _sceneId, type) => {
+              onFeedback={(observationId, sceneId, type, reason) => {
+                setAiFeedback((list) => [
+                  {
+                    id: `fb-${Date.now()}-${list.length + 1}`,
+                    observationId,
+                    sceneId,
+                    type,
+                    reason,
+                    createdAt: Date.now(),
+                  },
+                  ...list.filter((item) => item.observationId !== observationId),
+                ]);
                 pushAudit("AI 反馈", type);
                 showToast("反馈已记录；调参建议需在场景里确认后生效。");
               }}
-              onConfirm={(pending) => {
-                pushAudit("AI 写操作确认", pending.description);
-                showToast("已确认，等待执行结果。");
+              onUndoFeedback={(observationId) => {
+                setAiFeedback((list) => list.filter((item) => item.observationId !== observationId));
+                pushAudit("AI 反馈撤销", observationId);
+                showToast("已撤销该条反馈，场景统计已同步更新。");
+              }}
+              feedback={aiFeedback}
+              onOpenRef={(ref) => {
+                const [kind, id] = ref.split(":");
+                if (kind === "event") {
+                  const target = events.find((item) => String(item.id) === id);
+                  if (target) {
+                    setModal({ kind: "event", event: target });
+                    return;
+                  }
+                }
+                if (kind === "scene") {
+                  setView("ai");
+                  showToast("已定位到 AI 场景工作区。");
+                  return;
+                }
+                if (kind === "snapshot") {
+                  setView("monitor");
+                  showToast("已定位到实时画面。");
+                  return;
+                }
+                showToast(`引用 ${ref} 暂无可打开的详情。`);
               }}
             />
           )}
@@ -1096,8 +1207,37 @@ export default function App() {
         <EventDialog
           event={modal.event}
           device={devices.find((item) => item.id === modal.event.deviceId)}
+          feedback={aiFeedback.find((item) => item.observationId === `event-${modal.event.id}`)}
+          feedbackStats={feedbackStats(
+            aiFeedback,
+            aiFeedback.find((item) => item.observationId === `event-${modal.event.id}`)?.sceneId ?? "event",
+          )}
           onClose={() => setModal(null)}
           onToggleLock={() => toggleLock(modal.event)}
+          onFeedback={(type, reason) => {
+            const observationId = `event-${modal.event.id}`;
+            const sceneId = aiScenes.find((scene) => scene.enabled)?.sceneId ?? "event";
+            setAiFeedback((list) => [
+              {
+                id: `fb-${Date.now()}-${list.length + 1}`,
+                observationId,
+                sceneId,
+                type,
+                reason,
+                createdAt: Date.now(),
+              },
+              ...list.filter((item) => item.observationId !== observationId),
+            ]);
+            pushAudit("事件 AI 反馈", type);
+            showToast("反馈已记录；场景统计已更新。");
+          }}
+          onUndoFeedback={() => {
+            setAiFeedback((list) =>
+              list.filter((item) => item.observationId !== `event-${modal.event.id}`),
+            );
+            pushAudit("事件 AI 反馈撤销", `event-${modal.event.id}`);
+            showToast("已撤销反馈，场景统计已同步。");
+          }}
           onExport={() => {
             const device = devices.find((item) => item.id === modal.event.deviceId);
             if (!device || !roleCan(device.role, "export_events")) {
@@ -2471,15 +2611,23 @@ function PauseDialog({ device, onClose, onConfirm }: { device: Device; onClose: 
 function EventDialog({
   event,
   device,
+  feedback,
+  feedbackStats,
   onClose,
   onToggleLock,
   onExport,
+  onFeedback,
+  onUndoFeedback,
 }: {
   event: SecurityEvent;
   device?: Device;
+  feedback?: AiFeedback;
+  feedbackStats?: FeedbackStats;
   onClose: () => void;
   onToggleLock: () => void;
   onExport: () => void;
+  onFeedback: (type: FeedbackType, reason?: FeedbackReason) => void;
+  onUndoFeedback: () => void;
 }) {
   const [playing, setPlaying] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -2563,6 +2711,17 @@ function EventDialog({
         {event.prevSeconds > 0 && event.prevSeconds < 5 && !manifest && (
           <div className="notice warn">前片不足 5 秒：设备首分片只有 {event.prevSeconds} 秒，无法补足。</div>
         )}
+        <div className="event-feedback">
+          <strong>AI 判断反馈</strong>
+          <FeedbackBar
+            observationId={`event-${event.id}`}
+            sceneId={feedback?.sceneId ?? "event"}
+            stats={feedbackStats}
+            existing={feedback}
+            onSubmit={onFeedback}
+            onUndo={onUndoFeedback}
+          />
+        </div>
         <div className="dialog-actions">
           <button className="button" type="button" onClick={onToggleLock}>
             {event.locked ? "解除锁定" : "锁定事件"}
