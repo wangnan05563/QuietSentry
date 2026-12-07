@@ -1,14 +1,18 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { AiEvent, PrivacyPolicy, SceneRule, Severity } from "../types";
 import { compileScene, validateSceneRule } from "../sceneCompiler";
 import { dryRunScene } from "../dryRun";
 import type { DryRunResult } from "../dryRun";
+import { SCENE_TEMPLATES, buildSceneTemplate, type SceneTemplateId } from "../sceneTemplates";
 
 export interface SceneEditorProps {
   devices: Array<{ id: string; name: string }>;
   scene?: SceneRule;
+  /** 场景卡列表；不传时只编辑 scene。 */
+  scenes?: SceneRule[];
   /** 最近事件用于试运行；不传则仅提示无数据。 */
   events?: AiEvent[];
+  onSelectScene?: (sceneId: string) => void;
   onSave: (scene: SceneRule) => void;
 }
 
@@ -28,8 +32,10 @@ function toggle(list: number[], value: number): number[] {
   return list.includes(value) ? list.filter((item) => item !== value) : [...list, value].sort((a, b) => a - b);
 }
 
-/** 场景编辑器：一句话生成草稿 → 区域/时间/灵敏度可调 → 试运行 → 保存确认。 */
-export function SceneEditor({ devices, scene, events = [], onSave }: SceneEditorProps) {
+const DAY_LABELS = ["一", "二", "三", "四", "五", "六", "日"];
+
+/** 场景编辑器：场景卡 → 一句话/模板生成草稿 → 区域/时间/动作可调 → 试运行 → 保存确认。 */
+export function SceneEditor({ devices, scene, scenes = [], events = [], onSelectScene, onSave }: SceneEditorProps) {
   const [sentence, setSentence] = useState(scene?.instruction ?? "");
   const [cameraId, setCameraId] = useState(scene?.cameraId ?? devices[0]?.id ?? "");
   const [draft, setDraft] = useState<SceneRule | null>(scene ?? null);
@@ -37,6 +43,16 @@ export function SceneEditor({ devices, scene, events = [], onSave }: SceneEditor
   const [error, setError] = useState<string | null>(null);
   const [dry, setDry] = useState<DryRunResult | null>(null);
   const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    setDraft(scene ?? null);
+    setSentence(scene?.instruction ?? "");
+    setCameraId(scene?.cameraId ?? devices[0]?.id ?? "");
+    setQuestions([]);
+    setError(null);
+    setDry(null);
+    setSaved(false);
+  }, [scene]);
 
   const validation = useMemo(() => (draft ? validateSceneRule(draft) : null), [draft]);
 
@@ -60,6 +76,52 @@ export function SceneEditor({ devices, scene, events = [], onSave }: SceneEditor
     setSaved(false);
   };
 
+  const applyTemplate = (id: SceneTemplateId) => {
+    const next = buildSceneTemplate(id, {
+      cameraId,
+      existing: scenes.length ? scenes : scene ? [scene] : [],
+    });
+    setDraft(next);
+    setSentence(next.instruction);
+    setQuestions([]);
+    setError(null);
+    setDry(null);
+    setSaved(false);
+  };
+
+  const updateSchedule = (index: number, next: Partial<SceneRule["trigger"]["schedule"][number]>) => {
+    if (!draft) return;
+    patch({
+      trigger: {
+        ...draft.trigger,
+        schedule: draft.trigger.schedule.map((window, current) =>
+          current === index ? { ...window, ...next } : window,
+        ),
+      },
+    });
+  };
+
+  const toggleDay = (index: number, day: number) => {
+    if (!draft) return;
+    const window = draft.trigger.schedule[index];
+    if (!window) return;
+    const days = window.days.includes(day)
+      ? window.days.filter((item) => item !== day)
+      : [...window.days, day].sort((a, b) => a - b);
+    updateSchedule(index, { days });
+  };
+
+  const toggleAction = (type: "notification" | "snapshot" | "voice", enabled: boolean) => {
+    if (!draft) return;
+    const actions = draft.actions.filter((action) => action.type !== type);
+    if (enabled) {
+      if (type === "notification") actions.unshift({ type, severity: "watch" });
+      if (type === "snapshot") actions.push({ type, retainDays: draft.privacy.retainDays });
+      if (type === "voice") actions.push({ type, text: "请注意安全" });
+    }
+    patch({ actions });
+  };
+
   const runDry = () => {
     if (!draft) return;
     setDry(dryRunScene({ scene: draft, events }));
@@ -77,6 +139,41 @@ export function SceneEditor({ devices, scene, events = [], onSave }: SceneEditor
         <h2>场景编辑器</h2>
         <span className="ai-muted">一句话描述，生成可审阅的规则草稿</span>
       </header>
+
+      {scenes.length > 0 && (
+        <div className="ai-scene-cards" role="list" aria-label="场景卡列表">
+          {scenes.map((item) => (
+            <button
+              key={item.sceneId}
+              type="button"
+              role="listitem"
+              className={`ai-scene-card ${item.sceneId === draft?.sceneId ? "is-active" : ""}`}
+              onClick={() => onSelectScene?.(item.sceneId)}
+            >
+              <strong>{item.name}</strong>
+              <span>
+                {devices.find((device) => device.id === item.cameraId)?.name ?? item.cameraId}
+                {item.enabled ? " · 已启用" : " · 未启用"}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      <div className="ai-template-row" role="group" aria-label="场景模板快速填充">
+        <span className="ai-muted">模板快速填充：</span>
+        {SCENE_TEMPLATES.map((template) => (
+          <button
+            key={template.id}
+            type="button"
+            className="ai-chip"
+            title={template.hint}
+            onClick={() => applyTemplate(template.id)}
+          >
+            {template.label}
+          </button>
+        ))}
+      </div>
 
       <label className="ai-field">
         <span>你想让 AI 关注什么？</span>
@@ -166,6 +263,110 @@ export function SceneEditor({ devices, scene, events = [], onSave }: SceneEditor
             </div>
           </div>
 
+          <div className="ai-field">
+            <span>触发事件</span>
+            <div className="ai-row" role="group" aria-label="触发事件">
+              {([
+                ["human", "有人"],
+                ["motion", "画面变化"],
+                ["sound", "声音"],
+              ] as const).map(([value, label]) => (
+                <label key={value} className="ai-check">
+                  <input
+                    type="checkbox"
+                    checked={draft.trigger.events.includes(value)}
+                    onChange={() =>
+                      patch({
+                        trigger: {
+                          ...draft.trigger,
+                          events: draft.trigger.events.includes(value)
+                            ? draft.trigger.events.filter((item) => item !== value)
+                            : [...draft.trigger.events, value],
+                        },
+                      })
+                    }
+                  />
+                  <span>{label}</span>
+                </label>
+              ))}
+            </div>
+          </div>
+
+          <div className="ai-field">
+            <div className="ai-row ai-row-between">
+              <span>
+                时间计划
+                <span className="ai-muted">（不添加则全天生效）</span>
+              </span>
+              <button
+                type="button"
+                className="ai-link"
+                onClick={() =>
+                  patch({
+                    trigger: {
+                      ...draft.trigger,
+                      schedule: [
+                        ...draft.trigger.schedule,
+                        { days: [1, 2, 3, 4, 5, 6, 7], start: "20:00", end: "07:00" },
+                      ],
+                    },
+                  })
+                }
+              >
+                添加时间段
+              </button>
+            </div>
+            {draft.trigger.schedule.map((window, index) => (
+              <div className="ai-schedule-row" key={index}>
+                <div className="ai-day-row" role="group" aria-label={`时间段 ${index + 1} 星期`}>
+                  {DAY_LABELS.map((label, dayIndex) => {
+                    const day = dayIndex + 1;
+                    return (
+                      <button
+                        key={label}
+                        type="button"
+                        className={`ai-day ${window.days.includes(day) ? "is-on" : ""}`}
+                        aria-pressed={window.days.includes(day)}
+                        aria-label={`周${label}`}
+                        onClick={() => toggleDay(index, day)}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+                <input
+                  type="time"
+                  aria-label={`时间段 ${index + 1} 开始`}
+                  value={window.start}
+                  onChange={(event) => updateSchedule(index, { start: event.target.value })}
+                />
+                <span>至</span>
+                <input
+                  type="time"
+                  aria-label={`时间段 ${index + 1} 结束`}
+                  value={window.end}
+                  onChange={(event) => updateSchedule(index, { end: event.target.value })}
+                />
+                <button
+                  type="button"
+                  className="ai-link"
+                  aria-label={`删除时间段 ${index + 1}`}
+                  onClick={() =>
+                    patch({
+                      trigger: {
+                        ...draft.trigger,
+                        schedule: draft.trigger.schedule.filter((_, current) => current !== index),
+                      },
+                    })
+                  }
+                >
+                  删除
+                </button>
+              </div>
+            ))}
+          </div>
+
           <div className="ai-row">
             <label className="ai-field ai-field-inline">
               <span>灵敏度（{draft.gate.minConfidence.toFixed(2)}）</span>
@@ -219,6 +420,98 @@ export function SceneEditor({ devices, scene, events = [], onSave }: SceneEditor
               ))}
             </select>
           </label>
+
+          <div className="ai-field">
+            <span>动作配置（至少一项）</span>
+            <div className="ai-action-list">
+              <label className="ai-check">
+                <input
+                  type="checkbox"
+                  checked={draft.actions.some((action) => action.type === "notification")}
+                  onChange={(event) => toggleAction("notification", event.target.checked)}
+                />
+                <span>系统通知</span>
+              </label>
+              {draft.actions.map((action, index) =>
+                action.type === "notification" ? (
+                  <select
+                    key={`notification-${index}`}
+                    aria-label="通知级别"
+                    value={action.severity}
+                    onChange={(event) =>
+                      patch({
+                        actions: draft.actions.map((item, current) =>
+                          current === index ? { ...action, severity: event.target.value as Severity } : item,
+                        ),
+                      })
+                    }
+                  >
+                    {SEVERITIES.map((severity) => (
+                      <option key={severity.value} value={severity.value}>
+                        {severity.label}
+                      </option>
+                    ))}
+                  </select>
+                ) : null,
+              )}
+
+              <label className="ai-check">
+                <input
+                  type="checkbox"
+                  checked={draft.actions.some((action) => action.type === "snapshot")}
+                  onChange={(event) => toggleAction("snapshot", event.target.checked)}
+                />
+                <span>保存证据截图</span>
+              </label>
+              {draft.actions.map((action, index) =>
+                action.type === "snapshot" ? (
+                  <label key={`snapshot-${index}`} className="ai-inline-number">
+                    <span>保留</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={30}
+                      aria-label="截图保留天数"
+                      value={action.retainDays}
+                      onChange={(event) =>
+                        patch({
+                          actions: draft.actions.map((item, current) =>
+                            current === index ? { ...action, retainDays: Number(event.target.value) } : item,
+                          ),
+                        })
+                      }
+                    />
+                    <span>天</span>
+                  </label>
+                ) : null,
+              )}
+
+              <label className="ai-check">
+                <input
+                  type="checkbox"
+                  checked={draft.actions.some((action) => action.type === "voice")}
+                  onChange={(event) => toggleAction("voice", event.target.checked)}
+                />
+                <span>语音提醒</span>
+              </label>
+              {draft.actions.map((action, index) =>
+                action.type === "voice" ? (
+                  <input
+                    key={`voice-${index}`}
+                    aria-label="语音提醒内容"
+                    value={action.text}
+                    onChange={(event) =>
+                      patch({
+                        actions: draft.actions.map((item, current) =>
+                          current === index ? { ...action, text: event.target.value } : item,
+                        ),
+                      })
+                    }
+                  />
+                ) : null,
+              )}
+            </div>
+          </div>
 
           <div className="ai-row ai-row-between">
             <button type="button" className="ai-btn" onClick={runDry}>

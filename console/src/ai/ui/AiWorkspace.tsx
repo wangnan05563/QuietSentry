@@ -56,13 +56,14 @@ export function AiWorkspace(props: AiWorkspaceProps) {
   const { machine } = props;
   const [state, setState] = useState(machine.state);
   const [sceneList, setSceneList] = useState(props.scenes);
+  const [selectedSceneId, setSelectedSceneId] = useState<string | undefined>(undefined);
 
   useEffect(() => machine.subscribe(setState), [machine]);
   useEffect(() => setSceneList(props.scenes), [props.scenes]);
 
   const activeScene = useMemo(
-    () => sceneList.find((scene) => scene.enabled) ?? sceneList[0],
-    [sceneList],
+    () => sceneList.find((scene) => scene.sceneId === selectedSceneId) ?? sceneList.find((scene) => scene.enabled) ?? sceneList[0],
+    [sceneList, selectedSceneId],
   );
   const latest = props.observations?.[0];
   const queued = props.observations?.filter((item) => item.state === "queued").length ?? 0;
@@ -94,7 +95,17 @@ export function AiWorkspace(props: AiWorkspaceProps) {
 
       <div className="ai-layout">
         <div className="ai-col">
-          <SceneEditor devices={props.devices} scene={activeScene} events={props.events} onSave={saveScene} />
+          <SceneEditor
+            devices={props.devices}
+            scene={activeScene}
+            scenes={sceneList}
+            events={props.events}
+            onSelectScene={setSelectedSceneId}
+            onSave={(scene) => {
+              setSelectedSceneId(scene.sceneId);
+              saveScene(scene);
+            }}
+          />
           <section className="ai-card">
             <header className="ai-card-head">
               <h2>实时叠层</h2>

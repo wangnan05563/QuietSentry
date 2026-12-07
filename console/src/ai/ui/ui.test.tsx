@@ -169,4 +169,47 @@ describe("反馈与场景保存", () => {
     act(() => cell.click());
     expect(cell.getAttribute("aria-pressed")).toBe("true");
   });
+
+  it("模板快速填充时间计划与动作", () => {
+    const onSave = vi.fn();
+    const container = render(<SceneEditor devices={[{ id: "dev-1", name: "客厅" }]} onSave={onSave} />);
+    act(() => buttonByText(container, "宝宝看护").click());
+
+    expect((container.querySelector('[aria-label="时间段 1 开始"]') as HTMLInputElement).value).toBe("20:00");
+    expect(container.querySelector('[aria-label="通知级别"]')).not.toBeNull();
+    expect(container.querySelector('[aria-label="截图保留天数"]')).not.toBeNull();
+    expect(buttonByText(container, "保存并启用").disabled).toBe(false);
+  });
+
+  it("可添加时间段并切换星期", () => {
+    const onSave = vi.fn();
+    const container = render(
+      <SceneEditor
+        devices={[{ id: "dev-1", name: "客厅" }]}
+        scene={scene({ trigger: { events: ["motion"], schedule: [] } })}
+        onSave={onSave}
+      />,
+    );
+    expect(container.querySelectorAll('input[type="time"]')).toHaveLength(0);
+    act(() => buttonByText(container, "添加时间段").click());
+    expect(container.querySelectorAll('input[type="time"]')).toHaveLength(2);
+    const monday = container.querySelector('[aria-label="周一"]') as HTMLButtonElement;
+    expect(monday.getAttribute("aria-pressed")).toBe("true");
+    act(() => monday.click());
+    expect(monday.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("动作配置可增加证据截图", () => {
+    const onSave = vi.fn();
+    const container = render(
+      <SceneEditor devices={[{ id: "dev-1", name: "客厅" }]} scene={scene({ enabled: false })} onSave={onSave} />,
+    );
+    const snapshotToggle = [...container.querySelectorAll('input[type="checkbox"]')].find((input) =>
+      input.parentElement?.textContent?.includes("保存证据截图"),
+    ) as HTMLInputElement;
+    expect(snapshotToggle.checked).toBe(false);
+    act(() => snapshotToggle.click());
+    expect(snapshotToggle.checked).toBe(true);
+    expect(container.querySelector('[aria-label="截图保留天数"]')).not.toBeNull();
+  });
 });

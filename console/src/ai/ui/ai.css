@@ -350,6 +350,104 @@
   border-color: var(--accent);
 }
 
+.ai-scene-cards {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 6px;
+  margin-bottom: 10px;
+}
+
+.ai-scene-card {
+  min-width: 156px;
+  text-align: left;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--text);
+  border-radius: 8px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.ai-scene-card span {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.ai-scene-card.is-active {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.ai-template-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.ai-check,
+.ai-inline-number {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.ai-check input {
+  width: auto;
+  accent-color: var(--accent);
+}
+
+.ai-schedule-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 0;
+  border-top: 1px dashed var(--line);
+}
+
+.ai-schedule-row input[type="time"] {
+  width: 112px;
+}
+
+.ai-day-row {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.ai-day {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--text-2);
+  font-size: 12px;
+  padding: 0;
+}
+
+.ai-day.is-on {
+  background: rgba(32, 198, 168, 0.22);
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.ai-action-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ai-inline-number input {
+  width: 64px;
+}
+
 .ai-alert {
   padding: 10px 12px;
   border-radius: 10px;
