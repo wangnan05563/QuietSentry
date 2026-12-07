@@ -3,7 +3,7 @@
 - 日期：2026-12-08
 - 任务：T08604「接入真实 Observation 流并联调对话与叠层」（来源 T08564）
 - 设备：SM-G9980 / Android 15，`https://192.168.1.239:8443`
-- 结论：生产 App 已接入 `AiRuntime`；真实设备事件的缩略图可经 Rust 命令取回并进入 VLM 流水线，Observation 会出现在「最近判断」「实时叠层」与对话引用中。测试替身模型仅用于验证接线，不代表真实 VLM 准确率。
+- 结论：生产 App 已接入 `AiRuntime`；真实设备事件的缩略图可经 Rust 命令取回并进入 VLM 流水线，自动轮询实测产生 5 条 Observation；观察会出现在「最近判断」「实时叠层」与对话引用中。测试替身模型仅用于验证接线，不代表真实 VLM 准确率。
 
 ## 1. 实现摘要
 
@@ -49,7 +49,7 @@
 
 ### 2.3 App 联调（测试构建）
 
-为取得 DOM 级证据，使用与正式构建相同源码的 E2E 测试构建：`VITE_QS_E2E=1` 暴露 `window.__qsAiRuntime`，Tauri `additionalBrowserArgs` 临时开启 `--remote-debugging-port=9222`；**正式安装包不包含该入口与调试端口**。
+为取得 DOM 级证据，使用与正式构建相同源码的 E2E 测试构建：`VITE_QS_E2E=1` 暴露 `window.__qsAiRuntime`/`__qsE2E` 测试开关，Tauri `additionalBrowserArgs` 临时开启 `--remote-debugging-port=9222`；**正式安装包不包含这些入口与调试端口**。
 
 步骤与结果：
 
@@ -65,12 +65,20 @@
 - `ai-overlay-active-2026-12-08.png`：4 个门口框、`AI 正在理解画面`、最近分析 03:32:23。
 - `ai-overlay-stale-2026-12-08.png`：`ai-overlay-stale` + 「超过 10 秒未更新」。
 - `ai-chat-refs-2026-12-08.png`：对话结论 + `event:205` / `observation:obs-205-v1`。
+- `ai-auto-observation-2026-12-08.png`：自动轮询后的最近判断（03:53:43）。
+
+### 2.4 自动轮询链路（App 自身代码）
+
+1. 先点「开启 AI 值守」到「值守中」。
+2. 测试构建通过 `__qsE2E.addShadowDevice()` 在设备列表增加一条同 host/port 的影子设备，使 `realDeviceKey` 变化，触发 App 的真实事件轮询 effect 重建（不是手工 `submit`）；随后移除影子设备，设备数恢复 5。
+3. App 首轮 `readRealDeviceEvents` 取到真实事件 207/206/205/204/203，逐条经 `readRealDeviceThumbnail` 取 JPEG 并 `aiRuntime.submit`。
+4. 替身日志连续出现 **5 条** `POST /v1/chat/completions`（03:53:42–03:53:43，scenes=门口提醒，images=4）；UI「最近判断」自动更新为 `03:53:43`、`urgent / 88%`，无需手工注入。
 
 ## 3. 诚实边界
 
 - **摄像头被遮挡**：本轮没有产生新的真实 motion 事件；联调使用设备上已存在的真实事件 207/206/205 的缩略图与真实事件字段，经真实 Tauri 命令进入同一 `AiRuntime`/`AiPipeline`，不是伪造图片或伪造 Observation。
 - **VLM 是测试替身**：`docs/evidence/t08604/stub-vlm-server.py` 按场景名返回固定 JSON，仅证明「真实帧 → 网关 → 校验 → Observation → UI/对话/叠层」接线；Qwen2.5-VL 的真实准确率、延迟与显存仍属 T08603/T08551/T08565 的缺口。
-- **自动轮询路径**：事件轮询—缩略图—`submit` 的代码已接入并单测覆盖；因无新 motion 事件，本轮未观察到该路径的自然触发。后续真机摄像头可用时应复验一次「新事件自动进入最近判断」。
+- **自动轮询路径已验证**：Camera 被遮挡，无法产生新的 motion 事件；通过测试构建的设备列表变更触发 App 自身轮询 effect 重建，真实事件经 `readRealDeviceThumbnail` → `submit` 自动产生 5 条 Observation。生产代码未引入测试开关；新事件的自然周期触发未在本轮复验（仅观察不建单）。
 - **局域网模型端点**：CSP 仅放行 `localhost/127.0.0.1`；`192.168.x.x` 等局域网 VLM 端点仍需单独放行或改由 Rust 代发（仅观察，不派单）。
 
 ## 4. 复现要点
