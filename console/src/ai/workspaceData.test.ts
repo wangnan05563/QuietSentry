@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createWorkspaceOrchestrator, eventTimestamp, eventWindow } from "./workspaceData";
 
 const NOW = new Date(2026, 11, 7, 12, 0, 0).getTime();
@@ -58,6 +58,28 @@ describe("对话数据适配层", () => {
     const reply = await demo.send("今天有哪些事件");
     expect(reply.text).toContain("今天有 1 条事件");
     expect(reply.refs).toEqual(["event:9"]);
+  });
+
+  it("注入时钟优先于系统日期，跨天查询仍按演示自然日命中", async () => {
+    const demo = createWorkspaceOrchestrator({
+      events: [
+        { id: 9, type: "person", title: "演示事件", deviceId: 1, occurredAt: "今天 09:12", confidence: 0.9 },
+      ],
+      scenes: [],
+      devices: [],
+      onlineCount: 0,
+      canReadFrames: () => false,
+      now: () => NOW,
+    });
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 11, 10, 1, 0, 0));
+    try {
+      const reply = await demo.send("今天有哪些事件");
+      expect(reply.text).toContain("今天有 1 条事件");
+      expect(reply.refs).toEqual(["event:9"]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("昨天只引用昨天的事件", async () => {

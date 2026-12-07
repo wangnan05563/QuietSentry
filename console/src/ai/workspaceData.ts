@@ -31,8 +31,8 @@ export interface WorkspaceDataOptions {
   now?: () => number;
 }
 
-function eventTime(event: WorkspaceEvent): number {
-  return event.occurredAtMs ?? eventTimestamp(event);
+function eventTime(event: WorkspaceEvent, now = Date.now()): number {
+  return event.occurredAtMs ?? eventTimestamp(event, now);
 }
 
 /**
@@ -78,13 +78,14 @@ export function createWorkspaceOrchestrator(options: WorkspaceDataOptions): Conv
     async execute(name, args) {
       if (name === "query_events") {
         const days = Number(args.daysAgo ?? 0);
-        const window = eventWindow(Number.isFinite(days) ? days : 0, now());
+        const at = now();
+        const window = eventWindow(Number.isFinite(days) ? days : 0, at);
         const list = options.events
           .filter((event) => {
-            const at = eventTime(event);
-            return at >= window.from && at < window.to;
+            const stamp = eventTime(event, at);
+            return stamp >= window.from && stamp < window.to;
           })
-          .sort((a, b) => eventTime(b) - eventTime(a));
+          .sort((a, b) => eventTime(b, at) - eventTime(a, at));
         if (!list.length) return { summary: `${window.label}没有事件记录。`, refs: [] };
         return {
           summary: `${window.label}有 ${list.length} 条事件：${list
@@ -96,7 +97,8 @@ export function createWorkspaceOrchestrator(options: WorkspaceDataOptions): Conv
       }
       if (name === "get_event_detail") {
         const query = String(args.query ?? "");
-        const sorted = [...options.events].sort((a, b) => eventTime(b) - eventTime(a));
+        const at = now();
+        const sorted = [...options.events].sort((a, b) => eventTime(b, at) - eventTime(a, at));
         const hit =
           sorted.find((event) => query.includes(String(event.id)) || query.includes(event.title)) ?? sorted[0];
         if (!hit) return { summary: "还没有可分析的事件。", refs: [] };
