@@ -1,0 +1,14 @@
+
+[1m[7m[36m RUN [39m[27m[22m [36mv2.1.9 [39m[90mD:/code/otherProjects/QuietSentry/console[39m
+
+[90mstdout[2m | src/ai/cloud-live.test.ts[2m > [22m[2mT08605 真实云 VLM[2m > [22m[2m未授权时 0 次网络请求；授权后调用 deepseek-flash 并返回结构化观察
+[22m[39mT08605_CLOUD_RESULT={"modelId":"cloud-deepseek","latencyMs":1406,"costCny":0.000923,"raw":{"summary":"画面过暗且逆光，仅见门口亮光与模糊轮廓，无法确认是否出现陌生人。","labels":["stranger"],"confidence":0.3,"evidence_indices":[0,1]},"text":"{\"summary\": \"画面过暗且逆光，仅见门口亮光与模糊轮廓，无法确认是否出现陌生人。\", \"labels\": [\"stranger\"], \"confidence\": 0.3, \"evidence_indices\": [0, 1]}","requests":["https://api.deepseek.com/v1/chat/completions"]}
+
+ [32m✓[39m src/ai/cloud-live.test.ts [2m([22m[2m1 test[22m[2m)[22m[33m 1409[2mms[22m[39m
+   [33m[2m✓[22m[39m T08605 真实云 VLM[2m > [22m未授权时 0 次网络请求；授权后调用 deepseek-flash 并返回结构化观察 [33m1409[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m   Start at [22m 16:45:50
+[2m   Duration [22m 2.02s[2m (transform 49ms, setup 0ms, collect 126ms, tests 1.41s, environment 1ms, prepare 105ms)[22m
+
