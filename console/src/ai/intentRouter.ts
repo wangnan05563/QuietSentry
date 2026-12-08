@@ -85,7 +85,7 @@ export function routeIntent(text: string): RouteDecision {
   if (/(创建|新建|设置|加一个|做一个).{0,12}场景|场景.{0,4}(创建|新建)/.test(text)) {
     return { kind: "tool", tool: "draft_scene", args: { text }, write: true };
   }
-  if (/(场景|规则).{0,6}(有哪些|是什么|看看|查看)|查看场景/.test(text)) {
+  if (/(场景|规则).{0,6}(有哪些|是什么|看看|查看)|查看场景|(有哪些|有什么).{0,6}(场景|规则)/.test(text)) {
     return { kind: "tool", tool: "get_scene", args: {} };
   }
   if (/(为什么|怎么回事|什么原因|分析一下)/.test(text)) {
