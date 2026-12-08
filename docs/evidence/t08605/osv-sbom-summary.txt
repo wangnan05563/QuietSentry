@@ -1,0 +1,14 @@
+SBOM: quietsentry-console-0.1.0-20261203.2.cdx.json
+Artifact SHA256: ACF4F7CD63A0FC9CA5743B114A6DCF9D9DF6CE1FB1950E312AF9E32D5967A6B7
+Components queried: 475 (cargo=470, npm=5)
+Vulnerable component hits: 5; unique advisories: 5
+- chrono@0.4.45 [crates.io] RUSTSEC-2026-0543 severity=unknown
+  chrono is unmaintained
+- crypto-bigint@0.5.5 [crates.io] RUSTSEC-2026-0387 severity=unknown
+  Multiple timing variability issues in operations intended to be constant-time
+- libsqlite3-sys@0.30.1 [crates.io] RUSTSEC-2026-0459 severity=CVSS:4.0/AV:L/AC:L/AT:N/PR:N/UI:P/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N
+  `libsqlite3-sys` via C SQLite CVE-2026-119375
+- serde_json@1.0.154 [crates.io] RUSTSEC-2026-0649 severity=unknown
+  Deserializing RawValue from Map skips JSON validation
+- serde_json@1.0.154 [crates.io] RUSTSEC-2026-0650 severity=unknown
+  Parsing Value from untrusted input can overflow stack
