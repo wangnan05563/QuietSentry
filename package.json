@@ -9,8 +9,8 @@
     "url": "https://github.com/wangnan05563/QuietSentry.git"
   },
   "build": {
-    "buildNumber": 83,
-    "patch": "20261203.2",
-    "builtAt": "2026-12-03 09:48:34"
+    "buildNumber": 84,
+    "patch": "20261209.1",
+    "builtAt": "2026-12-10 00:20:00"
   }
 }

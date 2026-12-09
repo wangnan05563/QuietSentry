@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { AiRuntime } from "./aiRuntime";
+import type { CloudConsentInfo } from "./aiRuntime";
 import type { ReviewEngineLike } from "./pipeline";
 import { buildSceneTemplate } from "./sceneTemplates";
 import { AiStateMachine } from "./stateMachine";
@@ -34,6 +35,26 @@ function scene(): SceneRule {
   return { ...base, enabled: true, gate: { ...base.gate, minConfidence: 0.2 } };
 }
 
+const CLOUD_MODEL: AiModel = {
+  id: "cloud-agnes",
+  kind: "vlm",
+  baseUrl: "https://apihub.agnes-ai.com/v1",
+  model: "agnes-3.0-flash",
+  privacy: "cloud",
+  capabilities: { vision: true, tools: false, jsonMode: true, maxImages: 4, contextTokens: 8192 },
+  enabled: true,
+  pricePer1kCny: 0.002,
+};
+
+function cloudScene(): SceneRule {
+  const base = scene();
+  return {
+    ...base,
+    privacy: { ...base.privacy, modelPolicy: "cloud_allowed", faceBlur: true },
+    gate: { ...base.gate, maxFrames: 2 },
+  };
+}
+
 function event(id: number): AiEvent {
   return {
     eventId: String(id),
@@ -65,13 +86,17 @@ function runtimeWith(
     models?: () => AiModel[];
     fetchImpl?: typeof fetch;
     onAlert?: (observation: Observation) => void;
+    onCloudConsentRequired?: (info: CloudConsentInfo) => void;
+    apiKey?: (model: AiModel) => Promise<string | undefined>;
+    autoApproveCloud?: boolean;
+    scene?: SceneRule;
   } = {},
 ): { machine: AiStateMachine; runtime: AiRuntime } {
   const machine = new AiStateMachine(() => NOW);
   const runtime = new AiRuntime({
     machine,
     models: overrides.models ?? (() => [MODEL]),
-    scenes: () => [scene()],
+    scenes: () => [overrides.scene ?? scene()],
     engine:
       overrides.engine ??
       ({
@@ -82,6 +107,9 @@ function runtimeWith(
     now: () => NOW,
     autoTick: false,
     onAlert: overrides.onAlert,
+    onCloudConsentRequired: overrides.onCloudConsentRequired,
+    apiKey: overrides.apiKey,
+    autoApproveCloud: overrides.autoApproveCloud,
   });
   return { machine, runtime };
 }
@@ -190,6 +218,96 @@ describe("AI 值守运行时", () => {
     expect(runtime.queueSize()).toBe(0);
     expect(runtime.audit.list().some((entry) => entry.action === "ai.queue.discard")).toBe(true);
     expect(runtime.observations()[0].summary).toBe("在途分析完成");
+    runtime.dispose();
+  });
+
+  it("云事件先停在逐次授权边界，批准后才调用模型并写审计", async () => {
+    const review = vi.fn(async () => ({
+      modelId: "cloud-agnes",
+      raw: { summary: "门口有人停留", labels: ["stranger"], confidence: 0.9, evidence_indices: [0] },
+      text: "{}",
+      latencyMs: 100,
+      costCny: 0.002,
+    }));
+    const consents: CloudConsentInfo[] = [];
+    const fetchImpl = vi.fn(async () => ({ ok: true }) as Response);
+    const { machine, runtime } = runtimeWith({
+      models: () => [CLOUD_MODEL],
+      scene: cloudScene(),
+      engine: { review },
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      onCloudConsentRequired: (info) => consents.push(info),
+      apiKey: async () => "sk-test-1234567890abcdef",
+    });
+    machine.enable();
+    await waitFor(() => machine.phase === "ready");
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "https://apihub.agnes-ai.com/v1/models",
+      expect.objectContaining({ headers: expect.objectContaining({ Authorization: "Bearer sk-test-1234567890abcdef" }) }),
+    );
+    runtime.submit(event(301));
+    await waitFor(() => consents.length === 1);
+    expect(review).not.toHaveBeenCalled();
+    expect(consents[0]).toMatchObject({ sceneId: cloudScene().sceneId, modelId: "cloud-agnes", frameCount: 2 });
+    expect(runtime.queueSize()).toBe(1);
+
+    expect(runtime.approveCloudOnce()).toBe(true);
+    await waitFor(() => runtime.observations().length === 1);
+    expect(review).toHaveBeenCalledTimes(1);
+    expect(runtime.audit.list().some((entry) => entry.action === "ai.cloud.consent" && entry.result === "ok")).toBe(true);
+    runtime.dispose();
+  });
+
+  it("拒绝云上传时丢弃队首并审计，不产生观察", async () => {
+    const review = vi.fn();
+    const consents: CloudConsentInfo[] = [];
+    const { machine, runtime } = runtimeWith({
+      models: () => [CLOUD_MODEL],
+      scene: cloudScene(),
+      engine: { review },
+      onCloudConsentRequired: (info) => consents.push(info),
+      apiKey: async () => "sk-test-1234567890abcdef",
+    });
+    machine.enable();
+    await waitFor(() => machine.phase === "ready");
+    runtime.submit(event(302));
+    await waitFor(() => consents.length === 1);
+    expect(runtime.skipCloudOnce()).toBe(true);
+    await waitFor(() => runtime.queueSize() === 0);
+    expect(review).not.toHaveBeenCalled();
+    expect(runtime.observations()).toEqual([]);
+    expect(runtime.audit.list().some((entry) => entry.action === "ai.cloud.deny")).toBe(true);
+    runtime.dispose();
+  });
+
+  it("逐次生效：第一条批准后，第二条云事件仍需再次确认", async () => {
+    const review = vi.fn(async () => ({
+      modelId: "cloud-agnes",
+      raw: { summary: "门口有人停留", labels: ["stranger"], confidence: 0.9, evidence_indices: [0] },
+      text: "{}",
+      latencyMs: 100,
+      costCny: 0.002,
+    }));
+    const consents: CloudConsentInfo[] = [];
+    const { machine, runtime } = runtimeWith({
+      models: () => [CLOUD_MODEL],
+      scene: cloudScene(),
+      engine: { review },
+      onCloudConsentRequired: (info) => consents.push(info),
+      apiKey: async () => "sk-test-1234567890abcdef",
+    });
+    machine.enable();
+    await waitFor(() => machine.phase === "ready");
+    runtime.submit(event(401));
+    runtime.submit(event(402));
+    await waitFor(() => consents.length === 1);
+    runtime.approveCloudOnce();
+    await waitFor(() => consents.length === 2);
+    expect(review).toHaveBeenCalledTimes(1);
+    expect(runtime.observations().length).toBe(1);
+    runtime.approveCloudOnce();
+    await waitFor(() => runtime.observations().length === 2);
+    expect(review).toHaveBeenCalledTimes(2);
     runtime.dispose();
   });
 });

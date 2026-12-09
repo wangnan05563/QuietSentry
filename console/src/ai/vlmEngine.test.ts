@@ -95,6 +95,41 @@ describe("VLM 引擎", () => {
     });
   });
 
+  it("云模型按需读取密钥并放进 Authorization，不写入 URL 或提示词", async () => {
+    const cloud: AiModel = {
+      ...model,
+      id: "cloud-agnes",
+      baseUrl: "https://apihub.agnes-ai.com/v1",
+      model: "agnes-3.0-flash",
+      privacy: "cloud",
+      pricePer1kCny: 0.002,
+    };
+    const fetchImpl = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          choices: [{ message: { content: '{"summary":"门口有人","labels":["stranger"],"confidence":0.9,"evidence_indices":[0]}' } }],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    const keyProvider = vi.fn(async () => "sk-live-1234567890abcdef");
+    const gateway = new ModelGateway([cloud], { fetchImpl: fetchImpl as unknown as typeof fetch });
+    const engine = new VlmEngine(gateway, () => true, keyProvider);
+    await engine.review({
+      scene: scene({
+        privacy: { modelPolicy: "cloud_allowed", faceBlur: true, retainDays: 7, audio: false },
+      }),
+      event,
+      frames,
+      imageUrls: ["data:image/jpeg;base64,AA"],
+    });
+    expect(keyProvider).toHaveBeenCalledWith(cloud);
+    const init = fetchImpl.mock.calls[0][1] as RequestInit;
+    expect((init.headers as Record<string, string>).Authorization).toBe("Bearer sk-live-1234567890abcdef");
+    expect(String(fetchImpl.mock.calls[0][0])).not.toContain("sk-live");
+    expect(init.body as string).not.toContain("sk-live");
+  });
+
   it("描述模型用于 UI 展示", () => {
     expect(describeModelForScene([model], scene())).toContain("本地");
     expect(describeModelForScene([], scene())).toBe("未配置可用模型");

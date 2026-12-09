@@ -83,6 +83,7 @@ pub fn run() {
             credentials::credential_remove,
             credentials::ai_key_store,
             credentials::ai_key_status,
+            credentials::ai_key_read,
             credentials::ai_key_remove,
             discovery::discover_devices,
             addressing::probe_manual_target,

@@ -1,0 +1,38 @@
+T07154 USB 调试 720p 2h 长稳复验（2026-12-09/10）
+====================================================
+
+结论：未通过（USB 链路可用，连续值守 30.5 分钟后热停，未达到 2 小时与取帧要求）
+
+一、链路与方法
+- 设备：Samsung SM-G9980，serial R5CR716VVEM，Android 15，app 0.1.0-20261203.2（versionCode 83）
+- 链路：USB adb forward tcp:18444 -> tcp:8443，Console/采样脚本走 https://127.0.0.1:18444
+- 采样：每 30 秒 /api/status，每 5 分钟 /api/live?quality=auto 拉流 9–12 秒
+- CSV：docs/evidence/t07154/data-soak-usb-720p-2026-12-09.csv
+- 日志：verify-output/T07154/soak-usb-2026-12-09.log
+
+二、结果
+- 采样窗口：2026-12-10 00:07:11 → 01:10:43（脚本被手动停止，实际值守已结束）
+- 有效值守：00:07:11 → 00:37:39，elapsed 30.5 分钟
+- /api/status：121 个样本，HTTP 200 共 116 个（96%），app PID 19063 全程未变化
+- 热状态：00:36:09 起 thermal=3；00:37:39 mode=idle、stoppedReason=heat_stop
+- 峰值：batteryTempC=38.9°C、CPU zone=62.3°C、camera zone=56.7°C、thermal=3
+- 取帧：
+  - thermal 0–1：118 帧 / 12 秒（约 9.8fps），首样本 343,893 bytes
+  - thermal 2：1 帧 / 5.7–7.7 秒，仅 2,920 bytes（缓存帧兜底，非实时）
+  - thermal 3 后：设备已 heat_stop，无法继续
+- 存储：采样期间最低可见 1,557 MB；未见 0 MB 真实耗尽（29.5/30 分钟两行 StatFs 为空，已排除误判）
+- 屏幕：开始/结束 dumpsys power 均为 mWakefulness=Dozing；CSV 的 wake 列因正则未匹配 mWakefulness= 前缀为空，属采样列缺陷
+- 环境：USB 供电充电，起始电量 40%、起始电池温度约 33.3°C；无外置散热接入证据
+
+三、判定
+- USB 调试链路：通过（18444 转发、/api/status 96% 200、PID 稳定）
+- 720p 2h 连续值守：未通过（30.5 分钟热停）
+- Console 取帧成功率：未通过（thermal≥2 后退化为单帧缓存）
+- 物理拔插 3 次：未执行（需人工拔插，adb 无法自动完成）
+- 外置散热：未确认（设备侧无法证明）
+
+四、已恢复的设备设置
+- heads_up_notifications_enabled=1
+- screen_off_timeout=2147483647
+- zen_mode=0（DND off）
+- dumpsys battery reset，恢复真实充电/电量上报

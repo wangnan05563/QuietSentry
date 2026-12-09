@@ -8,6 +8,8 @@
 export interface SecretVault {
   set(name: string, value: string): Promise<void>;
   has(name: string): Promise<boolean>;
+  /** 云模型调用前回读；仅限已存密钥的模型标识，错误信息不得包含密钥。 */
+  get(name: string): Promise<string | null>;
   remove(name: string): Promise<boolean>;
 }
 
@@ -48,6 +50,11 @@ export async function removeModelKey(vault: SecretVault, modelId: string): Promi
   return vault.remove(credentialTarget(modelId));
 }
 
+/** 云模型调用前读取密钥；缺失或后端不可用时返回 null，由调用方降级或提示重新配置。 */
+export async function readModelKey(vault: SecretVault, modelId: string): Promise<string | null> {
+  return vault.get(credentialTarget(modelId));
+}
+
 /** 仅测试/预览用：进程内存储，退出即丢失。 */
 export class MemoryVault implements SecretVault {
   private readonly values = new Map<string, string>();
@@ -58,6 +65,10 @@ export class MemoryVault implements SecretVault {
 
   async has(name: string): Promise<boolean> {
     return this.values.has(name);
+  }
+
+  async get(name: string): Promise<string | null> {
+    return this.values.get(name) ?? null;
   }
 
   async remove(name: string): Promise<boolean> {
@@ -73,6 +84,10 @@ export class UnavailableVault implements SecretVault {
 
   async has(_name: string): Promise<boolean> {
     return false;
+  }
+
+  async get(_name: string): Promise<string | null> {
+    return null;
   }
 
   async remove(_name: string): Promise<boolean> {
@@ -92,7 +107,7 @@ function modelIdFromTarget(name: string): string {
   return modelId;
 }
 
-/** Rust core 的 Windows Credential Manager 适配；密钥只经 IPC 写入，不回读渲染层。 */
+/** Rust core 的 Windows Credential Manager 适配；云调用前经 IPC 按模型标识回读。 */
 export class TauriVault implements SecretVault {
   constructor(private readonly invokeImpl?: InvokeFn) {}
 
@@ -111,6 +126,12 @@ export class TauriVault implements SecretVault {
     const modelId = modelIdFromTarget(name);
     const result = (await this.invoke("ai_key_status", { modelId })) as { present?: boolean };
     return Boolean(result?.present);
+  }
+
+  async get(name: string): Promise<string | null> {
+    const modelId = modelIdFromTarget(name);
+    const result = await this.invoke("ai_key_read", { modelId });
+    return typeof result === "string" && result.length > 0 ? result : null;
   }
 
   async remove(name: string): Promise<boolean> {

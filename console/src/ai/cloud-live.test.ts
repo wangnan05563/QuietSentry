@@ -1,3 +1,4 @@
+// @ts-nocheck —— 真实云验收脚本使用 Node fs/process；构建产物不需要 Node 类型。
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -7,17 +8,17 @@ import type { AiEvent, AiModel, EvidenceFrame, SceneRule } from "./types";
 
 const imagePath = fileURLToPath(new URL("../../../docs/evidence/t08603/device-camera-frame-2026-12-08.jpg", import.meta.url));
 const imageUrl = `data:image/jpeg;base64,${readFileSync(imagePath).toString("base64")}`;
-const apiKey = process.env.DEEPSEEK_API_KEY ?? "";
+const apiKey = process.env.AGNES_API_KEY ?? "";
 
 const model: AiModel = {
-  id: "cloud-deepseek",
+  id: "cloud-agnes",
   kind: "vlm",
-  baseUrl: "https://api.deepseek.com/v1",
-  model: "deepseek-flash",
+  baseUrl: "https://apihub.agnes-ai.com/v1",
+  model: "agnes-3.0-flash",
   privacy: "cloud",
-  capabilities: { vision: true, tools: false, jsonMode: true, maxImages: 4, contextTokens: 1048576 },
+  capabilities: { vision: true, tools: false, jsonMode: true, maxImages: 4, contextTokens: 8192 },
   enabled: true,
-  pricePer1kCny: 0.001,
+  pricePer1kCny: 0.002,
 };
 
 const scene: SceneRule = {
@@ -43,8 +44,8 @@ const frames: EvidenceFrame[] = [
   { index: 1, atMs: 0, purpose: "during", hash: "b" },
 ];
 
-describe("T08605 真实云 VLM", () => {
-  it.skipIf(!apiKey)("未授权时 0 次网络请求；授权后调用 deepseek-flash 并返回结构化观察", async () => {
+describe("T08605 真实云 VLM（Agnes）", () => {
+  it.skipIf(!apiKey)("未授权时 0 次网络请求；授权后调用 agnes-3.0-flash 并返回结构化观察", async () => {
     const calls: string[] = [];
     const fetchImpl = ((input: RequestInfo | URL, init?: RequestInit) => {
       calls.push(String(input));
@@ -75,8 +76,8 @@ describe("T08605 真实云 VLM", () => {
       requests: calls,
     }));
     expect(calls).toHaveLength(1);
-    expect(calls[0]).toContain("api.deepseek.com/v1/chat/completions");
-    expect(result.modelId).toBe("cloud-deepseek");
+    expect(calls[0]).toContain("apihub.agnes-ai.com/v1/chat/completions");
+    expect(result.modelId).toBe("cloud-agnes");
     const raw = result.raw as { summary?: string; labels?: string[]; confidence?: number };
     expect(raw.summary).toBeTruthy();
     expect(Array.isArray(raw.labels)).toBe(true);

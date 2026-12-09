@@ -207,7 +207,6 @@ pub fn remove_ai_key(model_id: &str) -> Result<bool, String> {
     delete_raw(&target)
 }
 
-#[allow(dead_code)]
 pub fn read_ai_key(model_id: &str) -> Result<Option<String>, String> {
     let target = ai_target_name(model_id)?;
     read_raw(&target)
@@ -243,6 +242,11 @@ pub fn ai_key_store(model_id: String, key: String) -> Result<AiKeyStatus, String
 #[tauri::command]
 pub fn ai_key_status(model_id: String) -> Result<AiKeyStatus, String> {
     ai_key_state(&model_id)
+}
+
+#[tauri::command]
+pub fn ai_key_read(model_id: String) -> Result<Option<String>, String> {
+    read_ai_key(&model_id)
 }
 
 #[tauri::command]

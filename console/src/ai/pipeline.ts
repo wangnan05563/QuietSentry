@@ -33,7 +33,7 @@ export interface PipelineOutcome {
   reason?: string;
 }
 
-interface QueueEntry {
+export interface QueuedEvent {
   event: AiEvent;
   scene: SceneRule;
 }
@@ -43,7 +43,7 @@ interface QueueEntry {
  * 有界队列、单并发；失败不阻塞监控；低优先级先丢。
  */
 export class AiPipeline {
-  private readonly queue: QueueEntry[] = [];
+  private readonly queue: QueuedEvent[] = [];
   private readonly queueLimit: number;
   private readonly now: () => number;
 
@@ -54,6 +54,25 @@ export class AiPipeline {
 
   get size(): number {
     return this.queue.length;
+  }
+
+  /** 队首事件（不弹出）；云上传逐次授权需要在处理前查看场景与模型。 */
+  peek(): QueuedEvent | undefined {
+    return this.queue[0];
+  }
+
+  /** 用户拒绝本次云上传：丢弃队首并审计，后续事件继续走各自的授权。 */
+  dropHead(reason = "cloud_denied"): PipelineOutcome | undefined {
+    const entry = this.queue.shift();
+    if (!entry) return undefined;
+    this.deps.audit.append({
+      actor: "user",
+      action: "ai.cloud.deny",
+      sceneId: entry.scene.sceneId,
+      result: "blocked",
+      detail: `用户拒绝云上传，丢弃事件 ${entry.event.eventId}`,
+    });
+    return { eventId: entry.event.eventId, status: "skipped", reason };
   }
 
   submit(event: AiEvent): { accepted: boolean; reason?: string; queued?: number } {
@@ -109,6 +128,13 @@ export class AiPipeline {
     return outcomes;
   }
 
+  /** 只处理队首一条；AI Runtime 用它在每条事件之间插入云上传授权。 */
+  async drainOne(shouldContinue: () => boolean = () => true): Promise<PipelineOutcome[]> {
+    if (!this.queue.length || !shouldContinue()) return [];
+    const entry = this.queue.shift()!;
+    return [await this.process(entry)];
+  }
+
   /** AI 关闭/隐私暂停时丢弃未开始的任务；调用方已保证不会读取新帧。 */
   discard(reason = "canceled"): number {
     const dropped = this.queue.length;
@@ -123,7 +149,7 @@ export class AiPipeline {
     return dropped;
   }
 
-  private async process(entry: QueueEntry): Promise<PipelineOutcome> {
+  private async process(entry: QueuedEvent): Promise<PipelineOutcome> {
     const { event, scene } = entry;
     const plan = planFrames(event, scene);
     const urls = this.deps.frameUrls?.(event, plan) ?? (event.snapshotDataUrl ? plan.frames.map(() => event.snapshotDataUrl!) : []);

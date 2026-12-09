@@ -3,10 +3,10 @@ import { createDefaultVault, hasModelKey, removeModelKey, storeModelKey, validat
 
 type KeyState = "checking" | "present" | "missing";
 
-/** 设置页 AI 密钥：只写入 Windows Credential Manager，不回读明文。 */
+/** 设置页 AI 密钥：写入/轮换 Windows Credential Manager；云调用时按模型标识回读。 */
 export function AiKeySettings() {
   const [vault] = useState(() => createDefaultVault());
-  const [modelId, setModelId] = useState("local-vlm");
+  const [modelId, setModelId] = useState("cloud-agnes");
   const [key, setKey] = useState("");
   const [state, setState] = useState<KeyState>("checking");
   const [message, setMessage] = useState<string | null>(null);
@@ -65,7 +65,7 @@ export function AiKeySettings() {
   return (
     <section className="panel settings-card ai-key-settings" aria-labelledby="aiKeySettingsTitle">
       <h2 id="aiKeySettingsTitle">AI 模型密钥</h2>
-      <p>密钥只写入 Windows Credential Manager / DPAPI，不写 localStorage、SQLite、日志或崩溃报告。</p>
+      <p>密钥只写入 Windows Credential Manager / DPAPI，不写 localStorage、SQLite、日志或崩溃报告；仅在云调用前按模型标识回读。</p>
       <div className="ai-key-status" role="status" aria-live="polite">
         <span className={`badge ${state === "present" ? "ok" : state === "checking" ? "" : "warn"}`}>
           {state === "present" ? "已安全保存" : state === "checking" ? "检查中" : "未配置"}
@@ -78,7 +78,7 @@ export function AiKeySettings() {
           className="input"
           value={modelId}
           onChange={(event) => setModelId(event.target.value)}
-          placeholder="local-vlm"
+          placeholder="cloud-agnes"
           autoComplete="off"
         />
       </label>

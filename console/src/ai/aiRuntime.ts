@@ -1,13 +1,27 @@
 import { AiAuditLog } from "./auditLog";
 import { AlertPolicy } from "./alertPolicy";
 import { EventCollector } from "./eventCollector";
+import { planFrames } from "./frameSelector";
 import { ModelGateway } from "./modelGateway";
 import { ObservationStore } from "./observationStore";
 import { AiPipeline } from "./pipeline";
-import type { ReviewEngineLike } from "./pipeline";
+import type { QueuedEvent, ReviewEngineLike } from "./pipeline";
 import type { AiStateMachine } from "./stateMachine";
 import type { AiEvent, AiModel, Observation, SceneRule } from "./types";
 import { VlmEngine } from "./vlmEngine";
+
+/** 云上传逐次授权的展示信息；不包含原始帧或密钥。 */
+export interface CloudConsentInfo {
+  sceneId: string;
+  sceneName: string;
+  modelId: string;
+  modelLabel: string;
+  frameCount: number;
+  policy: SceneRule["privacy"]["modelPolicy"];
+  faceBlur: boolean;
+  /** 测试请求来源的真机名称；流水线事件为空。 */
+  deviceName?: string;
+}
 
 /**
  * AI 值守运行时（T08604）：把状态机、模型网关、事件收集、VLM、观察存储与告警串成
@@ -25,6 +39,12 @@ export interface AiRuntimeOptions {
   fetchImpl?: typeof fetch;
   now?: () => number;
   cloudAuthorized?: () => boolean;
+  /** 云模型调用前按模型标识读取密钥；缺省视为未配置。 */
+  apiKey?: (model: AiModel) => Promise<string | undefined>;
+  /** 下一事件需要云上传时通知 UI；用户确认后由 UI 调用 approveCloudOnce。 */
+  onCloudConsentRequired?: (info: CloudConsentInfo) => void;
+  /** 测试/无人值守场景可跳过逐次确认；生产默认关闭。 */
+  autoApproveCloud?: boolean;
   /** 新观察入库（无论是否告警）。 */
   onObservation?: (observation: Observation) => void;
   /** 告警策略判定需要通知。 */
@@ -53,6 +73,8 @@ export class AiRuntime {
   private pumping = false;
   private healthPending = false;
   private disposed = false;
+  private pendingCloud: CloudConsentInfo | null = null;
+  private cloudAllowedOnce = false;
 
   constructor(private readonly options: AiRuntimeOptions) {
     const now = options.now ?? Date.now;
@@ -67,7 +89,11 @@ export class AiRuntime {
             now,
             onUsage: (modelId, costCny) => this.audit.recordCost(modelId, costCny, now()),
           });
-          return new VlmEngine(gateway, () => options.cloudAuthorized?.() ?? false).review(input);
+          return new VlmEngine(
+            gateway,
+            () => this.cloudAllowed(),
+            options.apiKey,
+          ).review(input);
         },
       };
     this.pipeline = new AiPipeline({
@@ -125,6 +151,48 @@ export class AiRuntime {
     return this.pipeline.size;
   }
 
+  /** 当前是否停在“等待用户确认云上传”的边界。 */
+  pendingCloudConsent(): CloudConsentInfo | null {
+    return this.pendingCloud;
+  }
+
+  /** 用户确认“仅本次允许上传”：放行队首事件，下一次云调用仍需再次确认。 */
+  approveCloudOnce(): boolean {
+    const pending = this.pendingCloud;
+    if (!pending) return false;
+    this.audit.append({
+      actor: "user",
+      action: "ai.cloud.consent",
+      sceneId: pending.sceneId,
+      modelId: pending.modelId,
+      result: "ok",
+      detail: `允许本次上传 ${pending.frameCount} 帧（仅本次，不含音频）`,
+    });
+    this.pendingCloud = null;
+    this.cloudAllowedOnce = true;
+    void this.pump();
+    return true;
+  }
+
+  /** 用户拒绝本次云上传：丢弃队首事件并审计，继续处理下一条（各自重新确认）。 */
+  skipCloudOnce(): boolean {
+    const pending = this.pendingCloud;
+    if (!pending) return false;
+    this.pendingCloud = null;
+    this.cloudAllowedOnce = false;
+    this.pipeline.dropHead("cloud_denied");
+    void this.pump();
+    return true;
+  }
+
+  private cloudAllowed(): boolean {
+    return (
+      this.options.autoApproveCloud === true ||
+      this.cloudAllowedOnce ||
+      (this.options.cloudAuthorized?.() ?? false)
+    );
+  }
+
   subscribe(listener: (items: Observation[]) => void): () => void {
     this.listeners.add(listener);
     listener(this.observations());
@@ -136,30 +204,42 @@ export class AiRuntime {
     for (const listener of this.listeners) listener(items);
   }
 
-  /** 真实健康检查：GET {baseUrl}/models；只探本地优先的第一个可用 VLM。 */
+  /** 真实健康检查：按本地优先顺序逐一 GET {baseUrl}/models；云模型带上已存密钥。 */
   private async checkHealth(): Promise<void> {
     if (this.disposed || this.healthPending) return;
     this.healthPending = true;
     try {
       const { machine, models } = this.options;
-      const candidates = models().filter(
-        (model) => model.enabled && model.kind === "vlm" && model.capabilities?.vision,
-      );
-      const model = candidates.find((item) => item.privacy === "local") ?? candidates[0];
-      if (!model) {
+      const candidates = models()
+        .filter((model) => model.enabled && model.kind === "vlm" && model.capabilities?.vision)
+        .sort((a, b) => Number(b.privacy === "local") - Number(a.privacy === "local"));
+      if (!candidates.length) {
         machine.healthFail("no_model");
         return;
       }
-      const ok = await this.probe(model.baseUrl);
-      if (this.disposed) return;
-      if (ok) machine.healthOk();
-      else machine.healthFail("model_unreachable");
+      for (const model of candidates) {
+        let apiKey: string | undefined;
+        if (model.privacy === "cloud") {
+          try {
+            apiKey = await this.options.apiKey?.(model);
+          } catch {
+            apiKey = undefined;
+          }
+        }
+        const ok = await this.probe(model.baseUrl, apiKey);
+        if (this.disposed) return;
+        if (ok) {
+          machine.healthOk();
+          return;
+        }
+      }
+      machine.healthFail("model_unreachable");
     } finally {
       this.healthPending = false;
     }
   }
 
-  private async probe(baseUrl: string): Promise<boolean> {
+  private async probe(baseUrl: string, apiKey?: string): Promise<boolean> {
     const fetchImpl = this.options.fetchImpl ?? globalThis.fetch.bind(globalThis);
     if (typeof fetchImpl !== "function") return false;
     const controller = new AbortController();
@@ -167,8 +247,11 @@ export class AiRuntime {
     this.healthAbort = controller;
     const timer = setTimeout(() => controller.abort(), this.options.healthTimeoutMs ?? 5000);
     try {
+      const headers: Record<string, string> = {};
+      if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
       const response = await fetchImpl(`${baseUrl.replace(/\/+$/, "")}/models`, {
         method: "GET",
+        headers,
         signal: controller.signal,
       });
       return response.ok;
@@ -180,16 +263,56 @@ export class AiRuntime {
     }
   }
 
-  /** 单并发排空队列；暂停/关闭时在两条事件之间停下，剩余队列由 discard 清理。 */
+  /** 队首事件会路由到哪个模型；路由失败返回 null，让流水线自己报 no_model。 */
+  private modelForEntry(entry: QueuedEvent): AiModel | null {
+    try {
+      const gateway = new ModelGateway(this.options.models());
+      const { model } = gateway.route({
+        task: "verify",
+        policy: entry.scene.privacy.modelPolicy,
+        imageCount: entry.scene.gate.maxFrames,
+        needsJson: true,
+        cloudAuthorized: true,
+      });
+      return model;
+    } catch {
+      return null;
+    }
+  }
+
+  private consentInfoFor(entry: QueuedEvent, model: AiModel): CloudConsentInfo {
+    const plan = planFrames(entry.event, entry.scene);
+    return {
+      sceneId: entry.scene.sceneId,
+      sceneName: entry.scene.name,
+      modelId: model.id,
+      modelLabel: model.model,
+      frameCount: plan.frames.length,
+      policy: entry.scene.privacy.modelPolicy,
+      faceBlur: entry.scene.privacy.faceBlur,
+    };
+  }
+
+  /** 单并发排空队列；每条云事件处理前都要过一次逐次授权。 */
   private async pump(): Promise<void> {
-    if (this.pumping || this.disposed) return;
+    if (this.pumping || this.disposed || this.pendingCloud) return;
     if (!this.options.machine.canReadFrames()) return;
     this.pumping = true;
     const { machine } = this.options;
     try {
       while (this.pipeline.size && machine.canReadFrames()) {
+        const entry = this.pipeline.peek();
+        if (!entry) break;
+        const model = this.modelForEntry(entry);
+        if (model?.privacy === "cloud" && !this.cloudAllowed()) {
+          const info = this.consentInfoFor(entry, model);
+          this.pendingCloud = info;
+          this.options.onCloudConsentRequired?.(info);
+          break;
+        }
         if (machine.phase === "ready") machine.beginAnalysis();
-        const outcomes = await this.pipeline.drain(() => machine.canReadFrames());
+        const outcomes = await this.pipeline.drainOne(() => machine.canReadFrames());
+        if (model?.privacy === "cloud") this.cloudAllowedOnce = false;
         let failedReason: string | undefined;
         for (const outcome of outcomes) {
           if (outcome.status === "stored" && outcome.observation) {

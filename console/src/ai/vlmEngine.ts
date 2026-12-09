@@ -77,6 +77,7 @@ export class VlmEngine {
   constructor(
     private readonly gateway: ModelGateway,
     private readonly cloudAuthorized: () => boolean = () => false,
+    private readonly keyProvider?: (model: AiModel) => Promise<string | undefined>,
   ) {}
 
   async review(input: ReviewInput): Promise<ReviewOutput> {
@@ -88,7 +89,11 @@ export class VlmEngine {
       needsJson: true,
       cloudAuthorized: input.cloudAuthorized ?? this.cloudAuthorized(),
     });
-    const options: CompleteOptions = { apiKey: input.apiKey, signal: input.signal };
+    // 云模型密钥按需从受控后端读取，缺失时让网关返回 401，由流水线转成可读提示。
+    const apiKey =
+      input.apiKey ??
+      (model.privacy === "cloud" ? await this.keyProvider?.(model) : undefined);
+    const options: CompleteOptions = { apiKey, signal: input.signal };
     const result = await this.gateway.complete(
       model,
       { system: request.system, user: request.user, images: input.imageUrls, json: true },

@@ -4,14 +4,18 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { appendAuditLog, exportAuditLog, hasTauriRuntime, loadAuditLog, readAuditStoreInfo, type AuditStoreInfo } from "./auditStore";
 import { AiStateMachine } from "./ai/stateMachine";
 import { AiRuntime } from "./ai/aiRuntime";
+import type { CloudConsentInfo } from "./ai/aiRuntime";
 import { describeActiveModel, loadModels } from "./ai/modelConfig";
+import { createDefaultVault, readModelKey } from "./ai/keyStore";
+import { testCloudModel } from "./ai/cloudTest";
 import { createWorkspaceOrchestrator, eventTimestamp, type WorkspaceEvent } from "./ai/workspaceData";
 import { compileScene } from "./ai/sceneCompiler";
 import { loadScenes, persistScenes, upsertScene } from "./ai/sceneStore";
-import type { AiEvent, AiFeedback, FeedbackType, Observation, SceneRule } from "./ai/types";
+import type { AiEvent, AiFeedback, AiModel, FeedbackType, Observation, SceneRule } from "./ai/types";
 import { AiWorkspace } from "./ai/ui/AiWorkspace";
 import { AiQuickStatus } from "./ai/ui/AiQuickStatus";
 import { AiKeySettings } from "./ai/ui/AiKeySettings";
+import { AiModelSettings } from "./ai/ui/AiModelSettings";
 import { FeedbackBar } from "./ai/ui/FeedbackBar";
 import type { FeedbackReason, FeedbackStats } from "./ai/feedback";
 import { feedbackStats } from "./ai/feedback";
@@ -132,6 +136,9 @@ export function readViewFromHash(hash: string = window.location.hash): View {
   return (VALID_VIEWS as readonly string[]).includes(raw) ? (raw as View) : "monitor";
 }
 type MonitorLayout = "grid" | "single" | "focus";
+type CloudConsentRequest =
+  | { mode: "pipeline"; info: CloudConsentInfo }
+  | { mode: "test"; info: CloudConsentInfo; modelId: string; imageUrl: string };
 type ModalState =
   | { kind: "about" }
   | { kind: "add" }
@@ -306,13 +313,22 @@ export default function App() {
   useEffect(() => {
     eventsRef.current = events;
   }, [events]);
-  const [aiModelLabel] = useState(() => describeActiveModel(loadModels()));
+  const [aiModelLabel, setAiModelLabel] = useState(() => describeActiveModel(loadModels()));
+  const [aiVault] = useState(() => createDefaultVault());
+  const [cloudConsent, setCloudConsent] = useState<CloudConsentRequest | null>(null);
+  const [cloudTestResult, setCloudTestResult] = useState<string | null>(null);
+  const [cloudTesting, setCloudTesting] = useState(false);
   const [aiRuntime] = useState(
     () =>
       new AiRuntime({
         machine: aiMachine,
         models: () => loadModels(),
         scenes: () => aiScenesRef.current,
+        apiKey: async (model) => (await readModelKey(aiVault, model.id)) ?? undefined,
+        onCloudConsentRequired: (info) => {
+          setCloudConsent({ mode: "pipeline", info });
+          pushAudit("AI 云上传待确认", "等待用户确认", `${info.sceneName} · ${info.modelId} · ${info.frameCount} 帧`);
+        },
         onObservation: (observation) => {
           pushAudit(`AI 判断 · ${observation.severity}`, observation.summary);
         },
@@ -366,6 +382,97 @@ export default function App() {
 
   const devicesRef = useRef(devices);
   devicesRef.current = devices;
+
+  /** 设置页“用最新真机画面测试云端”：先准备请求，真正上传要等用户逐次确认。 */
+  const handleTestCloud = async (modelId: string) => {
+    const models = loadModels();
+    const model = models.find(
+      (item) => item.id === modelId && item.privacy === "cloud" && item.enabled && item.kind === "vlm",
+    );
+    if (!model) {
+      showToast("请先保存并启用云模型。");
+      return;
+    }
+    const key = await readModelKey(aiVault, model.id).catch(() => null);
+    if (!key) {
+      showToast("该云模型没有已保存的 API Key，请先在下方密钥卡保存。");
+      return;
+    }
+    const candidates = devicesRef.current.filter((device) => device.real && device.previewDataUrl);
+    // 优先取在线真机；离线缓存帧只作兜底，避免测试误用演示/模拟器画面。
+    const device = candidates.find((item) => item.state !== "offline") ?? candidates[0];
+    const imageUrl = device?.previewDataUrl;
+    if (!imageUrl) {
+      showToast("没有可用的真机画面：请先连接设备并拉到首帧，或等一条带缩略图的事件。");
+      return;
+    }
+    setCloudTestResult(null);
+    setCloudConsent({
+      mode: "test",
+      modelId: model.id,
+      imageUrl,
+      info: {
+        sceneId: "cloud-model-test",
+        sceneName: "云模型连通性测试",
+        modelId: model.id,
+        modelLabel: model.model,
+        frameCount: 1,
+        policy: "cloud_allowed",
+        faceBlur: true,
+        deviceName: device?.name,
+      },
+    });
+    pushAudit("AI 云模型测试", "等待用户确认", `${model.id} · 1 帧 · ${device?.name ?? "未知设备"}`);
+  };
+
+  const approveCloudConsent = () => {
+    const request = cloudConsent;
+    if (!request) return;
+    setCloudConsent(null);
+    if (request.mode === "pipeline") {
+      aiRuntime.approveCloudOnce();
+      return;
+    }
+    setCloudTesting(true);
+    void (async () => {
+      try {
+        const key = await readModelKey(aiVault, request.modelId);
+        if (!key) throw new Error("该云模型没有已保存的 API Key");
+        const result = await testCloudModel({
+          models: loadModels(),
+          modelId: request.modelId,
+          imageUrl: request.imageUrl,
+          apiKey: key,
+        });
+        setCloudTestResult(
+          `${result.modelId} · ${result.latencyMs}ms · ¥${result.costCny.toFixed(4)} · ${result.text.slice(0, 240)}`,
+        );
+        pushAudit(
+          "AI 云模型测试",
+          "成功",
+          `${result.modelId} · ${request.info.deviceName ?? "未知设备"} · ${result.latencyMs}ms`,
+        );
+        showToast("云端测试完成，已记录审计。");
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        setCloudTestResult(`失败：${message}`);
+        pushAudit("AI 云模型测试", "失败", `${request.info.deviceName ?? "未知设备"} · ${message}`);
+      } finally {
+        setCloudTesting(false);
+      }
+    })();
+  };
+
+  const denyCloudConsent = () => {
+    const request = cloudConsent;
+    if (!request) return;
+    setCloudConsent(null);
+    if (request.mode === "pipeline") {
+      aiRuntime.skipCloudOnce();
+    } else {
+      pushAudit("AI 云模型测试", "取消", `${request.modelId} · 用户取消`);
+    }
+  };
   const streamStatesRef = useRef<Record<string, Device["streamState"]>>({});
   const frameMetersRef = useRef<Record<string, ReturnType<typeof createFrameMeter>>>({});
   const lastFrameAtRef = useRef<Record<string, number>>({});
@@ -1264,6 +1371,10 @@ export default function App() {
               }}
               aiMachine={aiMachine}
               onAiToggle={(enabled) => pushAudit("AI 值守开关", enabled ? "开启" : "关闭")}
+              onAiModelsSaved={(models) => setAiModelLabel(describeActiveModel(models))}
+              onTestCloud={(modelId) => void handleTestCloud(modelId)}
+              cloudTestResult={cloudTestResult}
+              cloudTesting={cloudTesting}
             />
           )}
           {view === "update" && (
@@ -1355,6 +1466,40 @@ export default function App() {
             showToast("事件片段清单已导出。");
           }}
         />
+      )}
+      {cloudConsent && (
+        <ModalFrame
+          title={cloudConsent.mode === "test" ? "允许上传本次测试画面？" : "允许本次云上传？"}
+          onClose={denyCloudConsent}
+          wide
+        >
+          <div className="cloud-consent">
+            <p>
+              场景：<strong>{cloudConsent.info.sceneName}</strong>；模型：<strong>{cloudConsent.info.modelId}</strong>
+              （{cloudConsent.info.modelLabel}）
+            </p>
+            {cloudConsent.info.deviceName ? (
+              <p>
+                真机：<strong>{cloudConsent.info.deviceName}</strong>
+              </p>
+            ) : null}
+            <p>
+              将上传 <strong>{cloudConsent.info.frameCount}</strong> 张压缩帧，不含音频
+              {cloudConsent.info.faceBlur ? "，人脸已按场景设置模糊" : "，当前场景未开启人脸模糊"}。
+            </p>
+            <p className="notice">
+              仅本次生效；下一次云调用会再次确认。云端返回结果会写入本地审计，但不包含原始帧。
+            </p>
+            <div className="dialog-actions">
+              <button className="button primary" type="button" onClick={approveCloudConsent}>
+                允许本次上传
+              </button>
+              <button className="button" type="button" onClick={denyCloudConsent}>
+                {cloudConsent.mode === "test" ? "取消测试" : "跳过此事件"}
+              </button>
+            </div>
+          </div>
+        </ModalFrame>
       )}
       {toast && (
         <div className="toast" role="status" aria-live="polite">
@@ -2074,6 +2219,10 @@ function SettingsPage({
   onExportDiagnostics,
   aiMachine,
   onAiToggle,
+  onAiModelsSaved,
+  onTestCloud,
+  cloudTestResult,
+  cloudTesting,
 }: {
   prefs: Preferences;
   auditCount: number;
@@ -2086,6 +2235,10 @@ function SettingsPage({
   onExportDiagnostics: () => void;
   aiMachine: AiStateMachine;
   onAiToggle: (enabled: boolean) => void;
+  onAiModelsSaved: (models: AiModel[]) => void;
+  onTestCloud: (modelId: string) => void;
+  cloudTestResult: string | null;
+  cloudTesting: boolean;
 }) {
   const quotaStatus = evaluateCacheQuota(prefs.cacheUsedGb, prefs.cacheQuotaGb, prefs.protectedGb ?? 0);
   const [perf, setPerf] = useState(() => buildPerformanceReport());
@@ -2171,7 +2324,12 @@ function SettingsPage({
           </ul>
           <div className="notice">设备端已校验：远程暂停仅 Owner 可发起，Member/Guest 返回 403 owner_required；恢复仍需在 Android 本机确认。</div>
         </section>
-        <AiKeySettings />
+        <AiModelSettings
+          onSaved={onAiModelsSaved}
+          onTestCloud={onTestCloud}
+          testResult={cloudTestResult}
+          testing={cloudTesting}
+        />        <AiKeySettings />
         <section className="panel settings-card" aria-labelledby="diagnosticsTitle">
           <h2 id="diagnosticsTitle">诊断与审计</h2>
           <p>导出内容只包含操作类型、时间与结果，不包含令牌或配对码。</p>
