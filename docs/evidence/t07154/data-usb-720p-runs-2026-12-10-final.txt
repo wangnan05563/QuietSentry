@@ -1,0 +1,31 @@
+T07154 2026-12-10 USB 720p 复跑结论快照
+设备 SM-G9980 / R5CR716VVEM / app 0.1.0-20261203.2
+链路 adb -s R5CR716VVEM forward tcp:18444 tcp:8443 -> https://127.0.0.1:18444
+
+== 第二轮（13:45 起，屏幕 Dozing，USB 供电，起始 65%）==
+采样窗口 13:54:52 - 14:27:22，行数 80，HTTP 200 有效 48
+thermal 分布：0=20，1=22，2=6，峰值 2
+电池温度 31.7 - 36.5 °C，峰值未触发热停
+存储 5,335 MB -> 1,858 MB（33 分钟），实测约 107 MB/min
+按此速率 2h 720p 需 >=13 GB 可用，5.3 GB 只够约 50 分钟
+设备侧：14:33:26 最后事件后因存储耗尽停止，界面回到“待机 · 存储余量 0.0GB”
+采样中断两次，均为宿主侧操作：
+  14:17:58 主机 adb server protocol fault 后重启
+  14:27:54 手工 Disable-PnpDevice 把 ADB Interface 置为禁用（problem code 22）
+  14:53 重新启用后设备立即恢复为 device，确认非线缆故障
+
+== 第三轮（21:31 起，屏幕熄灭，USB 供电，起始 53%，可用 14.9 GB）==
+采样行数 219，HTTP 200 有效仅 5（21:31:28 - 21:33:36）
+之后 /api/status 全部连接失败；adb forward --list 中 tcp:18444 消失，只剩其它客户端 tcp:41523
+am_kill 记录：com.quietsentry.app 因 “change com.quietsentry.app” 被杀
+dumpsys package：user 0 enabled=3（被系统禁用），pm enable 后短时间再次被禁用
+结论：本轮失败于系统禁用 app 与 ADB 转发被抢占，与热、存储无关，数据不作 2h 结论依据
+
+== 判定 ==
+USB 调试链路：可用（forward + HTTPS API 正常）
+720p 2h 连续值守：未通过/未证明
+热表现：48 分钟内 thermal<=2、电池 <=36.5 °C，明显优于 12-09 的 30.5 分钟 heat_stop
+存储：不足（需 >=13 GB）
+物理拔插 3 次：未执行
+外置散热：未确认
+阻塞项：Samsung 未使用应用自动禁用、存储余量、ADB 通道被其它工具占用
