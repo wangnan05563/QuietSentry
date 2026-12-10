@@ -48,9 +48,10 @@ function Resolve-JavaHome {
     if ($env:JAVA_HOME -and (Test-Path (Join-Path $env:JAVA_HOME 'bin\java.exe'))) {
         return $env:JAVA_HOME
     }
-    # 本机把 JDK 放在 E:\Android\jdk17 下，版本目录会随升级变化，因此按“含 bin\java.exe”扫描
-    if (Test-Path 'E:\Android\jdk17') {
-        $roots = @('E:\Android\jdk17') + (Get-ChildItem 'E:\Android\jdk17' -Directory | ForEach-Object { $_.FullName })
+    # JDK 可能放在 E:\Android\jdk17，也可能与 Android SDK 同级（便携 SDK 布局），
+    # 版本子目录会随升级变化，因此按“含 bin\java.exe”扫描
+    foreach ($jdk17Base in (Get-Jdk17BaseDirs)) {
+        $roots = @($jdk17Base) + (Get-ChildItem $jdk17Base -Directory -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
         foreach ($root in $roots) {
             if (Test-Path (Join-Path $root 'bin\java.exe')) { return $root }
         }
@@ -92,14 +93,25 @@ function Get-JavaMajorVersion {
     return [int]$parts[0]
 }
 
+function Get-Jdk17BaseDirs {
+    # 候选 JDK 根目录：历史布局 E:\Android\jdk17，以及 Android SDK 同级目录下的 jdk17
+    # （便携 SDK 常见布局，如 F:\Program Files\Android\{sdk,jdk17}）。版本子目录由调用方展开。
+    $bases = @('E:\Android\jdk17')
+    $sdk = Resolve-AndroidSdk
+    if ($sdk) {
+        $parent = Split-Path -Parent $sdk.TrimEnd('\', '/')
+        if ($parent) { $bases += (Join-Path $parent 'jdk17') }
+    }
+    $bases | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -Unique
+}
+
 function Resolve-BuildJavaHome {
     # 构建必须用 ≤17 的 JDK：本项目 AGP/Kotlin 版本无法解析高于 17 的 JDK 版本号
     # （实测 JDK 25 在 Kotlin JavaVersion.parse 抛 IllegalArgumentException: 25.0.1）。
     # 解析顺序：已知 JDK 17 目录 -> 环境 JAVA_HOME（若 ≤17）-> PATH 上的 java（若 ≤17）。
     # 命中返回该 JDK 根目录；全部不满足返回 $null，交由依赖检查硬失败而非在 Gradle 阶段崩溃。
     $maxMajor = 17
-    $jdk17Base = 'E:\Android\jdk17'
-    if (Test-Path $jdk17Base) {
+    foreach ($jdk17Base in (Get-Jdk17BaseDirs)) {
         $roots = @($jdk17Base) + @(Get-ChildItem $jdk17Base -Directory -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
         foreach ($root in $roots) {
             if (Test-Path (Join-Path $root 'bin\javac.exe')) {
@@ -226,11 +238,11 @@ function Assert-BuildDependencies {
     $buildJava = Resolve-BuildJavaHome
     if (-not $buildJava) {
         if ($envMajor -gt 17) {
-            $failures += "JAVA_HOME 指向 JDK $envMajor（$envJavaHome），高于 17，本项目 AGP/Kotlin 无法解析该版本号；且在 E:\Android\jdk17 也未找到兼容的 JDK 17。请安装 JDK 17 并放到 E:\Android\jdk17。"
+            $failures += "JAVA_HOME 指向 JDK $envMajor（$envJavaHome），高于 17，本项目 AGP/Kotlin 无法解析该版本号；且在 E:\Android\jdk17 与 Android SDK 同级 jdk17 目录也未找到兼容的 JDK 17。请安装 JDK 17 并放到这两处之一。"
         } elseif ($envMajor -gt 0 -and $envMajor -lt 17) {
             $failures += "JDK 版本过低（$envMajor），本项目需要 JDK 17。当前：$envJavaHome"
         } else {
-            $failures += '未找到 JDK 17。请安装 JDK 17 并放到 E:\Android\jdk17，或设置 JAVA_HOME 指向 JDK 17。'
+            $failures += '未找到 JDK 17。请安装 JDK 17 并放到 E:\Android\jdk17 或 Android SDK 同级 jdk17 目录，或设置 JAVA_HOME 指向 JDK 17。'
         }
     } else {
         $buildMajor = Get-JavaMajorVersion $buildJava
