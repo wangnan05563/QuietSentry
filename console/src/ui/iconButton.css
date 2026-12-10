@@ -1,0 +1,344 @@
+/* T08729 · 统一图标按钮：开源图标 + 悬浮名称/功能 + 点击水波与回弹 */
+.ui-icon-button-wrap {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+  vertical-align: middle;
+}
+
+.ui-icon-button {
+  --btn-size: 44px;
+  --btn-radius: 12px;
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--btn-radius);
+  background: transparent;
+  color: var(--text-2);
+  line-height: 1;
+  transition: color 0.16s ease;
+}
+
+.ui-icon-button--xs {
+  --btn-size: 30px;
+  --btn-radius: 9px;
+}
+
+.ui-icon-button--sm {
+  --btn-size: 36px;
+  --btn-radius: 10px;
+}
+
+.ui-icon-button--md {
+  --btn-size: 44px;
+  --btn-radius: 12px;
+}
+
+.ui-icon-button--lg {
+  --btn-size: 48px;
+  --btn-radius: 13px;
+}
+
+.ui-icon-button__surface {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: var(--btn-size);
+  height: var(--btn-size);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: inherit;
+  background: #151918;
+  color: inherit;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset;
+  transition:
+    background 0.18s ease,
+    border-color 0.18s ease,
+    color 0.18s ease,
+    box-shadow 0.18s ease,
+    transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.ui-icon-button__glyph {
+  display: grid;
+  place-items: center;
+  will-change: transform;
+}
+
+.ui-icon-button:hover:not(:disabled) .ui-icon-button__surface {
+  border-color: var(--line-strong);
+  background: #202524;
+  color: var(--text);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.32);
+  transform: translateY(-1px);
+}
+
+.ui-icon-button:active:not(:disabled) .ui-icon-button__surface {
+  transform: scale(0.9);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+
+.ui-icon-button:focus-visible {
+  outline: none;
+}
+
+.ui-icon-button:focus-visible .ui-icon-button__surface {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.ui-icon-button:disabled {
+  opacity: 0.42;
+}
+
+.ui-icon-button:disabled .ui-icon-button__surface {
+  box-shadow: none;
+}
+
+.ui-icon-button.is-active .ui-icon-button__surface {
+  border-color: rgba(32, 198, 168, 0.75);
+  background: var(--accent-soft);
+  color: var(--accent);
+  box-shadow: 0 0 0 1px rgba(32, 198, 168, 0.16), 0 8px 22px rgba(8, 92, 78, 0.24);
+}
+
+.ui-icon-button--primary .ui-icon-button__surface {
+  border-color: var(--accent-strong);
+  background: linear-gradient(160deg, #35dcbd, var(--accent));
+  color: #04110d;
+  box-shadow: 0 8px 22px rgba(32, 198, 168, 0.24);
+}
+
+.ui-icon-button--primary:hover:not(:disabled) .ui-icon-button__surface {
+  border-color: #5cebd0;
+  background: linear-gradient(160deg, #55e8cc, #2bd2b5);
+  color: #03100c;
+  box-shadow: 0 12px 28px rgba(32, 198, 168, 0.34);
+}
+
+.ui-icon-button--danger .ui-icon-button__surface {
+  border-color: #a33c3c;
+  background: linear-gradient(160deg, #863030, #6e2323);
+  color: #ffe9e9;
+}
+
+.ui-icon-button--danger:hover:not(:disabled) .ui-icon-button__surface {
+  border-color: #d26363;
+  background: linear-gradient(160deg, #9c3a3a, #7d2929);
+  color: #fff;
+}
+
+.ui-icon-button--ghost .ui-icon-button__surface {
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+  box-shadow: none;
+}
+
+.ui-icon-button--ghost:hover:not(:disabled) .ui-icon-button__surface {
+  border-color: transparent;
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--text);
+  box-shadow: none;
+}
+
+.ui-icon-button--overlay .ui-icon-button__surface {
+  border-color: rgba(255, 255, 255, 0.22);
+  background: rgba(4, 8, 7, 0.58);
+  color: #fff;
+  backdrop-filter: blur(10px);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.32);
+}
+
+.ui-icon-button--overlay:hover:not(:disabled) .ui-icon-button__surface {
+  border-color: rgba(255, 255, 255, 0.42);
+  background: rgba(8, 14, 12, 0.82);
+  color: #fff;
+}
+
+.ui-icon-button__badge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border: 2px solid #080a0a;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #04110d;
+  font-size: 10px;
+  font-weight: 780;
+  line-height: 14px;
+  text-align: center;
+  pointer-events: none;
+}
+
+.ui-icon-button__ripple {
+  position: absolute;
+  width: var(--ripple-size);
+  height: var(--ripple-size);
+  margin: 0;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0;
+  transform: translate(-50%, -50%) scale(0.2);
+  pointer-events: none;
+  animation: ui-icon-button-ripple 0.55s ease-out forwards;
+}
+
+.ui-icon-button__glyph.is-pulsing {
+  animation: ui-icon-button-pop 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes ui-icon-button-ripple {
+  0% {
+    opacity: 0.32;
+    transform: translate(-50%, -50%) scale(0.2);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+@keyframes ui-icon-button-pop {
+  0% {
+    transform: scale(0.66);
+  }
+  55% {
+    transform: scale(1.14);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.ui-icon-button-tooltip {
+  position: fixed;
+  z-index: 1200;
+  display: grid;
+  gap: 3px;
+  width: max-content;
+  max-width: 300px;
+  padding: 9px 12px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: #0c100f;
+  color: var(--text);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+  animation: ui-icon-button-tooltip-in 0.14s ease-out;
+}
+
+.ui-icon-button-tooltip strong {
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.ui-icon-button-tooltip span {
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.ui-icon-button-tooltip::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -5px;
+  width: 8px;
+  height: 8px;
+  border-right: 1px solid var(--line-strong);
+  border-bottom: 1px solid var(--line-strong);
+  background: #0c100f;
+  transform: translateX(-50%) rotate(45deg);
+}
+
+.ui-icon-button-tooltip.is-above {
+  transform: translate(-50%, -100%);
+}
+
+.ui-icon-button-tooltip.is-below {
+  transform: translate(-50%, 0);
+}
+
+.ui-icon-button-tooltip.is-below::after {
+  top: -5px;
+  bottom: auto;
+  border: 1px solid var(--line-strong);
+  border-right: 0;
+  border-bottom: 0;
+  transform: translateX(-50%) rotate(45deg);
+}
+
+@keyframes ui-icon-button-tooltip-in {
+  from {
+    opacity: 0;
+    filter: blur(2px);
+  }
+  to {
+    opacity: 1;
+    filter: blur(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-icon-button__surface,
+  .ui-icon-button__glyph,
+  .ui-icon-button__ripple,
+  .ui-icon-button-tooltip {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+.ui-icon-button--primary:disabled .ui-icon-button__surface {
+  border-color: var(--line);
+  background: #202524;
+  color: var(--muted);
+  box-shadow: none;
+}
+
+.ui-icon-button--danger:disabled .ui-icon-button__surface {
+  border-color: var(--line);
+  background: #202524;
+  color: var(--muted);
+}
+
+.ui-icon-button:active:not(:disabled) .ui-icon-button__surface {
+  box-shadow: 0 0 0 4px rgba(32, 198, 168, 0.16), 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+
+.ui-icon-button--overlay:active:not(:disabled) .ui-icon-button__surface {
+  box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.18), 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+
+.ui-icon-button__ripple {
+  opacity: 0.3;
+}
+
+.ui-icon-button-tooltip strong::after {
+  content: "：";
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.ui-icon-button.is-busy:disabled {
+  opacity: 1;
+  cursor: progress;
+}
+
+.ui-icon-button__spinner {
+  animation: ui-icon-button-spin 0.9s linear infinite;
+}
+
+@keyframes ui-icon-button-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

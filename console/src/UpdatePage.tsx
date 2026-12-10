@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
+import { Download, ExternalLink, RefreshCw } from "lucide-react";
 import { Icon } from "./icons";
+import { IconButton } from "./ui/IconButton";
 import {
   CONSOLE_REPO,
   evaluateRelease,
@@ -106,18 +108,31 @@ export function UpdatePage({
             仓库：{CONSOLE_REPO} · 仅读取公开 Release，不上传设备信息。
           </p>
           <div className="dialog-actions start">
-            <button className="button" type="button" onClick={() => void check()} disabled={checking || installing}>
-              {checking ? "正在检查…" : "重新检查"}
-            </button>
+            <IconButton
+              icon={RefreshCw}
+              label="重新检查"
+              description="重新读取内置 GitHub 仓库的最新 Release"
+              busy={checking}
+              disabled={installing}
+              onClick={() => void check()}
+            />
             {result?.state === "available" && result.installer && (
-              <button className="button primary" type="button" onClick={() => void install()} disabled={installing}>
-                {installing ? "下载与校验中…" : "下载并安装"}
-              </button>
+              <IconButton
+                icon={Download}
+                label="下载并安装"
+                description="下载安装包、校验 SHA-256 后启动 Windows 安装器"
+                tone="primary"
+                busy={installing}
+                onClick={() => void install()}
+              />
             )}
             {result?.pageUrl && (
-              <button className="button" type="button" onClick={() => window.open(result.pageUrl, "_blank", "noopener,noreferrer")}>
-                打开发布页
-              </button>
+              <IconButton
+                icon={ExternalLink}
+                label="打开发布页"
+                description="在浏览器中查看本次发布的说明与资产"
+                onClick={() => window.open(result.pageUrl, "_blank", "noopener,noreferrer")}
+              />
             )}
           </div>
           {message && <div className="notice" role="status">{message}</div>}

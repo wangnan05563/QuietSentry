@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { Power, PowerOff } from "lucide-react";
+import { IconButton } from "../../ui/IconButton";
 import type { AiStateMachine } from "../stateMachine";
 import type { AiPhase } from "../types";
 
@@ -67,13 +69,18 @@ export function AiQuickStatus({ machine, lastAnalyzedAt, compact = false, onTogg
           <p className="ai-status-meta">最近分析 {lastLabel}</p>
         </div>
       </div>
-      <button
-        type="button"
-        className={`ai-btn ${canEnable ? "ai-btn-primary" : "ai-btn-ghost"}`}
+      <IconButton
+        icon={canEnable ? Power : PowerOff}
+        label={canEnable ? "开启 AI 值守" : active ? "关闭 AI" : "关闭"}
+        description={
+          canEnable
+            ? "启用本地 AI 值守，画面不出局域网"
+            : "关闭 AI 值守，停止本地画面分析"
+        }
+        tone={canEnable ? "primary" : "ghost"}
+        className="ai-quick-toggle"
         onClick={toggle}
-      >
-        {canEnable ? "开启 AI 值守" : active ? "关闭 AI" : "关闭"}
-      </button>
+      />
     </section>
   );
 }

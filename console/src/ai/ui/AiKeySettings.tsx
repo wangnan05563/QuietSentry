@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { KeyRound, Trash2 } from "lucide-react";
+import { IconButton } from "../../ui/IconButton";
 import { createDefaultVault, hasModelKey, removeModelKey, storeModelKey, validateAiKey } from "../keyStore";
 
 type KeyState = "checking" | "present" | "missing";
@@ -10,7 +12,7 @@ export function AiKeySettings() {
   const [key, setKey] = useState("");
   const [state, setState] = useState<KeyState>("checking");
   const [message, setMessage] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [busyAction, setBusyAction] = useState<"save" | "remove" | null>(null);
 
   const refresh = async () => {
     try {
@@ -36,7 +38,7 @@ export function AiKeySettings() {
       setMessage(check.reason ?? "密钥不合法");
       return;
     }
-    setBusy(true);
+    setBusyAction("save");
     try {
       await storeModelKey(vault, modelId.trim(), key);
       setKey("");
@@ -45,12 +47,12 @@ export function AiKeySettings() {
     } catch (error) {
       setMessage(`保存失败：${error instanceof Error ? error.message : String(error)}`);
     } finally {
-      setBusy(false);
+      setBusyAction(null);
     }
   };
 
   const remove = async () => {
-    setBusy(true);
+    setBusyAction("remove");
     try {
       const removed = await removeModelKey(vault, modelId.trim());
       setState("missing");
@@ -58,7 +60,7 @@ export function AiKeySettings() {
     } catch (error) {
       setMessage(`删除失败：${error instanceof Error ? error.message : String(error)}`);
     } finally {
-      setBusy(false);
+      setBusyAction(null);
     }
   };
 
@@ -94,12 +96,24 @@ export function AiKeySettings() {
         />
       </label>
       <div className="dialog-actions start">
-        <button className="button primary" type="button" onClick={() => void save()} disabled={busy || !key.trim()}>
-          保存密钥
-        </button>
-        <button className="button" type="button" onClick={() => void remove()} disabled={busy || state !== "present"}>
-          删除密钥
-        </button>
+        <IconButton
+          icon={KeyRound}
+          label="保存密钥"
+          description="把 API Key 写入 Windows Credential Manager，不进入日志或 SQLite"
+          tone="primary"
+          busy={busyAction === "save"}
+          disabled={busyAction === "remove" || !key.trim()}
+          onClick={() => void save()}
+        />
+        <IconButton
+          icon={Trash2}
+          label="删除密钥"
+          description="删除该模型已保存在本机的密钥"
+          tone="danger"
+          busy={busyAction === "remove"}
+          disabled={busyAction === "save" || state !== "present"}
+          onClick={() => void remove()}
+        />
       </div>
       {message && (
         <p className="notice" role="status">

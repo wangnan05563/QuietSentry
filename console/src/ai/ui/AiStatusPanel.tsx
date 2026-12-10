@@ -1,3 +1,5 @@
+import { Pause, Play, Power, PowerOff, RefreshCw } from "lucide-react";
+import { IconButton } from "../../ui/IconButton";
 import type { AiPhase } from "../types";
 
 export interface AiStatusPanelProps {
@@ -56,29 +58,48 @@ export function AiStatusPanel(props: AiStatusPanelProps) {
       </div>
       <div className="ai-actions">
         {showEnable && (
-          <button type="button" className="ai-btn ai-btn-primary" onClick={props.onEnable}>
-            开启 AI 值守
-          </button>
+          <IconButton
+            icon={Power}
+            label="开启 AI 值守"
+            description="启用本地 AI 值守，开始读取场景需要的画面"
+            tone="primary"
+            onClick={props.onEnable}
+          />
         )}
         {showRetry && (
-          <button type="button" className="ai-btn ai-btn-primary" onClick={props.onRetry}>
-            立即重试
-          </button>
+          <IconButton
+            icon={RefreshCw}
+            label="立即重试"
+            description="重新连接本地模型并恢复值守"
+            tone="primary"
+            onClick={props.onRetry}
+          />
         )}
         {showResume && (
-          <button type="button" className="ai-btn ai-btn-primary" onClick={props.onResume}>
-            恢复 AI
-          </button>
+          <IconButton
+            icon={Play}
+            label="恢复 AI"
+            description="结束隐私暂停并继续本地分析"
+            tone="primary"
+            onClick={props.onResume}
+          />
         )}
         {active && (
-          <button type="button" className="ai-btn" onClick={props.onPause}>
-            隐私暂停
-          </button>
+          <IconButton
+            icon={Pause}
+            label="隐私暂停"
+            description="暂停画面分析，已排队事件保留"
+            onClick={props.onPause}
+          />
         )}
         {phase !== "off" && (
-          <button type="button" className="ai-btn ai-btn-ghost" onClick={props.onDisable}>
-            关闭
-          </button>
+          <IconButton
+            icon={PowerOff}
+            label="关闭"
+            description="关闭 AI 值守并停止本地模型调用"
+            tone="ghost"
+            onClick={props.onDisable}
+          />
         )}
       </div>
     </section>

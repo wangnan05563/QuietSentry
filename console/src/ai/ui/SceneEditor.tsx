@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
+import { CalendarPlus, FlaskConical, Save, Trash2, WandSparkles } from "lucide-react";
+import { IconButton } from "../../ui/IconButton";
 import type { AiEvent, PrivacyPolicy, SceneRule, Severity } from "../types";
 import { compileScene, validateSceneRule } from "../sceneCompiler";
 import { dryRunScene } from "../dryRun";
@@ -196,9 +198,14 @@ export function SceneEditor({ devices, scene, scenes = [], events = [], onSelect
             ))}
           </select>
         </label>
-        <button type="button" className="ai-btn ai-btn-primary" onClick={compile} disabled={!sentence.trim()}>
-          生成草稿
-        </button>
+        <IconButton
+          icon={WandSparkles}
+          label="生成草稿"
+          description="按一句话描述生成可审阅的场景规则草稿"
+          tone="primary"
+          disabled={!sentence.trim()}
+          onClick={compile}
+        />
       </div>
 
       {error && (
@@ -298,9 +305,12 @@ export function SceneEditor({ devices, scene, scenes = [], events = [], onSelect
                 时间计划
                 <span className="ai-muted">（不添加则全天生效）</span>
               </span>
-              <button
-                type="button"
-                className="ai-link"
+              <IconButton
+                icon={CalendarPlus}
+                label="添加时间段"
+                description="为场景增加一个生效时间窗"
+                size="sm"
+                tone="ghost"
                 onClick={() =>
                   patch({
                     trigger: {
@@ -312,9 +322,7 @@ export function SceneEditor({ devices, scene, scenes = [], events = [], onSelect
                     },
                   })
                 }
-              >
-                添加时间段
-              </button>
+              />
             </div>
             {draft.trigger.schedule.map((window, index) => (
               <div className="ai-schedule-row" key={index}>
@@ -348,10 +356,12 @@ export function SceneEditor({ devices, scene, scenes = [], events = [], onSelect
                   value={window.end}
                   onChange={(event) => updateSchedule(index, { end: event.target.value })}
                 />
-                <button
-                  type="button"
-                  className="ai-link"
-                  aria-label={`删除时间段 ${index + 1}`}
+                <IconButton
+                  icon={Trash2}
+                  label={`删除时间段 ${index + 1}`}
+                  description="移除这个生效时间窗"
+                  size="xs"
+                  tone="ghost"
                   onClick={() =>
                     patch({
                       trigger: {
@@ -360,9 +370,7 @@ export function SceneEditor({ devices, scene, scenes = [], events = [], onSelect
                       },
                     })
                   }
-                >
-                  删除
-                </button>
+                />
               </div>
             ))}
           </div>
@@ -514,12 +522,20 @@ export function SceneEditor({ devices, scene, scenes = [], events = [], onSelect
           </div>
 
           <div className="ai-row ai-row-between">
-            <button type="button" className="ai-btn" onClick={runDry}>
-              试运行最近 24 小时
-            </button>
-            <button type="button" className="ai-btn ai-btn-primary" onClick={save} disabled={!validation?.ok}>
-              保存并启用
-            </button>
+            <IconButton
+              icon={FlaskConical}
+              label="试运行最近 24 小时"
+              description="用最近事件验证命中数与预计告警，不改动场景"
+              onClick={runDry}
+            />
+            <IconButton
+              icon={Save}
+              label="保存并启用"
+              description="校验通过后保存并立即启用该场景"
+              tone="primary"
+              disabled={!validation?.ok}
+              onClick={save}
+            />
           </div>
 
           {dry && (

@@ -868,3 +868,43 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* T08729 · 图标按钮在 AI 面板内的尺寸与对齐 */
+.ai-quick-toggle {
+  align-self: center;
+}
+
+.ai-status .ai-actions,
+.ai-quick .ai-actions {
+  align-items: center;
+}
+
+.ai-feedback .ui-icon-button-wrap {
+  align-items: center;
+}
+
+.ai-feedback-icon .ui-icon-button__surface {
+  border-color: var(--line-strong);
+  border-radius: 999px;
+  background: var(--surface-2);
+}
+
+.ai-feedback-icon-warn .ui-icon-button__surface {
+  color: var(--warn);
+}
+
+.ai-chat-input {
+  align-items: flex-end;
+}
+
+.ai-chat-input .ui-icon-button-wrap {
+  align-self: flex-end;
+}
+
+.ai-row .ui-icon-button-wrap {
+  align-items: center;
+}
+
+.ai-scene-editor .ai-row-between .ui-icon-button-wrap {
+  align-items: center;
+}

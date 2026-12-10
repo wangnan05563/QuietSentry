@@ -1,5 +1,7 @@
 import { useState } from "react";
+import { BookOpen, LogOut, ShieldCheck, ShieldX } from "lucide-react";
 import { Icon } from "./icons";
+import { IconButton } from "./ui/IconButton";
 import type { LegalStatus } from "./firstRun";
 
 type FirstRunGateProps = {
@@ -34,12 +36,19 @@ export function FirstRunGate({ status, onAccept, onDecline, onReopen }: FirstRun
             你尚未确认合法用途，Console 不会发现设备、发起配对或显示任何画面。你仍可重新阅读说明，或退出应用。
           </p>
           <div className="first-run-actions">
-            <button className="button secondary" type="button" onClick={onReopen}>
-              重新阅读说明
-            </button>
-            <button className="button ghost" type="button" onClick={() => void exitConsole()}>
-              退出 Console
-            </button>
+            <IconButton
+              icon={BookOpen}
+              label="重新阅读说明"
+              description="回到合法用途与隐私边界说明"
+              onClick={onReopen}
+            />
+            <IconButton
+              icon={LogOut}
+              label="退出 Console"
+              description="关闭应用，不配对也不显示任何画面"
+              tone="danger"
+              onClick={() => void exitConsole()}
+            />
           </div>
           <p className="first-run-footnote">本机不会上传任何可识别用户或设备内容的数据。</p>
         </section>
@@ -97,11 +106,13 @@ export function FirstRunGate({ status, onAccept, onDecline, onReopen }: FirstRun
         </label>
 
         <div className="first-run-actions">
+          {/* 合法用途确认属于安全关键操作，保留明确文字，避免纯图标误点。 */}
           <button className="button ghost" type="button" onClick={onDecline}>
+            <ShieldX size={17} aria-hidden="true" />
             拒绝并退出
           </button>
           <button className="button primary" type="button" disabled={!confirmed} onClick={onAccept}>
-            <Icon name="check" />
+            <ShieldCheck size={17} aria-hidden="true" />
             确认并进入工作台
           </button>
         </div>

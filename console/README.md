@@ -47,6 +47,10 @@ npm test
 cargo check --manifest-path src-tauri/Cargo.toml
 ```
 
+## 图标
+
+操作按钮统一使用 [lucide](https://lucide.dev/)（`lucide-react`，ISC License）开源图标；按钮只显示图标，名称与功能通过悬浮提示呈现。
+
 ## 边界
 
 - 不替代现有 Android 摄像头端。

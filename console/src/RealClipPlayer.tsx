@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { Pause, Play, RefreshCw } from "lucide-react";
+import { IconButton } from "./ui/IconButton";
 import {
   clipFailureText,
   clipPartWindow,
@@ -247,9 +249,12 @@ export function RealClipPlayer({
     return (
       <div className="clip-player">
         <div className="notice danger">{error}</div>
-        <button className="button" type="button" onClick={() => setReload((value) => value + 1)}>
-          重新读取片段
-        </button>
+        <IconButton
+          icon={RefreshCw}
+          label="重新读取片段"
+          description="重新通过安全通道下载 main 与 prev 片段"
+          onClick={() => setReload((value) => value + 1)}
+        />
       </div>
     );
   }
@@ -288,9 +293,13 @@ export function RealClipPlayer({
             onError={() => setError("片段解码失败：浏览器无法播放该 MP4；文件可能损坏或编码不受支持。")}
           />
           <div className="clip-player-controls">
-            <button className="button primary" type="button" onClick={togglePlay}>
-              {playing ? "暂停" : "播放"}
-            </button>
+            <IconButton
+              icon={playing ? Pause : Play}
+              label={playing ? "暂停" : "播放"}
+              description={playing ? "暂停真实片段播放" : "播放已缓存的真实片段"}
+              tone="primary"
+              onClick={togglePlay}
+            />
             <input
               className="clip-seek"
               type="range"

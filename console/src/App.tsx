@@ -55,7 +55,52 @@ import { beginFeedback, endFeedback, markBootInteractive, buildPerformanceReport
 import { eventInRange, type EventTimeRange } from "./eventFilter";
 import { canExportSnapshot, canPauseCapture, roleCan } from "./domain";
 import { clearLegalStatus, readLegalStatus, saveLegalStatus, type LegalStatus } from "./firstRun";
+import {
+  Activity,
+  ArrowLeft,
+  ArrowRight,
+  Ban,
+  Bell,
+  BellRing,
+  Camera,
+  Check,
+  Clock,
+  CloudOff,
+  CloudUpload,
+  Download,
+  Eraser,
+  Eye,
+  FileDown,
+  Focus,
+  Grid2X2,
+  History,
+  Info,
+  Keyboard,
+  Link2,
+  Lock,
+  LockOpen,
+  Maximize2,
+  Monitor,
+  Pause,
+  Play,
+  Plus,
+  Radar,
+  Radio,
+  RefreshCw,
+  Rows3,
+  ScanSearch,
+  Settings,
+  ShieldCheck,
+  Smartphone,
+  Sparkles,
+  Trash2,
+  UserX,
+  Users,
+  X,
+  type LucideIcon,
+} from "lucide-react";
 import { Icon } from "./icons";
+import { IconButton } from "./ui/IconButton";
 import { UpdatePage } from "./UpdatePage";
 import type { AuditEntry, Device, DeviceState, Preferences, SecurityEvent } from "./types";
 
@@ -1152,12 +1197,19 @@ export default function App() {
               <span className="status-dot" />
               局域网 · HTTPS
             </span>
-            <button className="icon-button" type="button" aria-label="打开事件中心" onClick={() => setView("events")}>
-              <Icon name="bell" />
-            </button>
-            <button className="icon-button" type="button" aria-label="查看产品边界" onClick={() => setModal({ kind: "about" })}>
-              <Icon name="info" />
-            </button>
+            <IconButton
+              icon={Bell}
+              label="事件中心"
+              description="打开全部事件，筛选并回看片段"
+              onClick={() => setView("events")}
+              badge={unreadCount}
+            />
+            <IconButton
+              icon={Info}
+              label="产品边界"
+              description="查看平台范围、角色权限与路线图"
+              onClick={() => setModal({ kind: "about" })}
+            />
           </div>
         </header>
 
@@ -1491,12 +1543,19 @@ export default function App() {
               仅本次生效；下一次云调用会再次确认。云端返回结果会写入本地审计，但不包含原始帧。
             </p>
             <div className="dialog-actions">
-              <button className="button primary" type="button" onClick={approveCloudConsent}>
-                允许本次上传
-              </button>
-              <button className="button" type="button" onClick={denyCloudConsent}>
-                {cloudConsent.mode === "test" ? "取消测试" : "跳过此事件"}
-              </button>
+              <IconButton
+                icon={CloudUpload}
+                label="允许本次上传"
+                description={`仅本次把 ${cloudConsent.info.frameCount} 张压缩帧发送到云端模型`}
+                tone="primary"
+                onClick={approveCloudConsent}
+              />
+              <IconButton
+                icon={CloudOff}
+                label={cloudConsent.mode === "test" ? "取消测试" : "跳过此事件"}
+                description="不上传画面，本次云调用直接结束"
+                onClick={denyCloudConsent}
+              />
             </div>
           </div>
         </ModalFrame>
@@ -1527,27 +1586,24 @@ function Sidebar({
         <span className="brand-mark" aria-hidden="true">
           <Icon name="shield" size={24} />
         </span>
-        <span className="brand-copy">
-          <span className="brand-name">QuietSentry</span>
-          <span className="brand-sub">Console · Windows</span>
-        </span>
+        <span className="sr-only">QuietSentry Console</span>
       </div>
-      <div className="nav-label">工作区</div>
       <nav className="nav" aria-label="工作区页面">
-        <NavButton icon="monitor" label="监控" count={deviceCount} active={view === "monitor"} onClick={() => onNavigate("monitor")} />
-        <NavButton icon="spark" label="AI 值守" active={view === "ai"} onClick={() => onNavigate("ai")} />
-        <NavButton icon="clock" label="事件" count={unreadCount} active={view === "events"} onClick={() => onNavigate("events")} />
-        <NavButton icon="phone" label="设备" count={deviceCount} active={view === "devices"} onClick={() => onNavigate("devices")} />
-        <NavButton icon="settings" label="设置" active={view === "settings"} onClick={() => onNavigate("settings")} />
-        <NavButton icon="download" label="在线更新" active={view === "update"} onClick={() => onNavigate("update")} />
+        <NavButton icon={Monitor} label="监控工作台" description="四路实时画面、快照与设备状态" count={deviceCount} active={view === "monitor"} onClick={() => onNavigate("monitor")} />
+        <NavButton icon={Sparkles} label="AI 值守" description="场景、对话与实时判断叠层" active={view === "ai"} onClick={() => onNavigate("ai")} />
+        <NavButton icon={Clock} label="事件中心" description="筛选、回看、锁定与导出事件" count={unreadCount} active={view === "events"} onClick={() => onNavigate("events")} />
+        <NavButton icon={Smartphone} label="设备管理" description="配对、授权、诊断与移除本机记录" count={deviceCount} active={view === "devices"} onClick={() => onNavigate("devices")} />
+        <NavButton icon={Settings} label="设置" description="通知、缓存、安全与模型配置" active={view === "settings"} onClick={() => onNavigate("settings")} />
+        <NavButton icon={Download} label="在线更新" description="检查并安装已签名的新版本" active={view === "update"} onClick={() => onNavigate("update")} />
       </nav>
       <div className="sidebar-bottom">
-        <div className="local-card">
-          <div className="local-title">
-            <span className="status-dot" aria-hidden="true" />
-            本地运行
-          </div>
-          <p>无产品账号 · 无云中继<br />仅访问同一局域网</p>
+        <div
+          className="rail-status"
+          aria-label="本地运行：无产品账号、无云中继，仅访问同一局域网"
+          title="本地运行 · 无产品账号 · 无云中继"
+        >
+          <span className="status-dot" aria-hidden="true" />
+          <span className="sr-only">本地运行</span>
         </div>
       </div>
     </aside>
@@ -1557,27 +1613,31 @@ function Sidebar({
 function NavButton({
   icon,
   label,
+  description,
   count,
   active,
   onClick,
 }: {
-  icon: "monitor" | "spark" | "clock" | "phone" | "settings" | "download";
+  icon: LucideIcon;
   label: string;
+  description: string;
   count?: number;
   active: boolean;
   onClick: () => void;
 }) {
   return (
-    <button
-      className="nav-button"
-      type="button"
+    <IconButton
+      icon={icon}
+      label={label}
+      description={description}
+      size="lg"
+      tone="ghost"
+      active={active}
+      badge={count}
+      className="nav-icon-button"
       aria-current={active ? "page" : undefined}
       onClick={onClick}
-    >
-      <Icon name={icon} />
-      {label}
-      {typeof count === "number" && count > 0 && <span className="nav-count">{count}</span>}
-    </button>
+    />
   );
 }
 
@@ -1640,10 +1700,13 @@ function MonitorPage({
         </div>
         <div className="head-actions">
           <AiQuickStatus machine={aiMachine} compact onToggle={onAiToggle} />
-          <button className="button" type="button" onClick={onAdd}>
-            <Icon name="plus" />
-            添加设备
-          </button>
+          <IconButton
+            icon={Plus}
+            label="添加设备"
+            description="扫描局域网并用配对码接入 Android 摄像头"
+            tone="primary"
+            onClick={onAdd}
+          />
         </div>
       </div>
       <div className="metrics" aria-label="监控摘要">
@@ -1663,23 +1726,43 @@ function MonitorPage({
           </div>
           <div className="toolbar">
             <div className="segmented" role="group" aria-label="画面模式">
-              <Segment active={mode === "live"} onClick={() => onMode("live")}>
-                实时
-              </Segment>
-              <Segment active={mode === "cached"} onClick={() => onMode("cached")}>
-                缓存帧
-              </Segment>
+              <Segment
+                active={mode === "live"}
+                onClick={() => onMode("live")}
+                icon={Radio}
+                label="实时画面"
+                description="查看设备当前 MJPEG 实时画面"
+              />
+              <Segment
+                active={mode === "cached"}
+                onClick={() => onMode("cached")}
+                icon={History}
+                label="缓存帧"
+                description="查看最近缓存帧，不代表实时画面"
+              />
             </div>
             <div className="segmented" role="group" aria-label="监控布局">
-              <Segment active={layout === "grid"} onClick={() => onLayout("grid")}>
-                四路
-              </Segment>
-              <Segment active={layout === "single"} onClick={() => onLayout("single")}>
-                单列
-              </Segment>
-              <Segment active={layout === "focus"} onClick={() => onLayout("focus")}>
-                聚焦
-              </Segment>
+              <Segment
+                active={layout === "grid"}
+                onClick={() => onLayout("grid")}
+                icon={Grid2X2}
+                label="四路画面"
+                description="四台设备同屏平铺"
+              />
+              <Segment
+                active={layout === "single"}
+                onClick={() => onLayout("single")}
+                icon={Rows3}
+                label="单列画面"
+                description="单列纵向排列，便于逐台查看"
+              />
+              <Segment
+                active={layout === "focus"}
+                onClick={() => onLayout("focus")}
+                icon={Focus}
+                label="聚焦画面"
+                description="放大单台设备并切换聚焦对象"
+              />
             </div>
             <span className="toolbar-note">Esc 关闭弹窗</span>
           </div>
@@ -1719,9 +1802,14 @@ function MonitorPage({
               <h2 id="recentEventsTitle">最近事件</h2>
               <p>设备产生后增量可见</p>
             </div>
-            <button className="button" type="button" onClick={onAllEvents}>
-              全部
-            </button>
+            <IconButton
+              icon={ArrowRight}
+              label="全部事件"
+              description="打开事件中心查看全部记录"
+              size="sm"
+              tone="ghost"
+              onClick={onAllEvents}
+            />
           </div>
           <div className="event-list">
             {events.slice(0, 4).map((event) => {
@@ -1764,11 +1852,30 @@ function Metric({ label, value, suffix, note }: { label: string; value: number |
   );
 }
 
-function Segment({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
+function Segment({
+  active,
+  onClick,
+  icon,
+  label,
+  description,
+}: {
+  active: boolean;
+  onClick: () => void;
+  icon: LucideIcon;
+  label: string;
+  description: string;
+}) {
   return (
-    <button className="segment" type="button" aria-pressed={active} onClick={onClick}>
-      {children}
-    </button>
+    <IconButton
+      icon={icon}
+      label={label}
+      description={description}
+      active={active}
+      tone="ghost"
+      size="sm"
+      className="segment-icon-button"
+      onClick={onClick}
+    />
   );
 }
 
@@ -1889,39 +1996,42 @@ function CameraCard({
           </span>
           <div className="camera-actions">
             {!focused && (
-              <button
-                className="icon-button"
-                type="button"
-                aria-label={`聚焦${device.name}画面`}
-                title="聚焦此画面"
+              <IconButton
+                icon={Maximize2}
+                label="聚焦画面"
+                description={`将 ${device.name} 放大为单画面`}
+                size="sm"
+                tone="overlay"
                 onClick={() => onFocus(device)}
-              >
-                <Icon name="fullscreen" />
-              </button>
+              />
             )}
-            <button
-              className="icon-button"
-              type="button"
-              aria-label={`保存${device.name}快照`}
-              title="保存快照"
+            <IconButton
+              icon={Camera}
+              label="保存快照"
+              description={`保存 ${device.name} 当前画面到本机`}
+              size="sm"
+              tone="overlay"
               onClick={() => onSnapshot(device)}
-            >
-              <Icon name="camera" />
-            </button>
+            />
             {canPause && (
-              <button
-                className="icon-button"
-                type="button"
-                aria-label={`暂停${device.name}采集`}
-                title="暂停采集"
+              <IconButton
+                icon={Pause}
+                label="暂停采集"
+                description={`向 ${device.name} 发送 Owner 暂停指令`}
+                size="sm"
+                tone="overlay"
                 onClick={() => onPause(device)}
-              >
-                <Icon name="pause" />
-              </button>
+              />
             )}
-            <button className="mini-button" type="button" onClick={() => onStream(device)} disabled={offline}>
-              切换码流
-            </button>
+            <IconButton
+              icon={RefreshCw}
+              label="切换码流"
+              description="在主码流与子码流之间切换，平衡清晰度与带宽"
+              size="sm"
+              tone="overlay"
+              disabled={offline}
+              onClick={() => onStream(device)}
+            />
           </div>
         </div>
       </div>
@@ -1939,15 +2049,16 @@ function CameraCard({
         )}
         {device.firstFrameMs !== undefined && <span className="frame-metric">首帧 {device.firstFrameMs} ms</span>}
         {device.masked && <span className="badge warn">设备隐私遮罩</span>}
-        <button
-          className="foot-link"
-          type="button"
-          title="查看 HTTPS MJPEG 播放端点"
+        <IconButton
+          icon={Link2}
+          label="MJPEG 端点"
+          description="查看该设备的 HTTPS MJPEG 播放端点"
+          size="xs"
+          tone="ghost"
+          className="foot-icon-button"
           disabled={offline}
           onClick={() => onStreamEndpoint(device)}
-        >
-          MJPEG 端点
-        </button>
+        />
         <span className="role">{roleLabels[device.role]}</span>
       </div>
     </article>
@@ -1990,10 +2101,13 @@ function EventsPage({
           <p>筛选、回看、锁定与导出；前 5 秒来自 Android 持续分片。</p>
         </div>
         <div className="head-actions">
-          <button className="button" type="button" onClick={onExport}>
-            <Icon name="download" />
-            导出事件清单
-          </button>
+          <IconButton
+            icon={FileDown}
+            label="导出事件清单"
+            description="按当前筛选导出脱敏 CSV，不含媒体与凭据"
+            tone="primary"
+            onClick={onExport}
+          />
         </div>
       </div>
       <section className="panel" aria-label="事件筛选与列表">
@@ -2064,9 +2178,15 @@ function EventsPage({
                       {event.locked ? <span className="badge warn">已锁定</span> : <span className="badge">普通</span>}
                     </td>
                     <td>
-                      <button className="button open-event" type="button" onClick={() => onOpenEvent(event)}>
-                        详情
-                      </button>
+                      <IconButton
+                        icon={Eye}
+                        label="事件详情"
+                        description={`查看「${event.title}」的片段、锁定与 AI 反馈`}
+                        size="sm"
+                        tone="ghost"
+                        className="table-icon-button"
+                        onClick={() => onOpenEvent(event)}
+                      />
                     </td>
                   </tr>
                 );
@@ -2106,10 +2226,13 @@ function DevicesPage({
           <p>授权身份、并发连接与 Console 管理数量分别计数。</p>
         </div>
         <div className="head-actions">
-          <button className="button primary" type="button" onClick={onAdd}>
-            <Icon name="plus" />
-            添加设备
-          </button>
+          <IconButton
+            icon={Plus}
+            label="添加设备"
+            description="扫描局域网并配对新的 Android 摄像头"
+            tone="primary"
+            onClick={onAdd}
+          />
         </div>
       </div>
       <section className="panel" aria-labelledby="deviceListTitle">
@@ -2126,9 +2249,13 @@ function DevicesPage({
             <strong>发现 1 台不安全设备</strong>
             <p>HTTP-only 设备只能显示公开发现信息，不能配对或发送令牌。</p>
           </div>
-          <button className="button" type="button" onClick={onAdd}>
-            查看发现结果
-          </button>
+          <IconButton
+            icon={Radar}
+            label="查看发现结果"
+            description="重新查看局域网内可配对的设备"
+            size="sm"
+            onClick={onAdd}
+          />
         </div>
         <article className="device-card insecure-card" aria-label="HTTP-only 不安全设备">
           <div className="device-card-head">
@@ -2145,9 +2272,13 @@ function DevicesPage({
             HTTP-only：端口 8080 不提供 TLS。Console 不会向该设备发送配对码、邀请令牌、事件或控制命令。
           </div>
           <div className="device-actions">
-            <button className="button" type="button" disabled title="HTTP-only 设备不能配对">
-              不能配对
-            </button>
+            <IconButton
+              icon={Ban}
+              label="不能配对"
+              description="HTTP-only 设备不提供 TLS，Console 不会发送令牌"
+              tone="ghost"
+              disabled
+            />
             <span className="settings-meta">仅显示设备名、地址与端口；未配对设备不展示事件或私密状态。</span>
           </div>
         </article>
@@ -2186,18 +2317,35 @@ function DevicesPage({
                 </div>
               </div>
               <div className="device-actions">
-                <button className="button" type="button" onClick={() => onView(device)}>
-                  查看
-                </button>
-                <button className="button" type="button" onClick={() => onDiagnose(device)}>
-                  诊断
-                </button>
-                <button className="button" type="button" onClick={() => onAuthorize(device)}>
-                  授权列表
-                </button>
-                <button className="button" type="button" onClick={() => onRemove(device)}>
-                  移除本机记录
-                </button>
+                <IconButton
+                  icon={Eye}
+                  label="查看"
+                  description={`在监控台查看 ${device.name} 的画面`}
+                  size="sm"
+                  onClick={() => onView(device)}
+                />
+                <IconButton
+                  icon={Activity}
+                  label="诊断"
+                  description={`检查 ${device.name} 的连接、证书与首帧耗时`}
+                  size="sm"
+                  onClick={() => onDiagnose(device)}
+                />
+                <IconButton
+                  icon={Users}
+                  label="授权列表"
+                  description={`查看或撤销 ${device.name} 的观看端身份`}
+                  size="sm"
+                  onClick={() => onAuthorize(device)}
+                />
+                <IconButton
+                  icon={Trash2}
+                  label="移除本机记录"
+                  description={`从本机移除 ${device.name}，不会清除设备端授权`}
+                  size="sm"
+                  tone="danger"
+                  onClick={() => onRemove(device)}
+                />
               </div>
             </article>
           ))}
@@ -2275,9 +2423,13 @@ function SettingsPage({
               <span>系统通知被拒绝时，应用内仍保留事件</span>
             </div>
             <span className="badge ok">始终可用</span>
-            <button className="button" type="button" onClick={onTestNotification}>
-              测试通知
-            </button>
+            <IconButton
+              icon={BellRing}
+              label="测试通知"
+              description="发送一条 Windows 本地通知，验证系统通道"
+              size="sm"
+              onClick={onTestNotification}
+            />
           </div>
         </section>
         <section className="panel settings-card" aria-labelledby="storageSettingsTitle">
@@ -2294,17 +2446,23 @@ function SettingsPage({
                 {prefs.cacheUsedGb.toFixed(1)} GB / {prefs.cacheQuotaGb} GB
               </span>
             </div>
-            <strong className="quota-value">{quotaStatus.percent}%</strong>
+            <div className="setting-inline-actions">
+              <strong className="quota-value">{quotaStatus.percent}%</strong>
+              <IconButton
+                icon={Eraser}
+                label="清理普通缓存"
+                description={`释放 ${quotaStatus.clearableGb.toFixed(1)} GB 普通缓存，保留锁定事件与最近 24 小时`}
+                size="sm"
+                tone="ghost"
+                disabled={!quotaStatus.canClearOrdinary}
+                onClick={onClearCache}
+              />
+            </div>
           </div>
           <div className={`quota-bar ${quotaStatus.full ? "full" : ""}`} aria-hidden="true">
             <span style={{ width: `${quotaStatus.percent}%` }} />
           </div>
           <div className={`notice ${quotaStatus.full ? "danger" : "warn"}`}>{quotaStatus.message}</div>
-          <div className="dialog-actions">
-            <button className="button" type="button" onClick={onClearCache} disabled={!quotaStatus.canClearOrdinary}>
-              清理普通缓存（{quotaStatus.clearableGb.toFixed(1)} GB）
-            </button>
-          </div>
         </section>
         <section className="panel settings-card" aria-labelledby="securitySettingsTitle">
           <h2 id="securitySettingsTitle">安全</h2>
@@ -2339,12 +2497,18 @@ function SettingsPage({
               : "浏览器预览：审计仅保存在本次内存"}
           </p>
           <div className="dialog-actions start">
-            <button className="button" type="button" onClick={onExportAudit}>
-              导出脱敏审计（{auditCount}）
-            </button>
-            <button className="button" type="button" onClick={onExportDiagnostics}>
-              生成诊断摘要
-            </button>
+            <IconButton
+              icon={FileDown}
+              label="导出脱敏审计"
+              description={`导出 ${auditCount} 条操作类型、时间与结果，不含令牌`}
+              onClick={onExportAudit}
+            />
+            <IconButton
+              icon={Activity}
+              label="生成诊断摘要"
+              description="汇总启动、连接与性能指标，便于排障"
+              onClick={onExportDiagnostics}
+            />
           </div>
           <div className="architecture" aria-label="技术架构">
             <div>
@@ -2376,12 +2540,16 @@ function SettingsPage({
             {perf.pass ? "本轮样本在预算内。" : "样本未全部达到门禁，不能据此宣称验收通过。"}
           </div>
           <div className="dialog-actions start">
-            <button className="button" type="button" onClick={() => setPerf(buildPerformanceReport())}>
-              刷新自检
-            </button>
-            <button
-              className="button"
-              type="button"
+            <IconButton
+              icon={RefreshCw}
+              label="刷新自检"
+              description="重新采样冷启动、交互反馈与事件可见耗时"
+              onClick={() => setPerf(buildPerformanceReport())}
+            />
+            <IconButton
+              icon={FileDown}
+              label="导出性能报告"
+              description="下载本轮性能自检 JSON，便于归档对比"
               onClick={() => {
                 downloadText(
                   "quietsentry-performance.json",
@@ -2389,9 +2557,7 @@ function SettingsPage({
                   "application/json;charset=utf-8",
                 );
               }}
-            >
-              导出性能报告
-            </button>
+            />
           </div>
         </section>
       </div>
@@ -2445,9 +2611,14 @@ function ModalFrame({
       <div className={`modal ${wide ? "wide" : ""}`} role="dialog" aria-modal="true" aria-label={title}>
         <div className="dialog-head">
           <h2>{title}</h2>
-          <button className="icon-button" type="button" aria-label={`关闭${title}`} onClick={onClose}>
-            <Icon name="close" />
-          </button>
+          <IconButton
+            icon={X}
+            label="关闭"
+            description={`关闭${title}对话框`}
+            size="sm"
+            tone="ghost"
+            onClick={onClose}
+          />
         </div>
         {children}
       </div>
@@ -2669,14 +2840,19 @@ function AddDeviceDialog({
                           {device.host}:{device.port} · {httpOnly ? "HTTP-only，不安全" : device.fingerprint ? `指纹 ${device.fingerprint}` : "证书指纹待 /api/info 核对"}
                         </span>
                       </div>
-                      <button
-                        className="button primary"
-                        type="button"
+                      <IconButton
+                        icon={httpOnly ? Ban : Check}
+                        label={httpOnly ? "不能配对" : "选择"}
+                        description={
+                          httpOnly
+                            ? "HTTP-only 设备不提供 TLS，不能配对"
+                            : `选择 ${device.name}，进入指纹核对与配对码校验`
+                        }
+                        tone="primary"
+                        size="sm"
                         disabled={httpOnly}
                         onClick={() => chooseDevice(device)}
-                      >
-                        {httpOnly ? "不能配对" : "选择"}
-                      </button>
+                      />
                     </div>
                   );
                 })}
@@ -2694,12 +2870,19 @@ function AddDeviceDialog({
               </p>
             )}
             <div className="dialog-actions">
-              <button className="button" type="button" onClick={() => void scan()} disabled={scanning}>
-                重新扫描
-              </button>
-              <button className="button" type="button" onClick={() => setStep("pair")}>
-                手动输入 IP 与端口
-              </button>
+              <IconButton
+                icon={RefreshCw}
+                label="重新扫描"
+                description="再次通过 mDNS 扫描局域网内的 QuietSentry 设备"
+                busy={scanning}
+                onClick={() => void scan()}
+              />
+              <IconButton
+                icon={Keyboard}
+                label="手动输入地址"
+                description="多播被禁用或跨网段时，手动填写 IP 与端口"
+                onClick={() => setStep("pair")}
+              />
             </div>
           </>
         ) : (
@@ -2716,9 +2899,13 @@ function AddDeviceDialog({
               <input id="devicePort" className="input" type="number" min="1" max="65535" value={port} onChange={(event) => { setPort(event.target.value); setManualProbe(null); }} />
             </div>
             <div className="dialog-actions">
-              <button className="button" type="button" disabled={probing} onClick={() => void checkManualAddress()}>
-                {probing ? "正在检测地址…" : "检测地址"}
-              </button>
+              <IconButton
+                icon={ScanSearch}
+                label="检测地址"
+                description="探测该地址的 HTTPS 可达性与证书类型"
+                busy={probing}
+                onClick={() => void checkManualAddress()}
+              />
               <span className="settings-meta">多播被禁用、跨网段或模拟器环境可直接填写 IP 与端口。</span>
             </div>
             {manualProbe && (
@@ -2747,12 +2934,20 @@ function AddDeviceDialog({
             )}
             {error && <div className="notice danger">{error}</div>}
             <div className="dialog-actions">
-              <button className="button" type="button" onClick={() => { setStep("discover"); setError(""); }}>
-                返回
-              </button>
-              <button className="button primary" type="submit" disabled={validating}>
-                {validating ? "正在校验凭据…" : "安全配对"}
-              </button>
+              <IconButton
+                icon={ArrowLeft}
+                label="返回"
+                description="回到局域网发现结果，重新选择设备"
+                onClick={() => { setStep("discover"); setError(""); }}
+              />
+              <IconButton
+                icon={ShieldCheck}
+                label="安全配对"
+                description="校验配对码与证书指纹后写入本机凭据"
+                tone="primary"
+                busy={validating}
+                type="submit"
+              />
             </div>
           </form>
         )}
@@ -2809,9 +3004,14 @@ function AuthorizationDialog({
                   <td>{record.current ? "当前本机" : "已授权"}</td>
                   <td>{record.expiresAt ?? "长期（由设备端管理）"}</td>
                   <td>
-                    <button className="mini-button" type="button" onClick={() => revoke(record.id)}>
-                      撤销
-                    </button>
+                    <IconButton
+                      icon={UserX}
+                      label="撤销授权"
+                      description={`撤销 ${record.label} 的观看权限`}
+                      size="xs"
+                      tone="danger"
+                      onClick={() => revoke(record.id)}
+                    />
                   </td>
                 </tr>
               ))}
@@ -2835,13 +3035,18 @@ function PauseDialog({ device, onClose, onConfirm }: { device: Device; onClose: 
         </p>
         {error && <div className="notice danger">{error}</div>}
         <div className="dialog-actions">
-          <button className="button" type="button" onClick={onClose}>
-            取消
-          </button>
-          <button
-            className="button danger"
-            type="button"
-            disabled={busy}
+          <IconButton
+            icon={X}
+            label="取消"
+            description="不发送暂停指令，保持当前采集状态"
+            onClick={onClose}
+          />
+          <IconButton
+            icon={Pause}
+            label="发送暂停指令"
+            description="仅 Owner 可暂停；必须收到设备状态确认才算成功"
+            tone="danger"
+            busy={busy}
             onClick={async () => {
               setBusy(true);
               setError("");
@@ -2852,9 +3057,7 @@ function PauseDialog({ device, onClose, onConfirm }: { device: Device; onClose: 
                 setBusy(false);
               }
             }}
-          >
-            {busy ? "正在确认设备状态…" : "发送暂停指令"}
-          </button>
+          />
         </div>
       </div>
     </ModalFrame>
@@ -2954,9 +3157,19 @@ function EventDialog({
             <div className="notice danger">真实事件缺少设备连接信息，无法读取片段；不会回退到演示回放。</div>
           ) : (
             <div className="clip-demo">
-              <button className="button primary" type="button" onClick={() => setPlaying((current) => !current)}>
-                {playing ? "暂停演示回放" : progress >= 100 ? "重新演示回放" : "演示片段回放"}
-              </button>
+              <IconButton
+                icon={playing ? Pause : Play}
+                label={playing ? "暂停演示回放" : progress >= 100 ? "重新演示回放" : "演示片段回放"}
+                description={
+                  playing
+                    ? "暂停当前演示片段"
+                    : progress >= 100
+                      ? "从头重新播放演示片段"
+                      : "播放演示片段，验证事件前 5 秒拼接"
+                }
+                tone="primary"
+                onClick={() => setPlaying((current) => !current)}
+              />
               <div className="clip-progress" aria-hidden="true">
                 <span style={{ width: `${progress}%` }} />
               </div>
@@ -3008,12 +3221,22 @@ function EventDialog({
           />
         </div>
         <div className="dialog-actions">
-          <button className="button" type="button" onClick={onToggleLock}>
-            {event.locked ? "解除锁定" : "锁定事件"}
-          </button>
-          <button className="button" type="button" onClick={onExport}>
-            导出片段清单
-          </button>
+          <IconButton
+            icon={event.locked ? LockOpen : Lock}
+            label={event.locked ? "解除锁定" : "锁定事件"}
+            description={
+              event.locked
+                ? "解除锁定后，该事件可被普通缓存清理"
+                : "锁定后，该事件不会被普通缓存清理覆盖"
+            }
+            onClick={onToggleLock}
+          />
+          <IconButton
+            icon={FileDown}
+            label="导出片段清单"
+            description="导出该事件的 main + prev 清单，不含媒体与凭据"
+            onClick={onExport}
+          />
         </div>
       </div>
     </ModalFrame>

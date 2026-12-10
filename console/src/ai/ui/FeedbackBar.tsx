@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { EyeOff, RotateCcw, ThumbsUp, TriangleAlert, Undo2 } from "lucide-react";
+import { IconButton } from "../../ui/IconButton";
 import type { AiFeedback, FeedbackType } from "../types";
 import type { FeedbackReason, FeedbackStats } from "../feedback";
 
@@ -48,28 +50,30 @@ export function FeedbackBar({ observationId, sceneId, stats, existing, onSubmit,
         <div className="ai-feedback ai-feedback-done" role="status">
           <span>{done}</span>
           {onUndo && (
-            <button
-              type="button"
-              className="ai-link"
+            <IconButton
+              icon={Undo2}
+              label="撤销反馈"
+              description="撤销本次反馈并恢复场景统计"
+              size="xs"
+              tone="ghost"
               onClick={() => {
                 onUndo();
                 setDone(null);
                 setAskReason(false);
               }}
-            >
-              撤销反馈
-            </button>
+            />
           )}
-          <button
-            type="button"
-            className="ai-link"
+          <IconButton
+            icon={RotateCcw}
+            label="再评一次"
+            description="重新评价这条判断"
+            size="xs"
+            tone="ghost"
             onClick={() => {
               setDone(null);
               setAskReason(false);
             }}
-          >
-            再评一次
-          </button>
+          />
         </div>
         {statsLine}
       </div>
@@ -80,15 +84,33 @@ export function FeedbackBar({ observationId, sceneId, stats, existing, onSubmit,
     <div className="ai-feedback-wrap">
       <div className="ai-feedback" data-observation={observationId} data-scene={sceneId}>
         <span className="ai-feedback-title">这条判断准吗？</span>
-        <button type="button" className="ai-chip" onClick={() => submit("correct")}>
-          准确
-        </button>
-        <button type="button" className="ai-chip ai-chip-warn" onClick={() => setAskReason(true)}>
-          误报
-        </button>
-        <button type="button" className="ai-chip" onClick={() => submit("missed")}>
-          漏报
-        </button>
+        <IconButton
+          icon={ThumbsUp}
+          label="准确"
+          description="判断准确，记录为正确"
+          size="sm"
+          tone="default"
+          className="ai-feedback-icon"
+          onClick={() => submit("correct")}
+        />
+        <IconButton
+          icon={TriangleAlert}
+          label="误报"
+          description="判断有误，记录误报并选择原因"
+          size="sm"
+          tone="default"
+          className="ai-feedback-icon ai-feedback-icon-warn"
+          onClick={() => setAskReason(true)}
+        />
+        <IconButton
+          icon={EyeOff}
+          label="漏报"
+          description="实际发生但 AI 未识别"
+          size="sm"
+          tone="default"
+          className="ai-feedback-icon"
+          onClick={() => submit("missed")}
+        />
         {askReason && (
           <div className="ai-feedback-reasons">
             <span>原因：</span>

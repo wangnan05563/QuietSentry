@@ -1,4 +1,6 @@
 import { useRef, useState } from "react";
+import { Check, Send, X } from "lucide-react";
+import { IconButton } from "../../ui/IconButton";
 import type { AssistantReply, PendingConfirm } from "../conversation";
 
 export interface ChatPanelProps {
@@ -123,20 +125,26 @@ export function ChatPanel({ onSend, onConfirm, suggestions = DEFAULT_SUGGESTIONS
                   <span className="ai-ok">已确认，等待执行结果</span>
                 ) : (
                   <div className="ai-row">
-                    <button type="button" className="ai-btn ai-btn-primary" onClick={() => confirm(bubble)}>
-                      确认
-                    </button>
-                    <button
-                      type="button"
-                      className="ai-btn ai-btn-ghost"
+                    <IconButton
+                      icon={Check}
+                      label="确认"
+                      description="确认执行这次写操作；执行前仍受场景权限约束"
+                      tone="primary"
+                      size="sm"
+                      onClick={() => confirm(bubble)}
+                    />
+                    <IconButton
+                      icon={X}
+                      label="取消"
+                      description="放弃本次写操作，不改变任何场景"
+                      tone="ghost"
+                      size="sm"
                       onClick={() =>
                         setBubbles((list) =>
                           list.map((item) => (item.id === bubble.id ? { ...item, pending: undefined } : item)),
                         )
                       }
-                    >
-                      取消
-                    </button>
+                    />
                   </div>
                 )}
               </div>
@@ -173,9 +181,15 @@ export function ChatPanel({ onSend, onConfirm, suggestions = DEFAULT_SUGGESTIONS
           rows={2}
           aria-label="输入问题"
         />
-        <button type="submit" className="ai-btn ai-btn-primary" disabled={busy || !input.trim()}>
-          {busy ? "思考中…" : "发送"}
-        </button>
+        <IconButton
+          icon={Send}
+          label="发送"
+          description="把问题发送给本地 AI 值守，仅查询画面与事件"
+          tone="primary"
+          type="submit"
+          busy={busy}
+          disabled={!input.trim()}
+        />
       </form>
     </section>
   );
