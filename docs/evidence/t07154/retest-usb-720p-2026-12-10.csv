@@ -1,0 +1,81 @@
+﻿time,elapsed_min,http,mode,live,battery,charging,thermal,storage_free_mb,stopped_reason,frame_cached,paused,throttled,battery_temp_c,live_frames,live_bytes,live_seconds,error
+2026-12-10T13:54:52+08:00,0.0,200,guard,False,66,True,0,5335,none,True,False,False,31.8,,,,
+2026-12-10T13:55:23+08:00,0.5,200,guard,False,67,True,0,5256,none,True,False,False,31.7,,,,
+2026-12-10T13:55:54+08:00,1.0,200,guard,False,67,True,0,5188,none,True,False,False,31.7,,,,
+2026-12-10T13:56:25+08:00,1.6,200,guard,False,67,True,0,5125,none,True,False,False,32.3,,,,
+2026-12-10T13:56:57+08:00,2.1,200,guard,False,67,True,0,5063,none,True,False,False,32.5,,,,
+2026-12-10T13:57:29+08:00,2.6,200,guard,False,67,True,0,5011,none,True,False,False,32.7,,,,
+2026-12-10T13:58:01+08:00,3.2,200,guard,False,67,True,0,4945,none,True,False,False,32.9,,,,
+2026-12-10T13:58:33+08:00,3.7,200,guard,False,67,True,0,4888,none,True,False,False,33.1,,,,
+2026-12-10T13:59:04+08:00,4.2,200,guard,False,67,True,0,4833,none,True,False,False,33.3,,,,
+2026-12-10T13:59:35+08:00,4.7,200,guard,False,67,True,0,4769,none,True,False,False,33.5,,,,
+2026-12-10T14:00:07+08:00,5.3,200,guard,False,67,True,0,4703,none,True,False,False,33.7,100,2543616,10.04,
+2026-12-10T14:00:48+08:00,5.9,200,guard,False,67,True,0,4610,none,True,False,False,33.8,,,,
+2026-12-10T14:01:19+08:00,6.5,200,guard,False,67,True,0,4553,none,True,False,False,34.0,,,,
+2026-12-10T14:01:51+08:00,7.0,200,guard,False,67,True,0,4502,none,True,False,False,34.1,,,,
+2026-12-10T14:02:22+08:00,7.5,200,guard,False,67,True,0,4451,none,True,False,False,34.3,,,,
+2026-12-10T14:02:55+08:00,8.0,200,guard,False,67,True,0,4400,none,True,False,False,34.4,,,,
+2026-12-10T14:03:25+08:00,8.6,200,guard,False,67,True,0,4345,none,True,False,False,34.6,,,,
+2026-12-10T14:03:56+08:00,9.1,200,guard,False,67,True,0,4290,none,True,False,False,34.7,,,,
+2026-12-10T14:04:28+08:00,9.6,200,guard,False,67,True,0,4236,none,True,False,False,34.9,,,,
+2026-12-10T14:05:00+08:00,10.1,200,guard,False,67,True,0,4180,none,True,False,False,34.9,,,,
+2026-12-10T14:05:33+08:00,10.7,200,guard,False,67,True,1,4122,none,True,False,False,35.1,99,3035136,10.07,
+2026-12-10T14:06:14+08:00,11.4,200,guard,False,68,True,1,4044,none,True,False,False,35.4,,,,
+2026-12-10T14:06:46+08:00,11.9,200,guard,False,68,True,1,3988,none,True,False,False,35.5,,,,
+2026-12-10T14:07:16+08:00,12.4,200,guard,False,68,True,1,3932,none,True,False,False,35.7,,,,
+2026-12-10T14:07:47+08:00,12.9,200,guard,False,68,True,2,3866,none,True,False,True,36.2,,,,
+2026-12-10T14:08:18+08:00,13.4,200,guard,False,68,True,2,3810,none,True,False,True,36.3,,,,
+2026-12-10T14:08:49+08:00,14.0,200,guard,False,68,True,2,3752,none,True,False,True,36.3,,,,
+2026-12-10T14:09:21+08:00,14.5,200,guard,False,68,True,2,3696,none,True,False,True,36.1,,,,
+2026-12-10T14:09:52+08:00,15.0,200,guard,False,68,True,2,3640,none,True,False,True,35.9,,,,
+2026-12-10T14:10:23+08:00,15.5,200,guard,False,68,True,2,3584,none,True,False,True,35.7,,,,
+2026-12-10T14:10:54+08:00,16.0,200,guard,False,68,True,1,3529,none,True,False,True,35.6,1,31347,5.51,
+2026-12-10T14:11:30+08:00,16.6,200,guard,False,68,True,1,3456,none,True,False,False,36.1,,,,
+2026-12-10T14:12:01+08:00,17.1,200,guard,False,68,True,1,3404,none,True,False,False,36.1,,,,
+2026-12-10T14:12:32+08:00,17.7,200,guard,False,68,True,1,3343,none,True,False,False,36.4,,,,
+2026-12-10T14:13:03+08:00,18.2,200,guard,False,68,True,1,3286,none,True,False,False,36.3,,,,
+2026-12-10T14:13:35+08:00,18.7,200,guard,False,68,True,1,3234,none,True,False,False,36.2,,,,
+2026-12-10T14:14:06+08:00,19.2,200,guard,False,68,True,1,3178,none,True,False,False,36.5,,,,
+2026-12-10T14:14:36+08:00,19.7,200,guard,False,68,True,1,3122,none,True,False,False,36.5,,,,
+2026-12-10T14:15:07+08:00,20.3,200,guard,False,68,True,1,3064,none,True,False,False,36.5,,,,
+2026-12-10T14:15:38+08:00,20.8,200,guard,False,68,True,1,3008,none,True,False,False,36.4,,,,
+2026-12-10T14:16:09+08:00,21.3,0,,,,,,,,,,,,0,0,15.17,"HTTPSConnectionPool(host='127.0.0.1', port=18444): Read timed out. (read timeout"
+2026-12-10T14:17:12+08:00,22.3,0,,,,,,,,,,,,,,,"HTTPSConnectionPool(host='127.0.0.1', port=18444): Read timed out. (read timeout"
+2026-12-10T14:17:58+08:00,23.1,0,,,,,,,,,,,,,,,"HTTPSConnectionPool(host='127.0.0.1', port=18444): Max retries exceeded with url"
+2026-12-10T14:18:32+08:00,23.7,0,,,,,,,,,,,,,,,"HTTPSConnectionPool(host='127.0.0.1', port=18444): Max retries exceeded with url"
+2026-12-10T14:19:06+08:00,24.2,0,,,,,,,,,,,,,,,"HTTPSConnectionPool(host='127.0.0.1', port=18444): Max retries exceeded with url"
+2026-12-10T14:19:44+08:00,24.9,0,,,,,,,,,,,,,,,"HTTPSConnectionPool(host='127.0.0.1', port=18444): Max retries exceeded with url"
+2026-12-10T14:20:17+08:00,25.4,0,,,,,,,,,,,35.5,,,,"HTTPSConnectionPool(host='127.0.0.1', port=18444): Max retries exceeded with url"
+2026-12-10T14:20:51+08:00,26.0,0,,,,,,,,,,,35.4,,,,"HTTPSConnectionPool(host='127.0.0.1', port=18444): Max retries exceeded with url"
+2026-12-10T14:21:24+08:00,26.5,0,,,,,,,,,,,35.6,0,0,2.28,"HTTPSConnectionPool(host='127.0.0.1', port=18444): Max retries exceeded with url"
+2026-12-10T14:22:00+08:00,27.1,0,,,,,,,,,,,35.5,,,,"HTTPSConnectionPool(host='127.0.0.1', port=18444): Max retries exceeded with url"
+2026-12-10T14:22:34+08:00,27.7,0,,,,,,,,,,,35.5,,,,"HTTPSConnectionPool(host='127.0.0.1', port=18444): Max retries exceeded with url"
+2026-12-10T14:23:08+08:00,28.3,200,guard,False,69,True,1,2240,none,True,False,False,35.5,,,,
+2026-12-10T14:23:57+08:00,29.1,200,guard,False,70,True,1,2179,none,True,False,False,35.4,,,,
+2026-12-10T14:24:31+08:00,29.6,200,guard,False,70,True,1,2128,none,True,False,False,35.3,,,,
+2026-12-10T14:25:02+08:00,30.2,200,guard,False,70,True,1,2079,none,True,False,False,35.3,,,,
+2026-12-10T14:25:33+08:00,30.7,200,guard,False,70,True,1,2028,none,True,False,False,35.4,,,,
+2026-12-10T14:26:06+08:00,31.2,200,guard,False,70,True,1,1978,none,True,False,False,35.3,,,,
+2026-12-10T14:26:39+08:00,31.8,200,guard,False,70,True,1,1927,none,True,False,False,35.3,97,1761280,10.19,
+2026-12-10T14:27:22+08:00,32.5,200,guard,False,70,True,1,1858,none,True,False,False,35.5,,,,
+2026-12-10T14:27:54+08:00,33.0,0,,,,,,,,,,,,,,,"HTTPSConnectionPool(host='127.0.0.1', port=18444): Max retries exceeded with url"
+2026-12-10T14:28:28+08:00,33.6,0,,,,,,,,,,,,,,,"HTTPSConnectionPool(host='127.0.0.1', port=18444): Max retries exceeded with url"
+2026-12-10T14:29:02+08:00,34.2,0,,,,,,,,,,,,,,,"HTTPSConnectionPool(host='127.0.0.1', port=18444): Max retries exceeded with url"
+2026-12-10T14:29:35+08:00,34.7,0,,,,,,,,,,,,,,,"HTTPSConnectionPool(host='127.0.0.1', port=18444): Max retries exceeded with url"
+2026-12-10T14:30:09+08:00,35.3,0,,,,,,,,,,,,,,,"HTTPSConnectionPool(host='127.0.0.1', port=18444): Max retries exceeded with url"
+2026-12-10T14:30:42+08:00,35.8,0,,,,,,,,,,,,,,,"HTTPSConnectionPool(host='127.0.0.1', port=18444): Max retries exceeded with url"
+2026-12-10T14:31:18+08:00,36.4,0,,,,,,,,,,,,,,,"HTTPSConnectionPool(host='127.0.0.1', port=18444): Max retries exceeded with url"
+2026-12-10T14:31:51+08:00,37.0,0,,,,,,,,,,,,0,0,2.38,"HTTPSConnectionPool(host='127.0.0.1', port=18444): Max retries exceeded with url"
+2026-12-10T14:32:27+08:00,37.6,0,,,,,,,,,,,,,,,"HTTPSConnectionPool(host='127.0.0.1', port=18444): Max retries exceeded with url"
+2026-12-10T14:33:00+08:00,38.1,0,,,,,,,,,,,,,,,"HTTPSConnectionPool(host='127.0.0.1', port=18444): Max retries exceeded with url"
+2026-12-10T14:33:33+08:00,38.7,0,,,,,,,,,,,,,,,"HTTPSConnectionPool(host='127.0.0.1', port=18444): Max retries exceeded with url"
+2026-12-10T14:34:07+08:00,39.2,0,,,,,,,,,,,,,,,"HTTPSConnectionPool(host='127.0.0.1', port=18444): Max retries exceeded with url"
+2026-12-10T14:34:40+08:00,39.8,0,,,,,,,,,,,,,,,"HTTPSConnectionPool(host='127.0.0.1', port=18444): Max retries exceeded with url"
+2026-12-10T14:35:13+08:00,40.4,0,,,,,,,,,,,,,,,"HTTPSConnectionPool(host='127.0.0.1', port=18444): Max retries exceeded with url"
+2026-12-10T14:35:46+08:00,40.9,0,,,,,,,,,,,,,,,"HTTPSConnectionPool(host='127.0.0.1', port=18444): Max retries exceeded with url"
+2026-12-10T14:36:19+08:00,41.4,0,,,,,,,,,,,,,,,"HTTPSConnectionPool(host='127.0.0.1', port=18444): Max retries exceeded with url"
+2026-12-10T14:36:52+08:00,42.0,0,,,,,,,,,,,,0,0,2.33,"HTTPSConnectionPool(host='127.0.0.1', port=18444): Max retries exceeded with url"
+2026-12-10T14:37:27+08:00,42.6,0,,,,,,,,,,,,,,,"HTTPSConnectionPool(host='127.0.0.1', port=18444): Max retries exceeded with url"
+2026-12-10T14:38:00+08:00,43.1,0,,,,,,,,,,,,,,,"HTTPSConnectionPool(host='127.0.0.1', port=18444): Max retries exceeded with url"
+2026-12-10T14:38:33+08:00,43.7,0,,,,,,,,,,,,,,,"HTTPSConnectionPool(host='127.0.0.1', port=18444): Max retries exceeded with url"
+2026-12-10T14:39:06+08:00,44.2,0,,,,,,,,,,,,,,,"HTTPSConnectionPool(host='127.0.0.1', port=18444): Max retries exceeded with url"
