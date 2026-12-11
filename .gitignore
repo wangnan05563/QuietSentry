@@ -89,3 +89,6 @@ docs/evidence/**/rerun-*.csv
 /qs-*.log
 /qs-*.json
 /.verify-tmp/
+
+# 渲染/生成类证据的中间草稿（最终 img-* 交付件才入库）
+docs/evidence/**/draft/
