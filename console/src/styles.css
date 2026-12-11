@@ -143,9 +143,16 @@ a {
   width: 40px;
   height: 40px;
   border-radius: 12px;
-  background: linear-gradient(145deg, #3de0c1, #0e9d85);
+  background: #0b1512;
   color: #05100e;
+  overflow: hidden;
   box-shadow: 0 8px 26px rgba(32, 198, 168, 0.24);
+}
+
+.brand-mark-img {
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
 }
 
 .brand-copy {
@@ -1915,9 +1922,11 @@ a {
   color: var(--accent);
 }
 
-.first-run-badge svg {
-  width: 32px;
-  height: 32px;
+.first-run-badge svg,
+.first-run-badge-img {
+  width: 44px;
+  height: 44px;
+  object-fit: contain;
 }
 
 .first-run-badge-blocked {

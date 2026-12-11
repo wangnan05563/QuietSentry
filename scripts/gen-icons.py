@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
-"""生成静哨的矢量风格品牌图标、Android 各密度启动图标与 GitHub 社交预览图。
+"""从毛发 3D 渲染母版生成全部品牌图标与商店素材。
 
-为什么用脚本而不是设计稿导出：图标要同时覆盖 5 个密度、圆形图标、自适应图标前景
-以及 1280x640 社交预览，手工导出容易漏尺寸；品牌色调整后也需要一键重生成。
+母版由 `scripts/make-fur-masters.py` 从 T08753 的 4K 渲染图抠出（透明底），
+本脚本只负责按各平台规格排版、缩放、导出：Android 五档启动图标、自适应前景、
+Play 商店图标、Windows/Tauri 图标源、README 品牌图与 GitHub 社交预览。
+
+为什么不直接手放 4K 图：启动图标最小 48px，必须先留安全区、分密度导出；
+商店图标又要求不透明方形，直接缩放会露出透明边。
 """
 
 import os
@@ -11,104 +15,60 @@ from PIL import Image, ImageDraw, ImageFont
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ASSETS = os.path.join(ROOT, "assets", "brand")
+FUR = os.path.join(ASSETS, "fur")
 RES = os.path.join(ROOT, "app", "src", "main", "res")
-# 字体随系统安装位置变化，从环境变量推导，避免把本机盘符写进脚本
+STORE = os.path.join(ROOT, "store")
+SITE = os.path.join(ROOT, "site", "privacy", "assets")
+CONSOLE = os.path.join(ROOT, "console", "public")
 FONT_DIR = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts")
 
 INK = (5, 16, 14, 255)
 TEAL = (0, 191, 166, 255)
 WHITE = (255, 255, 255, 255)
 
-SS = 4  # 超采样倍数：Pillow 没有抗锯齿多边形，先画大再缩
+FUR_PC = os.path.join(FUR, "logo-fur-pc-1024.png")
+FUR_MARK = os.path.join(FUR, "logo-fur-mark-1024.png")
 
 
-def qbez(p0, p1, p2, steps=36):
-    """二次贝塞尔采样。盾牌肩部的收腰曲线用它描点，避免手写一堆三角函数。"""
-    points = []
-    for i in range(steps + 1):
-        t = i / steps
-        x = (1 - t) ** 2 * p0[0] + 2 * (1 - t) * t * p1[0] + t * t * p2[0]
-        y = (1 - t) ** 2 * p0[1] + 2 * (1 - t) * t * p1[1] + t * t * p2[1]
-        points.append((x, y))
-    return points
-
-
-def shield_polygon(x0, y0, x1, y1):
-    """盾牌轮廓：上方圆角矩形肩线，下方收成尖角，是“值守/防护”的表意主体。"""
-    w = x1 - x0
-    h = y1 - y0
-    r = w * 0.20
-    cx = (x0 + x1) / 2
-    pts = [(x0 + r, y0), (x1 - r, y0)]
-    pts += qbez((x1 - r, y0), (x1, y0), (x1, y0 + r))
-    pts.append((x1, y0 + h * 0.56))
-    pts += qbez((x1, y0 + h * 0.56), (x1, y0 + h * 0.84), (cx, y1))
-    pts += qbez((cx, y1), (x0, y0 + h * 0.84), (x0, y0 + h * 0.56))
-    pts.append((x0, y0 + r))
-    pts += qbez((x0, y0 + r), (x0, y0), (x0 + r, y0))
-    return pts
+def load(path, size=1024):
+    return Image.open(path).convert("RGBA").resize((size, size), Image.LANCZOS)
 
 
 def lerp(a, b, t):
     return tuple(int(a[i] + (b[i] - a[i]) * t) for i in range(len(a)))
 
 
-def draw_mark(img, center_x, center_y, mark_width):
-    """在已有画布上画“盾 + 镜头”标记；自适应前景与社交图都复用同一套几何。"""
-    d = ImageDraw.Draw(img)
-    mark_height = mark_width * 1.16
-    x0 = center_x - mark_width / 2
-    x1 = center_x + mark_width / 2
-    y0 = center_y - mark_height / 2
-    y1 = center_y + mark_height / 2
-
-    d.polygon(shield_polygon(x0, y0, x1, y1), fill=TEAL)
-
-    # 镜头环：盾内的“观看”意象。环宽按盾宽比例给，缩小到 48px 仍能分辨
-    lens_center = (center_x, y0 + mark_height * 0.46)
-    ring_r = mark_width * 0.30
-    ring_w = max(1, int(mark_width * 0.085))
-    d.ellipse(
-        (lens_center[0] - ring_r, lens_center[1] - ring_r,
-         lens_center[0] + ring_r, lens_center[1] + ring_r),
-        outline=WHITE,
-        width=ring_w,
-    )
-    dot_r = mark_width * 0.105
-    d.ellipse(
-        (lens_center[0] - dot_r, lens_center[1] - dot_r,
-         lens_center[0] + dot_r, lens_center[1] + dot_r),
-        fill=WHITE,
-    )
-
-
-def render_icon(size, background=True, rounded=True, circle=False, mark_scale=0.58, ss=SS):
+def backplate(size, circle=False, color=INK, radius=0.22, ss=2):
+    """圆角/圆形深色底板；图标视觉与旧版一致，只是前景换成毛发盾牌。"""
     w = size * ss
     canvas = Image.new("RGBA", (w, w), (0, 0, 0, 0))
+    d = ImageDraw.Draw(canvas)
+    if circle:
+        d.ellipse((0, 0, w - 1, w - 1), fill=color)
+    else:
+        d.rounded_rectangle((0, 0, w - 1, w - 1), radius=int(w * radius), fill=color)
 
-    if background:
-        d = ImageDraw.Draw(canvas)
-        radius = int(w * 0.22)
-        if circle:
-            d.ellipse((0, 0, w - 1, w - 1), fill=INK)
-        elif rounded:
-            d.rounded_rectangle((0, 0, w - 1, w - 1), radius=radius, fill=INK)
-        else:
-            d.rectangle((0, 0, w - 1, w - 1), fill=INK)
+    glow = Image.new("RGBA", (w, w), (0, 0, 0, 0))
+    gd = ImageDraw.Draw(glow)
+    for i in range(16, 0, -1):
+        alpha = int(1.6 * i * i / 16)
+        r = w * 0.44 * (i / 16)
+        gd.ellipse((w / 2 - r, w / 2 - r + w * 0.06, w / 2 + r, w / 2 + r + w * 0.06),
+                   fill=(0, 191, 166, alpha))
+    canvas = Image.alpha_composite(canvas, glow)
+    return canvas, w
 
-        # 中心偏下的青色光晕：纯平底色在小尺寸上显得死板，一点内发光能把盾牌托起来
-        glow = Image.new("RGBA", (w, w), (0, 0, 0, 0))
-        gd = ImageDraw.Draw(glow)
-        for i in range(16, 0, -1):
-            alpha = int(1.6 * i * i / 16)
-            r = w * 0.44 * (i / 16)
-            gd.ellipse(
-                (w / 2 - r, w / 2 - r + w * 0.06, w / 2 + r, w / 2 + r + w * 0.06),
-                fill=(0, 191, 166, alpha),
-            )
-        canvas = Image.alpha_composite(canvas, glow)
 
-    draw_mark(canvas, w / 2, w / 2, w * mark_scale)
+def compose(size, art_path, scale, circle=False, plate=True, plate_color=INK, radius=0.22, ss=2):
+    """把透明底毛发标记放到图标画布中央；plate=True 时先铺深色底板。"""
+    if plate:
+        canvas, w = backplate(size, circle=circle, color=plate_color, radius=radius, ss=ss)
+    else:
+        w = size * ss
+        canvas = Image.new("RGBA", (w, w), (0, 0, 0, 0))
+    art = load(art_path, int(w * scale))
+    offset = ((w - art.size[0]) // 2, (w - art.size[1]) // 2)
+    canvas.alpha_composite(art, offset)
     return canvas.resize((size, size), Image.LANCZOS)
 
 
@@ -130,7 +90,7 @@ def text(draw, xy, content, font_obj, fill, anchor="la"):
 
 
 def render_social_preview():
-    """GitHub 社交预览：1280x640，左侧品牌与卖点，右侧一台正在值守的手机示意。"""
+    """GitHub 社交预览：左侧品牌与卖点，右侧一台正在值守的手机示意。"""
     w, h = 1280, 640
     canvas = Image.new("RGBA", (w, h), INK)
     d = ImageDraw.Draw(canvas)
@@ -146,7 +106,8 @@ def render_social_preview():
                    fill=(0, 191, 166, alpha))
     canvas = Image.alpha_composite(canvas, glow)
 
-    draw_mark(canvas, 128, 176, 132)
+    mark = load(FUR_PC, 148)
+    canvas.alpha_composite(mark, (128 - 74, 176 - 74))
 
     d = ImageDraw.Draw(canvas)
     bold = font(os.path.join(FONT_DIR, "msyhbd.ttc"), 64)
@@ -170,7 +131,6 @@ def render_social_preview():
     for y in range(ih):
         idraw.line((0, y, iw, y), fill=lerp((6, 26, 23, 255), (2, 12, 11, 255), y / ih))
 
-    # 屏幕里只保留“值守中的镜头”这一件事：同心圆环在小画布上比假装实景更容易读懂
     cx2, cy2 = iw * 0.5, ih * 0.46
     idraw.ellipse((cx2 - 52, cy2 - 52, cx2 + 52, cy2 + 52), outline=(255, 255, 255, 190), width=3)
     idraw.ellipse((cx2 - 20, cy2 - 20, cx2 + 20, cy2 + 20), fill=(0, 191, 166, 170))
@@ -180,7 +140,6 @@ def render_social_preview():
                fill=WHITE)
     canvas.paste(inner, (px + 12, py + 14), inner)
 
-    # 底部状态条用深色半透明：青色实底会把“事件提醒”误读成可点击按钮
     d.rounded_rectangle((px, py + ph - 82, px + pw, py + ph), radius=20, fill=(3, 20, 17, 235))
     d.rectangle((px + 1, py + ph - 82, px + 4, py + ph), fill=TEAL)
     small_label = font(os.path.join(FONT_DIR, "msyh.ttc"), 19)
@@ -188,7 +147,6 @@ def render_social_preview():
     text(d, (px + 24, py + ph - 38), "已保存到本机", font(os.path.join(FONT_DIR, "msyh.ttc"), 17),
          (120, 170, 160, 255))
 
-    # 底部细线让 1280x640 的裁切边界更明确
     d.line((80, h - 56, w - 80, h - 56), fill=(0, 191, 166, 70), width=2)
     text(d, (80, h - 40), "QuietSentry · Android 9+ · 无需账户 · 数据留在设备", small, (110, 145, 138, 255))
 
@@ -197,33 +155,37 @@ def render_social_preview():
 
 def main():
     os.makedirs(ASSETS, exist_ok=True)
-    print("生成品牌资源")
+    print("生成毛发版品牌资源")
 
-    master = render_icon(1024, background=True, mark_scale=0.58)
-    save(master, os.path.join(ASSETS, "logo-1024.png"))
-    save(render_icon(1024, background=False, mark_scale=0.92),
-         os.path.join(ASSETS, "logo-foreground-1024.png"))
-    save(render_icon(512, background=True, mark_scale=0.58),
-         os.path.join(ASSETS, "play-store-icon-512.png"))
+    # 独立使用的品牌图：透明底毛发徽标，README 与社交图共用
+    save(load(FUR_PC, 1024), os.path.join(ASSETS, "logo-1024.png"))
+    save(load(FUR_PC, 1024), os.path.join(ASSETS, "logo-foreground-1024.png"))
 
-    # 传统启动图标：Android 8 以下直接使用整张图，8+ 由自适应 XML 组装背景与前景
-    densities = {
-        "mdpi": 48,
-        "hdpi": 72,
-        "xhdpi": 96,
-        "xxhdpi": 144,
-        "xxxhdpi": 192,
-    }
+    # Play 商店要求不透明方形图标：深底 + 毛发盾牌，与 Android 启动图标同一视觉
+    store_icon = compose(512, FUR_MARK, 0.74, plate=True, radius=0.0)
+    save(store_icon.convert("RGB"), os.path.join(ASSETS, "play-store-icon-512.png"))
+    save(store_icon.convert("RGB"), os.path.join(STORE, "icon-512.png"))
+    save(compose(512, FUR_MARK, 0.74, plate=True, radius=0.0).convert("RGB"),
+         os.path.join(SITE, "icon.png"))
+
+    # 传统启动图标：深色圆角方块 + 毛发盾牌；8+ 的自适应图标由 XML 组装
+    densities = {"mdpi": 48, "hdpi": 72, "xhdpi": 96, "xxhdpi": 144, "xxxhdpi": 192}
     for name, size in densities.items():
-        save(render_icon(size, background=True), os.path.join(RES, f"mipmap-{name}", "ic_launcher.png"))
-        save(render_icon(size, background=True, circle=True),
+        save(compose(size, FUR_MARK, 0.78), os.path.join(RES, f"mipmap-{name}", "ic_launcher.png"))
+        save(compose(size, FUR_MARK, 0.74, circle=True),
              os.path.join(RES, f"mipmap-{name}", "ic_launcher_round.png"))
-        # 自适应前景是 108dp 画布，图形必须收在中心 66dp 安全区内，因此缩放比传统图标小
-        foreground = render_icon(int(size * 108 / 48), background=False, mark_scale=0.52)
-        save(foreground, os.path.join(RES, f"mipmap-{name}", "ic_launcher_foreground.png"))
+        # 自适应前景画布 108dp，图形收在中心 66dp 安全区：66/108 ≈ 0.61
+        save(compose(int(size * 108 / 48), FUR_MARK, 0.60, plate=False),
+             os.path.join(RES, f"mipmap-{name}", "ic_launcher_foreground.png"))
+
+    # Tauri / Windows 图标源：透明底整枚徽标（NSIS、任务栏、开始菜单共用）
+    save(load(FUR_PC, 1024), os.path.join(FUR, "icon-source-1024.png"))
+    # Console 启动页：深色底上用盾形标记，不需要方形底板
+    save(load(FUR_MARK, 256), os.path.join(CONSOLE, "brand-mark.png"))
 
     render_social_preview()
 
 
 if __name__ == "__main__":
     main()
+

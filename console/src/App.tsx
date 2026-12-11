@@ -1584,7 +1584,7 @@ function Sidebar({
     <aside className="sidebar" aria-label="主导航">
       <div className="brand">
         <span className="brand-mark" aria-hidden="true">
-          <Icon name="shield" size={24} />
+          <img className="brand-mark-img" src="/brand-mark.png" alt="" />
         </span>
         <span className="sr-only">QuietSentry Console</span>
       </div>

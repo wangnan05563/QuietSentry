@@ -61,7 +61,7 @@ export function FirstRunGate({ status, onAccept, onDecline, onReopen }: FirstRun
       <section className="first-run-card">
         <div className="first-run-head">
           <div className="first-run-badge">
-            <Icon name="shield" />
+            <img className="first-run-badge-img" src="/brand-mark.png" alt="" />
           </div>
           <div>
             <p className="first-run-kicker">静哨 QuietSentry · PC Console</p>

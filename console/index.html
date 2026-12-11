@@ -46,8 +46,9 @@
       }
 
       .bs-mark {
-        width: 78px;
+        width: 86px;
         height: 86px;
+        object-fit: contain;
         filter: drop-shadow(0 10px 26px rgba(32, 198, 168, 0.28));
       }
 
@@ -119,21 +120,7 @@
   <body>
     <div id="boot-splash" role="status" aria-live="polite" aria-label="QuietSentry Console 正在启动">
       <div class="bs-stack">
-        <svg class="bs-mark" viewBox="0 0 72 80" aria-hidden="true" focusable="false">
-          <defs>
-            <linearGradient id="bs-shield" x1="0" y1="0" x2="0.35" y2="1">
-              <stop offset="0" stop-color="#2fe0c0" />
-              <stop offset="1" stop-color="#0fa88f" />
-            </linearGradient>
-          </defs>
-          <path
-            d="M14 4.5H58Q66 4.5 66 12.5V38.5Q66 62.5 36 76Q6 62.5 6 38.5V12.5Q6 4.5 14 4.5Z"
-            fill="url(#bs-shield)"
-          />
-          <circle cx="36" cy="38.5" r="13.5" fill="#ffffff" />
-          <circle cx="36" cy="38.5" r="8.8" fill="#12b89b" />
-          <circle cx="36" cy="38.5" r="4.8" fill="#ffffff" />
-        </svg>
+        <img class="bs-mark" src="/brand-mark.png" alt="" aria-hidden="true" />
         <div class="bs-title">QuietSentry</div>
         <div class="bs-kicker">CONSOLE</div>
         <div class="bs-track"><span class="bs-bar"></span></div>
