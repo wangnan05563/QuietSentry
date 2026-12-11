@@ -94,9 +94,13 @@ function Get-JavaMajorVersion {
 }
 
 function Get-Jdk17BaseDirs {
-    # 候选 JDK 根目录：历史布局 E:\Android\jdk17，以及 Android SDK 同级目录下的 jdk17
-    # （便携 SDK 常见布局，如 F:\Program Files\Android\{sdk,jdk17}）。版本子目录由调用方展开。
-    $bases = @('E:\Android\jdk17')
+    # 候选 JDK 根目录：优先本机固定安装的 Zulu JDK 17，其次历史布局 E:\Android\jdk17，
+    # 以及 Android SDK 同级目录下的 jdk17（便携 SDK 常见布局，如 F:\Program Files\Android\{sdk,jdk17}）。
+    # 版本子目录由调用方展开。
+    $bases = @(
+        'D:\Tools\Java\zulu17.52.17-ca-jdk17.0.12-win_x64'
+        'E:\Android\jdk17'
+    )
     $sdk = Resolve-AndroidSdk
     if ($sdk) {
         $parent = Split-Path -Parent $sdk.TrimEnd('\', '/')
