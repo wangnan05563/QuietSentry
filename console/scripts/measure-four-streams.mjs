@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // 四路 MJPEG 端到端延迟与断流采样。仅做测量，不修改被测端。
-// 用法: node scripts/measure-four-streams.mjs --config D:\Temp\stream-targets.json --minutes 30 --out verify-output/T06736-four-stream.json
+// 用法: node scripts/measure-four-streams.mjs --config C:\pyfix_tmp\stream-targets.json --minutes 30 --out verify-output/T06736-four-stream.json
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
 
