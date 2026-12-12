@@ -55,17 +55,21 @@ export function validateObservation(input: ValidateInput): ValidateResult {
   const summary = summaryRaw.trim();
   if (!summary.length || summary.length > MAX_SUMMARY) return { ok: false, reason: "summary 长度需在 1–200 字" };
 
-  const labelsRaw = record.labels;
-  if (!Array.isArray(labelsRaw) || !labelsRaw.length) return { ok: false, reason: "labels 不能为空" };
-  if (labelsRaw.length > MAX_LABELS) return { ok: false, reason: "labels 超过 6 个" };
-  const labels = labelsRaw.map((label) => (typeof label === "string" ? label.trim() : ""));
-  if (labels.some((label) => !label)) return { ok: false, reason: "labels 含空值" };
-  const uniqueLabels = [...new Set(labels)];
-
   const confidence = record.confidence;
   if (typeof confidence !== "number" || Number.isNaN(confidence) || confidence < 0 || confidence > 1) {
     return { ok: false, reason: "confidence 必须是 0..1" };
   }
+  const uncertain = confidence < input.scene.decision.uncertainBelow;
+
+  const labelsRaw = record.labels;
+  if (!Array.isArray(labelsRaw)) return { ok: false, reason: "labels 必须是数组" };
+  // 低置信度时允许没有标签：模型看不清目标时会返回 []，这应落成 uncertain 观察，
+  // 而不是让整条事件失败（PRD §12.3：低光/遮挡/模糊显示 uncertain，不推送 urgent）。
+  if (!labelsRaw.length && !uncertain) return { ok: false, reason: "labels 不能为空" };
+  if (labelsRaw.length > MAX_LABELS) return { ok: false, reason: "labels 超过 6 个" };
+  const labels = labelsRaw.map((label) => (typeof label === "string" ? label.trim() : ""));
+  if (labels.some((label) => !label)) return { ok: false, reason: "labels 含空值" };
+  const uniqueLabels = [...new Set(labels)];
 
   const evidence = record.evidence_indices;
   if (!Array.isArray(evidence) || !evidence.length) return { ok: false, reason: "缺少证据帧" };
@@ -81,7 +85,6 @@ export function validateObservation(input: ValidateInput): ValidateResult {
     if (rule.pattern.test(text)) return { ok: false, reason: rule.reason };
   }
 
-  const uncertain = confidence < input.scene.decision.uncertainBelow;
   const severity = uncertain ? "info" : severityFor(uniqueLabels, input.scene);
   const now = input.now ?? Date.now();
   const observation: Observation = {

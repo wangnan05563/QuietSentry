@@ -1,0 +1,65 @@
+(node:12656) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:39124) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:29364) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+[1m[7m[36m RUN [39m[27m[22m [36mv2.1.9 [39m[90mD:/code/QuietSentry/console[39m
+
+(node:15004) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:33100) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:45620) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:45428) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:6548) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:12764) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:33528) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:43424) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:18540) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:34412) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:45340) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:7904) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:32576) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:31632) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:39488) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+[90mstdout[2m | src/ai/perf-live.test.ts[2m > [22m[2mT08567 真实云 VLM 五路事件性能冒烟[2m > [22m[2m5 台摄像头 × 3 轮事件全部入库，记录 P50/P95 延迟与 RSS
+[22m[39mT08567_PERF_RESULT={"modelId":"cloud-agnes","cameras":5,"rounds":3,"stored":15,"queueSize":0,"p50Ms":3723,"p95Ms":13305,"maxMs":13305,"minMs":1029,"rssBefore":78614528,"rssAfter":78217216,"latencySamples":[1327,6367,7202,8377,13305,1041,2007,2790,3723,4596,1029,2048,3244,4500,5738],"severities":{"info":15}}
+
+ [31m❯[39m src/ai/perf-live.test.ts [2m([22m[2m1 test[22m[2m | [22m[31m1 failed[39m[2m)[22m[33m 23815[2mms[22m[39m
+[31m   [31m×[31m T08567 真实云 VLM 五路事件性能冒烟[2m > [22m5 台摄像头 × 3 轮事件全部入库，记录 P50/P95 延迟与 RSS[33m 23814[2mms[22m[31m[39m
+[31m     → expected 13305 to be less than 12000[39m
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/ai/perf-live.test.ts > T08567 真实云 VLM 五路事件性能冒烟 > 5 台摄像头 × 3 轮事件全部入库，记录 P50/P95 延迟与 RSS
+AssertionError: expected 13305 to be less than 12000
+ ❯ src/ai/perf-live.test.ts:128:28
+    126|       expect(observations.length).toBe(CAMERAS.length * ROUNDS);
+    127|       expect(result.queueSize).toBe(0);
+    128|       expect(result.p95Ms).toBeLessThan(12_000);
+       |                            ^
+    129|       expect(observations.every((observation) => observation.modelId =…
+    130|       expect(observations.every((observation) => observation.state ===…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+[2m Test Files [22m [1m[31m1 failed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[31m1 failed[39m[22m[90m (1)[39m
+[2m   Start at [22m 03:18:51
+[2m   Duration [22m 25.49s[2m (transform 189ms, setup 0ms, collect 487ms, tests 23.82s, environment 1ms, prepare 261ms)[22m
+

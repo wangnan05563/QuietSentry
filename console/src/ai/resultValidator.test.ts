@@ -75,6 +75,14 @@ describe("结果校验", () => {
     expect(result.observation?.severity).toBe("info");
   });
 
+  it("低置信度无标签 → uncertain，不因 labels 为空丢弃观察", () => {
+    const result = validateObservation(input({ ...valid, labels: [], confidence: 0.15 }));
+    expect(result.ok).toBe(true);
+    expect(result.observation?.uncertain).toBe(true);
+    expect(result.observation?.severity).toBe("info");
+    expect(result.observation?.labels).toEqual([]);
+  });
+
   it("字段边界：summary 超长、labels 为空或超量、confidence 越界", () => {
     expect(validateObservation(input({ ...valid, summary: "很".repeat(201) })).ok).toBe(false);
     expect(validateObservation(input({ ...valid, labels: [] })).ok).toBe(false);
