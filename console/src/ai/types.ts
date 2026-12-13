@@ -148,6 +148,8 @@ export interface Observation {
   latencyMs: number;
   costCny: number;
   createdAt: number;
+  /** 校验器打的质量标记（empty_labels / unknown_labels）；正常结果为空。 */
+  flags?: string[];
 }
 
 export interface AiFeedback {

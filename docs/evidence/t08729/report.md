@@ -2,8 +2,8 @@
 
 - 任务：T08729（QuietSentry 三期）
 - 项目：`D:\code\QuietSentry` / `console`（Tauri 2 + React + TypeScript）
-- 验收时间：2026-12-10
-- 结论：**完成**。系统操作按钮已统一为“开源图标 + 无可见文字 + 悬浮名称/功能提示 + 点击动效”；关键页面已用真实运行截图逐页检查，无图标变形、错位或提示溢出。
+- 验收时间：2026-12-10（初版）、2026-12-14（复审修复）
+- 结论：**完成**。系统操作按钮已统一为“开源图标 + 无可见文字 + 悬浮名称/功能提示 + 点击动效”；初版验收后复审发现选中态被 hover 覆盖、提示钳制偏移、禁用对比度不足等问题，已于 2026-12-14 全量修复并重新截图验证（见第七节）。
 
 ## 一、实现结果
 
@@ -12,10 +12,10 @@
 新增 `console/src/ui/IconButton.tsx` 与 `iconButton.css`，所有操作按钮共用同一套行为：
 
 - **无可见文字**：按钮常态只显示图标；`sr-only` 保留名称，读屏与自动化测试仍可定位。
-- **悬浮提示**：鼠标进入 **320ms** 后出现，移出 **120ms** 后消失；首行为“名称：”，次行为具体功能。
-- **点击动效**：按下 `scale(0.9)` + 主题色光环 + 水波扩散；释放后图标回弹。动效 150–550ms，不阻塞点击。
-- **长任务反馈**：扫描、检测地址、配对、暂停、更新、保存密钥等按钮支持 `busy`，进行中显示旋转图标，替代原先“正在…/思考中…”文字。
-- **可访问性**：`aria-label` 为“名称：功能”，`aria-busy`、`aria-pressed`、`aria-current` 按状态设置；键盘聚焦显示提示，`prefers-reduced-motion` 下关闭动效。
+- **悬浮提示**：鼠标进入 **320ms** 后出现，移出 **120ms** 后消失；首行为名称，次行为具体功能。提示先以隐藏占位测量真实宽高，再按视口钳制，箭头通过 `--arrow-offset` 跟随按钮中心。
+- **点击动效**：按下 `scale(0.92)` + 主题色光环 + 水波扩散；释放后图标回弹。动效 150–550ms，不阻塞点击；`prefers-reduced-motion` 下不显示水波，键盘触发（`event.detail === 0`）也会在按钮中心补一次涟漪。
+- **长任务反馈**：扫描、检测地址、配对、暂停、更新、保存密钥等按钮支持 `busy`，进行中显示旋转图标；`busy` 不设置原生 `disabled`，改用 `aria-disabled` + `aria-busy` + 点击拦截，保留键盘焦点与“进行中”状态播报。
+- **可访问性**：`aria-label` 只放名称；功能描述通过 `aria-describedby` 指向按钮外的 `sr-only` 节点，读屏不会把两段文案混读。导航用 `aria-current="page"`，分段按钮用 `aria-pressed`；组件已 `forwardRef`，可被外部聚焦或测量。
 - **尺寸规范**：主操作 44px，次级操作 36px，极小内联操作 30px；图标 15–21px，线性 `strokeWidth=1.9`。
 
 ### 2. 导航改为图标栏
@@ -160,21 +160,21 @@
 
 ![添加设备提示](02-tooltip-add-device.png)
 
-- 提示出现在按钮上方，箭头对准按钮；首行“添加设备：”，次行说明完整，未越出屏幕。
-- 工具提示采用 Portal，避免被摄像机 `overflow:hidden` 裁切；长文案自动换行。
+- 提示出现在按钮上方，箭头对准按钮；复审修复后实测按钮中心与箭头 x 均为 41.5（delta 0px），提示未越出视口（见 `fix-02-tooltip-nav.png`）。
+- 工具提示采用 Portal，避免被摄像机 `overflow:hidden` 裁切；长文案自动换行，接近边缘时整体反向钳制。
 
 ### 3. 点击动效
 
 ![按下状态](03-press-ripple.png)
 
-- 按下时按钮缩至 0.9，外圈出现主题色光环，内部水波扩散；释放后图标回弹。
+- 按下时按钮缩至 0.92，外圈出现主题色光环，内部水波扩散；释放后图标回弹。
 - 动效只作用于视觉层，点击回调与禁用逻辑不变。
 
 ### 4. 添加设备对话框
 
 ![添加设备对话框](04-dialog-add-device.png)
 
-- “选择”为高对比主按钮，禁用设备使用中性灰底 + Ban 图标，不再出现“空白色块”。
+- “选择”为高对比主按钮；禁用设备改用逐色调禁用配色（ghost 文字 `rgb(154,163,161)`、对比度 7.55:1），不再几乎不可见（见 `fix-05-devices-disabled.png`）。
 - 发现结果行仍保留设备名、地址、指纹等文本信息。
 
 ### 5. AI 值守与场景编辑器
@@ -200,7 +200,7 @@
 
 ![设备管理](08-devices.png)
 
-- 不安全设备卡片的 Ban 图标使用禁用中性样式，Tooltip 说明“HTTP-only 不提供 TLS”。
+- 不安全设备卡片的 Ban 图标使用 ghost 禁用配色，实测对比度 7.55:1；Tooltip 说明“HTTP-only 不提供 TLS，Console 不会发送令牌”。
 - 设备卡片四个操作（查看/诊断/授权/移除）统一 36px，删除使用红色 danger 语义，避免误触。
 
 ### 8. 设置
@@ -211,7 +211,8 @@
 
 - 清理缓存从卡片底部的大按钮移到“当前占用”行内，避免悬浮在卡片边缘。
 - 通知、审计、诊断、性能、密钥、云模型按钮全部图标化；“导出审计”和“诊断摘要”用不同图标区分。
-- 提示框在右边缘自动向左收，未溢出 1600px 视口。
+- 提示框先测量真实宽度再按视口钳制，右边缘自动向左收，不再固定 150px 或溢出 1600px 视口。
+- 审计卡新增“当前可导出 {n} 条审计记录”，配额行新增“可清理 {x} GB”，清空态不再只靠 tooltip 才能判断容量。
 
 ### 9. 在线更新
 
@@ -226,18 +227,18 @@
 
 ![首次启动](12-first-run.png)
 
-- 侧栏提示在图标右侧展开，不遮挡当前页面标题区域（截图 11 为悬停态，提示覆盖属预期）。
+- 侧栏提示在图标右侧展开，不遮挡当前页面标题区域。旧截图 `11-tooltip-nav.png` 中提示被钳到 x≈160、箭头偏离约 118px，属于复审发现的缺陷证据；修复后以 `fix-02-tooltip-nav.png` 为准（箭头 delta 0px）。
 - 首启合法用途页保留明确文字按钮；其余“重新阅读/退出”为图标按钮。
 
 ## 四、自动化验证
 
 | 检查 | 结果 |
 | --- | --- |
-| `npx tsc -b` | 通过，0 错误 |
-| `npm run build` | 通过；1657 modules，`dist/assets/index-*.js` 377.23 kB（gzip 123.62 kB） |
-| `npm test` | **51 个文件通过 / 1 跳过；316 项通过 / 1 跳过** |
-| 新增 `IconButton.test.tsx` | 3 项通过：读屏名称、悬浮提示、点击/禁用 |
-| 既有 AI UI 测试 | 19 项通过，文字型按钮改为 `sr-only` 后仍可按名称定位 |
+| `npx tsc --noEmit` / `tsc -b` | 通过，0 错误 |
+| `npm run build` | 通过；1663 modules，`dist/assets/index-*.js` 392.77 kB（gzip 129.64 kB） |
+| `npm test -- --run` | 当前工作区 **52 个文件通过 / 3 个跳过；342 项通过 / 4 项跳过**（含未提交的 T08567 改动；本提交只含 T08729 文件） |
+| `IconButton.test.tsx` | 7 项通过：名称/描述分离、提示、点击与禁用、busy、主键与键盘涟漪、reduce-motion 无涟漪、ref 转发 |
+| `ai/ui/ui.test.tsx` | 22 项通过，文字型按钮改为 `sr-only` 后仍可按 `aria-label` 定位 |
 
 ## 五、取舍与后续建议
 
@@ -249,8 +250,47 @@
 
 ## 六、文件清单
 
-- 新增：`console/src/ui/IconButton.tsx`、`console/src/ui/iconButton.css`、`console/src/ui/IconButton.test.tsx`
+- 新增：`console/src/ui/IconButton.tsx`、`console/src/ui/iconButton.css`、`console/src/ui/IconButton.test.tsx`、`console/src/ui/actions.ts`
+- 新增（复审拆分）：`console/src/pages/{MonitorPage,EventsPage,DevicesPage,SettingsPage}.tsx`、`console/src/pages/statusTone.ts`、`console/src/downloadText.ts`
 - 修改：`console/src/App.tsx`、`FirstRunGate.tsx`、`RealClipPlayer.tsx`、`UpdatePage.tsx`
 - 修改：`console/src/ai/ui/{AiQuickStatus,AiStatusPanel,ChatPanel,FeedbackBar,SceneEditor,AiKeySettings,AiModelSettings}.tsx`、`ai.css`
 - 修改：`console/src/styles.css`、`console/package.json`、`console/package-lock.json`、`console/README.md`
-- 证据：`docs/evidence/t08729/*.png` 与本报告
+- 证据：`docs/evidence/t08729/*.png`、`fix-0{1..5}-*.png` 与本报告
+
+## 七、复审修复记录（2026-12-14）
+
+复审按“高 → 中 → 低”顺序逐项修复，全部改动已通过 `tsc -b`、生产构建与目标测试。
+
+### 高优先级（交互与可读性缺陷）
+
+1. **选中态被 hover 覆盖**：在 `iconButton.css` 增加 `.ui-icon-button.is-active:hover:not(:disabled)`（0,5,0），在 `styles.css` 增加 `.segmented .ui-icon-button.is-active:hover:not(:disabled)`（0,6,0），选中项悬停时保持主题色。Playwright 实测：当前导航项悬停背景 `rgb(10,51,44)`，选中分段 `rgb(39,66,60)`；旧 bug 的 `rgb(32,37,36)` 不再出现。证据 `fix-01-active-nav-hover.png`。
+2. **reduce-motion 下涟漪残留**：JS 的 `prefersReducedMotion()` 命中时不再起涟漪；CSS 在 `@media (prefers-reduced-motion: reduce)` 下将 `.ui-icon-button__ripple` 设为 `display:none`；另加 700ms 兜底清除动画节点，避免快速连点堆积。仅 `event.button === 0` 起涟漪。实测 `reduced_motion="reduce"` 点击后 `.ui-icon-button__ripple` 数量为 0。证据 `fix-03-reduce-motion-after-click.png`。
+3. **Tooltip 固定 150px 钳制与箭头偏移**：改为两段式定位——先按按钮中心以 `visibility:hidden` 占位，`useLayoutEffect` 读取 `offsetWidth/offsetHeight` 后按视口（左右 12px padding）钳制，`below` 依据实测高度判定是否翻到下方，箭头用 `--arrow-offset` 跟随按钮中心，不再用 `half` 估算。实测按钮中心与箭头 x 均为 41.5，delta 0px，`inside_viewport=true`。证据 `fix-02-tooltip-nav.png`；旧 `11-tooltip-nav.png` 保留为缺陷对照。
+4. **ghost 禁用对比度不足**：删除统一 `opacity:0.42`，按 tone 分别设置禁用前景/背景，并以 `opacity:1` 覆盖全局 `button:disabled`。ghost 禁用文字实测 `rgb(154,163,161)`、对比度 7.55:1，旧截图中几乎不可见的 Ban 图标已恢复可读。证据 `fix-05-devices-disabled.png`。
+
+### 中优先级（语义、焦点、可发现性与回归风险）
+
+5. **aria 语义混用**：`IconButton` 新增 `pressed` 与 `current`；`aria-label` 只放名称，功能说明移到按钮外的 `sr-only` 节点并由 `aria-describedby` 关联，避免读屏把“名称：功能”连读。`NavButton` 用 `current="page"`，`Segment` 用 `pressed`；同时删除不存在的 `nav-icon-button` / `segment-icon-button` 类名。
+6. **busy 直接 disabled 导致焦点丢失**：busy 不再设原生 `disabled`，改 `aria-disabled` + `aria-busy` + 点击拦截，保留 Tab 焦点，并用 `role="status"` 播报“X 进行中，请稍候”。
+7. **键盘触发无涟漪**：`onClick` 中 `event.detail === 0` 视为键盘触发，在按钮中心补一次涟漪，键盘与鼠标反馈一致。
+8. **审计条数/可清理容量只在 tooltip**：设置页新增“当前可导出 {auditCount} 条审计记录”，配额行新增“可清理 {clearableGb} GB”，清空态不必悬浮也能判断。
+9. **未转发 ref**：`IconButton` 改为 `forwardRef`，ref 指向原生 `button`，测试已覆盖。
+10. **死 CSS 与伪元素选择器**：删除 `styles.css` 中 `.brand-copy/.brand-name/.brand-sub/.nav-label/.nav-button*/.nav-count/.local-card/.local-title/.icon-button/.mini-button/.camera-foot .foot-link/.segment` 等约 100+ 行；`.discovered-item > div > span` 改为 `.discovered-detail` 类；侧栏底部原生 `title` + 非交互 `div aria-label` 改为 `IconButton`（CircleDot，`.rail-status-button`）。
+11. **并发入口未互斥**：`UpdatePage` 的“下载并安装”在 `checking` 时禁用；`AiModelSettings` 的“保存云模型”在 `testing` 时禁用，避免重复提交。
+12. **测试缺口**：`IconButton.test.tsx` 从 3 条扩到 7 条（名称/描述分离、tooltip、点击/禁用、busy、主键+键盘涟漪、reduce-motion 无涟漪、ref 转发）；`ai/ui/ui.test.tsx` 的 `buttonByText` 改为优先 `aria-label` 匹配，最终 22 项通过。
+
+### 低优先级（一致性、可维护性与窄屏入口）
+
+13. **动效与 hover 细节**：`will-change` 只在 `.is-pulsing` 上启用；hover 去掉 `translateY(-1px)`（仅保留底色/阴影），按下统一 `scale(0.92)`。
+14. **魔法数字集中**：颜色/时长/z-index/提示宽度/涟漪透明度收进 `iconButton.css` 顶部自定义属性；TS 侧集中 `TOOLTIP_DELAY_MS=320`、`TOOLTIP_HIDE_MS=120`、`TOOLTIP_GAP=10`、`VIEWPORT_PAD=12`、`ARROW_INSET=14`、`RIPPLE_SCALE=1.5`、`RIPPLE_FALLBACK_MS=700`。
+15. **命名与状态**：`badge` 判定抽成 `showBadge` 并注明 0 视为无；`pulse` 改名 `pressTick`；随新定位删除 `half`。ModalFrame 关闭描述改为“结束本次操作并返回上一页”；`AiStatusPanel` 的“关闭”改为“停止 AI 值守”，`AiQuickStatus` 同步文案并删除不再使用的 `active` 变量。
+16. **窄屏无侧栏入口**：<900px 新增 `.rail-toggle` 菜单按钮 + `.rail-scrim` + `.sidebar.is-open`；`App` 增加 `railOpen` 状态、Escape 关闭、`aria-expanded/aria-controls`。实测 820px 下菜单按钮可见、侧栏 `transform:none` 且 class 为 `sidebar is-open`。证据 `fix-04-mobile-drawer.png`。
+17. **App.tsx 单文件膨胀**：拆出 `src/pages/MonitorPage.tsx`（含 Metric/Segment/CameraCard 与 `MonitorLayout`）、`EventsPage.tsx`、`DevicesPage.tsx`、`SettingsPage.tsx`、`pages/statusTone.ts`（`deviceStateTone`）与 `downloadText.ts`；`App.tsx` 从 3298 行降至 2362 行，并清理抽页后遗留的未使用导入。
+18. **按钮文案散落**：新增 `console/src/ui/actions.ts` 文案表，集中维护所有图标按钮的 label/description（含动态文案函数），`App.tsx`、四个页面与 AI 组件统一引用；测试与读屏仍使用同一套真实文案。
+
+### 复验结果
+
+- `npx tsc --noEmit` 与 `npm run build`（`tsc -b && vite build`）通过，1663 modules，产物 `392.77 kB`（gzip `129.64 kB`）。
+- `npx vitest run src/ui/IconButton.test.tsx src/ai/ui/ui.test.tsx`：2 文件、29 项通过。
+- 全量 `npm test -- --run`：52 文件通过 / 3 跳过，342 项通过 / 4 项跳过。说明：工作区同时存在 T08567 的未提交改动，本提交不包含这些文件；T08729 提交本身不修改 `ai/*` 运行逻辑。
+- 五张修复截图（`fix-01`…`fix-05`）为本轮真实 Edge 运行画面（1600×1000 / 820×900），非设计稿。

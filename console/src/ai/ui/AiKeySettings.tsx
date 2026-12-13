@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { KeyRound, Trash2 } from "lucide-react";
 import { IconButton } from "../../ui/IconButton";
+import { ACTION_COPY } from "../../ui/actions";
 import { createDefaultVault, hasModelKey, removeModelKey, storeModelKey, validateAiKey } from "../keyStore";
 
 type KeyState = "checking" | "present" | "missing";
@@ -98,8 +99,8 @@ export function AiKeySettings() {
       <div className="dialog-actions start">
         <IconButton
           icon={KeyRound}
-          label="保存密钥"
-          description="把 API Key 写入 Windows Credential Manager，不进入日志或 SQLite"
+          label={ACTION_COPY.aiSaveKey.label}
+          description={ACTION_COPY.aiSaveKey.description}
           tone="primary"
           busy={busyAction === "save"}
           disabled={busyAction === "remove" || !key.trim()}
@@ -107,8 +108,8 @@ export function AiKeySettings() {
         />
         <IconButton
           icon={Trash2}
-          label="删除密钥"
-          description="删除该模型已保存在本机的密钥"
+          label={ACTION_COPY.aiDeleteKey.label}
+          description={ACTION_COPY.aiDeleteKey.description}
           tone="danger"
           busy={busyAction === "remove"}
           disabled={busyAction === "save" || state !== "present"}

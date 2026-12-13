@@ -6,6 +6,8 @@ export interface DiagnosticDevice {
   state: DeviceState;
   securityMode: "https-pinned" | "http-only";
   role: string;
+  /** 是否用户真实配对的设备；演示样例不计入托管数。 */
+  real?: boolean;
 }
 
 export interface DiagnosticInput {
@@ -75,7 +77,8 @@ export function buildDiagnosticBundle(input: DiagnosticInput): string {
     errors,
     "",
     "## 计数",
-    `- 设备：${input.devices.length}`,
+    // 与界面口径一致：演示/示例设备不是用户托管的真机，混进来会让"设备数"看起来翻倍。
+    `- 设备：托管 ${input.devices.filter((device) => device.real).length} / 展示 ${input.devices.filter((device) => !device.real).length}`,
     `- 事件：${input.eventCount}`,
     `- 审计条目：${input.auditCount}`,
     "",

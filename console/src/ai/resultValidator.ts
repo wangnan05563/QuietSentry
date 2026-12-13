@@ -15,6 +15,8 @@ export interface ValidateResult {
   ok: boolean;
   observation?: Observation;
   reason?: string;
+  /** 结果可用但需要关注的质量标记（如 empty_labels / unknown_labels）。 */
+  flags?: string[];
 }
 
 const MAX_SUMMARY = 200;
@@ -60,16 +62,29 @@ export function validateObservation(input: ValidateInput): ValidateResult {
     return { ok: false, reason: "confidence 必须是 0..1" };
   }
   let uncertain = confidence < input.scene.decision.uncertainBelow;
+  const flags: string[] = [];
 
   const labelsRaw = record.labels;
   if (!Array.isArray(labelsRaw)) return { ok: false, reason: "labels 必须是数组" };
   // 模型看不清目标时会返回 []，但置信度未必同步降到阈值以下。无标签就无法告警，
   // 统一落成 uncertain 观察，避免整条事件被丢弃（PRD §12.3：低光/遮挡/模糊显示 uncertain）。
-  if (!labelsRaw.length) uncertain = true;
+  // 同时打 empty_labels 标记：否则整个模型退化成"恒返回空标签"时，入库率仍是 100%，
+  // 长稳与验收会被这个失败模式骗过（见 T08567 首轮中止）。
+  if (!labelsRaw.length) {
+    uncertain = true;
+    flags.push("empty_labels");
+  }
   if (labelsRaw.length > MAX_LABELS) return { ok: false, reason: "labels 超过 6 个" };
   const labels = labelsRaw.map((label) => (typeof label === "string" ? label.trim() : ""));
   if (labels.some((label) => !label)) return { ok: false, reason: "labels 含空值" };
   const uniqueLabels = [...new Set(labels)];
+  // 不在场景词表里的标签同样无法告警；全都不认识时等同"没有标签"。
+  const knownLabels = new Set(Object.keys(input.scene.decision.severityMap));
+  const unknown = uniqueLabels.filter((label) => !knownLabels.has(label));
+  if (unknown.length) {
+    flags.push("unknown_labels");
+    if (unknown.length === uniqueLabels.length) uncertain = true;
+  }
 
   const evidence = record.evidence_indices;
   if (!Array.isArray(evidence) || !evidence.length) return { ok: false, reason: "缺少证据帧" };
@@ -103,7 +118,8 @@ export function validateObservation(input: ValidateInput): ValidateResult {
     latencyMs: input.latencyMs,
     costCny: input.costCny,
     createdAt: now,
+    flags: flags.length ? flags : undefined,
   };
-  return { ok: true, observation };
+  return { ok: true, observation, flags };
 }
 

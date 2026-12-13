@@ -4,6 +4,7 @@ export const initialDevices: Device[] = [
   {
     id: 1,
     name: "前门",
+    sample: true,
     host: "192.168.1.42",
     port: 8443,
     role: "Owner",
@@ -22,6 +23,7 @@ export const initialDevices: Device[] = [
   {
     id: 2,
     name: "车库",
+    sample: true,
     host: "192.168.1.43",
     port: 8443,
     role: "Owner",
@@ -40,6 +42,7 @@ export const initialDevices: Device[] = [
   {
     id: 3,
     name: "后院",
+    sample: true,
     host: "192.168.1.44",
     port: 8443,
     role: "Member",
@@ -59,6 +62,7 @@ export const initialDevices: Device[] = [
   {
     id: 4,
     name: "客厅",
+    sample: true,
     host: "192.168.1.45",
     port: 8443,
     role: "Owner",

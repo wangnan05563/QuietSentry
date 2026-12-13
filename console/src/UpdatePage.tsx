@@ -123,6 +123,7 @@ export function UpdatePage({
                 description="下载安装包、校验 SHA-256 后启动 Windows 安装器"
                 tone="primary"
                 busy={installing}
+                disabled={checking}
                 onClick={() => void install()}
               />
             )}

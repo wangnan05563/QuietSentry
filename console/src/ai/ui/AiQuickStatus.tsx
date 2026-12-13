@@ -35,7 +35,6 @@ export function AiQuickStatus({ machine, lastAnalyzedAt, compact = false, onTogg
 
   useEffect(() => machine.subscribe(setState), [machine]);
 
-  const active = state.phase === "ready" || state.phase === "analyzing";
   const canEnable = state.phase === "off" || state.phase === "degraded";
   const lastLabel = lastAnalyzedAt
     ? new Date(lastAnalyzedAt).toLocaleTimeString("zh-CN", { hour12: false })
@@ -71,11 +70,11 @@ export function AiQuickStatus({ machine, lastAnalyzedAt, compact = false, onTogg
       </div>
       <IconButton
         icon={canEnable ? Power : PowerOff}
-        label={canEnable ? "开启 AI 值守" : active ? "关闭 AI" : "关闭"}
+        label={canEnable ? "开启 AI 值守" : "停止 AI 值守"}
         description={
           canEnable
             ? "启用本地 AI 值守，画面不出局域网"
-            : "关闭 AI 值守，停止本地画面分析"
+            : "停止 AI 值守，结束本地画面分析"
         }
         tone={canEnable ? "primary" : "ghost"}
         className="ai-quick-toggle"

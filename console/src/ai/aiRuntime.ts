@@ -5,7 +5,7 @@ import { planFrames } from "./frameSelector";
 import { ModelGateway } from "./modelGateway";
 import { ObservationStore } from "./observationStore";
 import { AiPipeline } from "./pipeline";
-import type { QueuedEvent, ReviewEngineLike } from "./pipeline";
+import type { PipelineOutcome, QueuedEvent, ReviewEngineLike } from "./pipeline";
 import type { AiStateMachine } from "./stateMachine";
 import type { AiEvent, AiModel, Observation, SceneRule } from "./types";
 import { VlmEngine } from "./vlmEngine";
@@ -63,6 +63,21 @@ export interface AiSubmitResult {
   queued?: number;
 }
 
+/**
+ * 只有这些失败才代表"模型/链路不可用"，才允许把 AI 层整体降级。
+ * evidence_missing / invalid_result / http_client 是单条事件或单次请求的数据问题，
+ * 把整层停掉只会让 5 路摄像头一起断流（T08567 首轮 24h 实测）。
+ */
+const HEALTH_FAIL_REASONS = new Set([
+  "timeout",
+  "network",
+  "http",
+  "unauthorized",
+  "no_model",
+  "budget",
+  "endpoint_blocked",
+]);
+
 export class AiRuntime {
   readonly store: ObservationStore;
   readonly audit: AiAuditLog;
@@ -77,6 +92,10 @@ export class AiRuntime {
   private disposed = false;
   private pendingCloud: CloudConsentInfo | null = null;
   private cloudAllowedOnce = false;
+  /** 在途批次的取消控制：暂停/关闭/卸载时立刻中断云端上传。 */
+  private abortInFlight?: AbortController;
+  /** 长稳/排障用的累计计数：只增不减，停用重开也保留本次进程内的轨迹。 */
+  private counters = { stored: 0, cancelled: 0, contentSkipped: 0, healthFailed: 0 };
 
   constructor(private readonly options: AiRuntimeOptions) {
     const now = options.now ?? Date.now;
@@ -90,6 +109,7 @@ export class AiRuntime {
             fetchImpl: options.fetchImpl,
             now,
             onUsage: (modelId, costCny) => this.audit.recordCost(modelId, costCny, now()),
+            budgetUsageCny: (modelId) => this.audit.spentThisMonth(modelId, now()),
           });
           return new VlmEngine(
             gateway,
@@ -108,7 +128,12 @@ export class AiRuntime {
     });
     this.unsubscribeMachine = options.machine.subscribe((state) => {
       if (state.phase === "connecting") void this.checkHealth();
+      if (state.phase === "ready" && this.pipeline.size) {
+        // 降级恢复后必须自己把泵重新点起来：否则安静场景下队列会一直等着下一条新事件。
+        queueMicrotask(() => void this.pump());
+      }
       if (state.phase === "off" || state.phase === "paused") {
+        this.abortInFlight?.abort();
         const dropped = this.pipeline.discard(state.phase === "paused" ? "ai_paused" : "ai_off");
         if (dropped) this.emit();
       }
@@ -132,8 +157,14 @@ export class AiRuntime {
     if (this.ticker !== undefined) clearInterval(this.ticker);
     this.ticker = undefined;
     this.healthAbort?.abort();
+    this.abortInFlight?.abort();
     this.unsubscribeMachine();
     this.listeners.clear();
+  }
+
+  /** 主动取消在途批次（暂停/关闭/长稳单轮超时用）；已提交未开始的事件保留在队列。 */
+  cancelInFlight(): void {
+    this.abortInFlight?.abort();
   }
 
   /** 事件提交：AI 未开启 / 暂停时不读取任何帧，直接拒绝。 */
@@ -152,6 +183,11 @@ export class AiRuntime {
 
   queueSize(): number {
     return this.pipeline.size;
+  }
+
+  /** 累计处理计数（本次进程内）：stored 入库、cancelled 取消中断、contentSkipped 单条不合格、healthFailed 链路失败。 */
+  countersSnapshot(): { stored: number; cancelled: number; contentSkipped: number; healthFailed: number } {
+    return { ...this.counters };
   }
 
   /** 当前是否停在“等待用户确认云上传”的边界。 */
@@ -327,23 +363,64 @@ export class AiRuntime {
           break;
         }
         if (machine.phase === "ready") machine.beginAnalysis();
-        const outcomes = await this.pipeline.drainBatch(this.concurrency(), () => machine.canReadFrames());
+        const controller = new AbortController();
+        this.abortInFlight = controller;
+        let outcomes: PipelineOutcome[];
+        try {
+          outcomes = await this.pipeline.drainBatch(this.concurrency(), () => machine.canReadFrames(), controller.signal);
+        } finally {
+          if (this.abortInFlight === controller) this.abortInFlight = undefined;
+        }
         if (this.concurrency() > 1 || model?.privacy === "cloud") this.cloudAllowedOnce = false;
-        let failedReason: string | undefined;
+        let healthFailure: string | undefined;
+        const contentFailures: string[] = [];
+        let cancelledCount = 0;
         for (const outcome of outcomes) {
           if (outcome.status === "stored" && outcome.observation) {
+            this.counters.stored += 1;
             this.options.onObservation?.(outcome.observation);
             if (outcome.notify) this.options.onAlert?.(outcome.observation);
-          } else if (outcome.status === "failed" && !failedReason) {
-            failedReason = outcome.reason ?? "analysis_failed";
+          } else if (outcome.status === "skipped" && outcome.reason === "cancelled") {
+            this.counters.cancelled += 1;
+            cancelledCount += 1;
+          } else if (outcome.status === "failed") {
+            const reason = outcome.reason ?? "analysis_failed";
+            // 只有链路/模型级失败才降级；单条事件的数据问题记录后继续，不影响其它摄像头。
+            if (HEALTH_FAIL_REASONS.has(reason)) {
+              healthFailure = healthFailure ?? reason;
+              this.counters.healthFailed += 1;
+            } else {
+              contentFailures.push(`${outcome.eventId}:${reason}`);
+              this.counters.contentSkipped += 1;
+            }
           }
         }
         if (outcomes.some((outcome) => outcome.status === "stored")) this.emit();
-        if (failedReason) machine.analysisFail(failedReason);
+        if (cancelledCount) {
+          this.audit.append({
+            actor: "system",
+            action: "ai.observe.skip",
+            result: "blocked",
+            detail: `取消中断：${cancelledCount} 条（不计失败）`,
+          });
+        }
+        if (contentFailures.length) {
+          this.audit.append({
+            actor: "system",
+            action: "ai.observe.skip",
+            result: "failed",
+            detail: `单条事件不合格（不降级）：${contentFailures.join("，")}`,
+          });
+        }
+        if (healthFailure) machine.analysisFail(healthFailure);
       }
     } finally {
       if (machine.phase === "analyzing") machine.endAnalysis();
       this.pumping = false;
+      // 兜底唤醒：submit 的 microtask 可能在 pumping 期间被丢弃，收尾时再检查一次队列。
+      if (!this.disposed && this.pipeline.size && machine.canReadFrames() && !this.pendingCloud) {
+        queueMicrotask(() => void this.pump());
+      }
     }
   }
 }

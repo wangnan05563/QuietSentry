@@ -1,5 +1,6 @@
 import { Pause, Play, Power, PowerOff, RefreshCw } from "lucide-react";
 import { IconButton } from "../../ui/IconButton";
+import { ACTION_COPY } from "../../ui/actions";
 import type { AiPhase } from "../types";
 
 export interface AiStatusPanelProps {
@@ -60,8 +61,8 @@ export function AiStatusPanel(props: AiStatusPanelProps) {
         {showEnable && (
           <IconButton
             icon={Power}
-            label="开启 AI 值守"
-            description="启用本地 AI 值守，开始读取场景需要的画面"
+            label={ACTION_COPY.aiStart.label}
+            description={ACTION_COPY.aiStart.description}
             tone="primary"
             onClick={props.onEnable}
           />
@@ -69,8 +70,8 @@ export function AiStatusPanel(props: AiStatusPanelProps) {
         {showRetry && (
           <IconButton
             icon={RefreshCw}
-            label="立即重试"
-            description="重新连接本地模型并恢复值守"
+            label={ACTION_COPY.aiRetry.label}
+            description={ACTION_COPY.aiRetry.description}
             tone="primary"
             onClick={props.onRetry}
           />
@@ -78,8 +79,8 @@ export function AiStatusPanel(props: AiStatusPanelProps) {
         {showResume && (
           <IconButton
             icon={Play}
-            label="恢复 AI"
-            description="结束隐私暂停并继续本地分析"
+            label={ACTION_COPY.aiResume.label}
+            description={ACTION_COPY.aiResume.description}
             tone="primary"
             onClick={props.onResume}
           />
@@ -87,16 +88,16 @@ export function AiStatusPanel(props: AiStatusPanelProps) {
         {active && (
           <IconButton
             icon={Pause}
-            label="隐私暂停"
-            description="暂停画面分析，已排队事件保留"
+            label={ACTION_COPY.aiPause.label}
+            description={ACTION_COPY.aiPause.description}
             onClick={props.onPause}
           />
         )}
         {phase !== "off" && (
           <IconButton
             icon={PowerOff}
-            label="关闭"
-            description="关闭 AI 值守并停止本地模型调用"
+            label={ACTION_COPY.aiStop.label}
+            description={ACTION_COPY.aiStop.description}
             tone="ghost"
             onClick={props.onDisable}
           />

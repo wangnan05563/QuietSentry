@@ -7,12 +7,20 @@ export type GatewayErrorCode =
   | "timeout"
   | "network"
   | "http"
+  | "http_client"
+  | "unauthorized"
   | "invalid_json"
   | "cancelled";
 
 /** 网关错误：code 用于审计与降级判断，message 不含密钥/请求头。 */
 export class GatewayError extends Error {
-  constructor(readonly code: GatewayErrorCode, message: string, readonly status?: number) {
+  constructor(
+    readonly code: GatewayErrorCode,
+    message: string,
+    readonly status?: number,
+    /** 服务端 Retry-After 折算的毫秒数（仅 429/503 会带）。 */
+    readonly retryAfterMs?: number,
+  ) {
     super(message);
     this.name = "GatewayError";
   }
@@ -48,21 +56,31 @@ export interface CompleteOptions {
   maxRetries?: number;
   /** 首次重试前的等待；之后按 2 倍退避。默认 250ms。 */
   retryDelayMs?: number;
+  /** 整次调用（含全部重试与退避）的总预算；缺省为 单次超时 × 尝试次数。 */
+  deadlineMs?: number;
 }
 
 export interface CompleteResult {
   modelId: string;
   text: string;
   json?: unknown;
+  /** 最后一次尝试的真实耗时（不含重试退避）。 */
   latencyMs: number;
+  /** 整次调用耗时（含重试与退避），用于 P95 与预算观测。 */
+  totalMs: number;
   costCny: number;
   attempts: number;
 }
 
+const DEFAULT_RETRY_DELAY_MS = 250;
+const MAX_RETRY_DELAY_MS = 5_000;
 const LOCAL_TIMEOUT_MS = 20_000;
 const CLOUD_TIMEOUT_MS = 30_000;
 
-/** 只重试可能瞬时恢复的错误；401/403/404 等 4xx 直接失败，避免重复无效调用。 */
+/**
+ * 只重试可能瞬时恢复的错误：4xx（含 401/403/400）直接失败，避免重复无效调用与重复上传画面。
+ * `http` 仅承载 5xx/408/425/429，`http_client` 承载其余 4xx，`unauthorized` 承载 401/403。
+ */
 function isRetryable(error: GatewayError): boolean {
   if (error.code === "timeout" || error.code === "network" || error.code === "invalid_json") return true;
   if (error.code !== "http") return false;
@@ -70,7 +88,27 @@ function isRetryable(error: GatewayError): boolean {
   return error.status === 408 || error.status === 425 || error.status === 429 || error.status >= 500;
 }
 
-/** 本机/局域网地址判断：仅这些地址允许承载 local 模型。 */
+/** HTTP 状态分流：401/403 归授权、5xx/限流归可重试、其余 4xx 归请求本身有问题。 */
+function httpError(response: Response): GatewayError {
+  const status = response.status;
+  const retryAfterMs = parseRetryAfter(response);
+  if (status === 401 || status === 403) {
+    return new GatewayError("unauthorized", `模型端点拒绝访问（${status}）`, status, retryAfterMs);
+  }
+  const code = status >= 500 || status === 408 || status === 425 || status === 429 ? "http" : "http_client";
+  return new GatewayError(code, `模型端点返回 ${status}`, status, retryAfterMs);
+}
+
+function parseRetryAfter(response: Response): number | undefined {
+  const headers = response.headers as unknown as { get?: (name: string) => string | null } | undefined;
+  const raw = headers?.get?.("retry-after");
+  if (!raw) return undefined;
+  const seconds = Number(raw);
+  if (Number.isFinite(seconds) && seconds >= 0) return Math.min(seconds * 1000, MAX_RETRY_DELAY_MS);
+  const at = Date.parse(raw);
+  if (!Number.isNaN(at)) return Math.min(Math.max(0, at - Date.now()), MAX_RETRY_DELAY_MS);
+  return undefined;
+}
 export function isLocalEndpoint(raw: string): boolean {
   let url: URL;
   try {
@@ -178,6 +216,8 @@ export interface GatewayDeps {
   now?: () => number;
   /** 每次成功调用后回报用量（用于成本审计与预算刷新）。 */
   onUsage?: (modelId: string, costCny: number) => void;
+  /** 外部成本账本：返回本月已花费（元）。存在时预算判断以此为准，不再累加 model.budget.usedCny。 */
+  budgetUsageCny?: (modelId: string) => number;
 }
 
 /**
@@ -205,7 +245,9 @@ export class ModelGateway {
 
     const tokens = estimateTokens(request);
     const costCny = ((model.pricePer1kCny ?? 0) * tokens) / 1000;
-    if (model.budget && model.budget.usedCny + costCny > model.budget.monthlyCny) {
+    // 预算按"真实账本"判断：模型对象每次从配置解析出来都是新副本，直接累加 usedCny 会丢。
+    const spentCny = this.deps.budgetUsageCny?.(model.id) ?? model.budget?.usedCny ?? 0;
+    if (model.budget && spentCny + costCny > model.budget.monthlyCny) {
       throw new GatewayError("budget", "本月 AI 预算已用尽，停止云调用");
     }
 
@@ -214,21 +256,33 @@ export class ModelGateway {
     const maxAttempts = 1 + (options.maxRetries ?? 1);
     const now = this.deps.now ?? Date.now;
     const started = now();
+    // 整次调用共享一个总预算：单次超时 × 尝试次数只是最坏上限，不能变成每条事件 60s。
+    const deadline = started + (options.deadlineMs ?? timeoutMs * maxAttempts);
     let lastError: GatewayError | null = null;
+    let lastAttemptStarted = started;
 
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      const remaining = deadline - now();
+      if (remaining < 1) {
+        lastError = new GatewayError("timeout", `调用总预算 ${options.deadlineMs ?? timeoutMs * maxAttempts}ms 已用尽`);
+        break;
+      }
+      const attemptTimeoutMs = Math.max(1, Math.min(timeoutMs, remaining));
+      lastAttemptStarted = now();
       try {
-        const text = await this.callOnce(model, request, options, timeoutMs);
+        const text = await this.callOnce(model, request, options, attemptTimeoutMs);
         const json = request.json ? extractJson(text) : undefined;
         const result: CompleteResult = {
           modelId: model.id,
           text,
           json,
-          latencyMs: now() - started,
+          latencyMs: now() - lastAttemptStarted,
+          totalMs: now() - started,
           costCny,
           attempts: attempt,
         };
-        if (model.budget) model.budget.usedCny += costCny;
+        // 只有没有外部账本时才就地累加，避免与审计台账重复计数。
+        if (model.budget && !this.deps.budgetUsageCny) model.budget.usedCny += costCny;
         this.deps.onUsage?.(model.id, costCny);
         return result;
       } catch (error) {
@@ -236,12 +290,32 @@ export class ModelGateway {
           error instanceof GatewayError ? error : new GatewayError("network", redact(String(error)));
         lastError = gatewayError;
         if (!isRetryable(gatewayError) || attempt === maxAttempts || options.signal?.aborted) break;
-        const waitMs = Math.max(0, options.retryDelayMs ?? 250) * 2 ** (attempt - 1);
-        if (waitMs > 0) await new Promise((resolve) => setTimeout(resolve, waitMs));
+        const baseDelay = Math.max(0, options.retryDelayMs ?? DEFAULT_RETRY_DELAY_MS);
+        const backoffMs = Math.min(MAX_RETRY_DELAY_MS, baseDelay * 2 ** (attempt - 1));
+        const waitMs = Math.max(backoffMs, gatewayError.retryAfterMs ?? 0);
+        const cappedWait = Math.min(waitMs, Math.max(0, deadline - now()));
+        if (cappedWait > 0) await this.sleep(cappedWait, options.signal);
         if (options.signal?.aborted) break;
       }
     }
     throw lastError ?? new GatewayError("network", "模型调用失败");
+  }
+
+  /** 可中断等待：暂停/关闭时不必等退避结束才返回。 */
+  private sleep(ms: number, signal?: AbortSignal): Promise<void> {
+    if (ms <= 0) return Promise.resolve();
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", finish);
+        resolve();
+      };
+      const timer = setTimeout(finish, ms);
+      signal?.addEventListener("abort", finish, { once: true });
+    });
   }
 
   private async callOnce(
@@ -279,7 +353,7 @@ export class ModelGateway {
       });
 
       if (!response.ok) {
-        throw new GatewayError("http", `模型端点返回 ${response.status}`, response.status);
+        throw httpError(response);
       }
       const payload = (await response.json()) as {
         choices?: Array<{ message?: { content?: unknown } }>;

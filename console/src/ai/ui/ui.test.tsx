@@ -53,7 +53,10 @@ function render(ui: ReactElement) {
 }
 
 function buttonByText(container: HTMLElement, text: string): HTMLButtonElement {
-  const button = [...container.querySelectorAll("button")].find((item) => item.textContent?.includes(text));
+  // 图标按钮没有可见文字，优先按 aria-label 匹配，避免隐式依赖 sr-only 文本结构。
+  const button = [...container.querySelectorAll("button")].find(
+    (item) => (item.getAttribute("aria-label") ?? "").startsWith(text) || item.textContent?.includes(text),
+  );
   if (!button) throw new Error(`找不到按钮：${text}`);
   return button as HTMLButtonElement;
 }
@@ -299,8 +302,25 @@ describe("对话面板", () => {
     expect(second.textContent).toContain("收到");
   });
 
-  it("清除对话只保留问候，并删除本地记录", async () => {
-    const onSend = vi.fn().mockResolvedValue({ text: "收到", refs: [] });
+  it("超过 7 天的本地对话直接丢弃，回到问候", () => {
+    localStorage.setItem(
+      "qs.ai.chat.v1",
+      JSON.stringify({
+        at: Date.now() - 8 * 24 * 3600 * 1000,
+        bubbles: [
+          { id: "u1", role: "user", text: "上周的旧问题", refs: [] },
+          { id: "a1", role: "assistant", text: "上周的旧回答", refs: [] },
+        ],
+      }),
+    );
+    const container = render(<ChatPanel onSend={vi.fn()} />);
+    expect(container.querySelectorAll(".ai-bubble")).toHaveLength(1);
+    expect(container.textContent).toContain("我在。可以问家里的实时情况");
+    expect(container.textContent).not.toContain("上周的旧回答");
+    expect(localStorage.getItem("qs.ai.chat.v1")).not.toContain("上周的旧回答");
+  });
+
+  it("清除对话只保留问候，并删除本地记录", async () => {    const onSend = vi.fn().mockResolvedValue({ text: "收到", refs: [] });
     const container = render(<ChatPanel onSend={onSend} />);
     await act(async () => {
       buttonByText(container, "昨天有哪些事件").click();

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { AiRuntime } from "./aiRuntime";
 import type { CloudConsentInfo } from "./aiRuntime";
+import { GatewayError } from "./modelGateway";
 import type { ReviewEngineLike } from "./pipeline";
 import { buildSceneTemplate } from "./sceneTemplates";
 import { AiStateMachine } from "./stateMachine";
@@ -351,5 +352,66 @@ describe("AI 值守运行时", () => {
     await waitFor(() => runtime.observations().length === 2);
     expect(review).toHaveBeenCalledTimes(2);
     runtime.dispose();
+  });
+
+  it("单条事件数据不合格只记录，不把整层 AI 降级", async () => {
+    const review = vi.fn(async (input: { event: AiEvent }) => {
+      if (input.event.eventId === "401") {
+        // 缺 evidence_indices → invalid_result，属于单条事件的数据问题。
+        return reviewOutput({ summary: "缺少证据", labels: ["stranger"], confidence: 0.9, evidence_indices: [] });
+      }
+      return reviewOutput({ summary: "门口有人停留", labels: ["stranger"], confidence: 0.9, evidence_indices: [0] });
+    });
+    const { machine, runtime } = runtimeWith({ engine: { review } as unknown as ReviewEngineLike });
+    machine.enable();
+    await waitFor(() => machine.phase === "ready");
+    runtime.submit(event(401));
+    runtime.submit(event(402));
+    await waitFor(() => runtime.observations().length >= 1 && runtime.queueSize() === 0);
+    expect(runtime.observations()).toHaveLength(1);
+    expect(runtime.observations()[0].eventId).toBe("402");
+    // 关键：仍然是 ready，后续摄像头照常处理，而不是 degraded 停摆。
+    expect(machine.phase).toBe("ready");
+    expect(machine.state.lastError).not.toBe("invalid_result");
+    expect(
+      runtime.audit.list().some((entry) => entry.action === "ai.observe.skip" && entry.detail?.includes("401:")),
+    ).toBe(true);
+    runtime.dispose();
+  });
+
+  it("链路级失败仍然降级，避免把真故障静默化", async () => {
+    const engine: ReviewEngineLike = {
+      review: async () => {
+        throw new GatewayError("timeout", "模型调用超时（30000ms）");
+      },
+    };
+    const { machine, runtime } = runtimeWith({ engine });
+    machine.enable();
+    await waitFor(() => machine.phase === "ready");
+    runtime.submit(event(411));
+    await waitFor(() => machine.phase === "degraded");
+    expect(machine.state.lastError).toBe("timeout");
+    expect(runtime.observations()).toEqual([]);
+    runtime.dispose();
+  });
+
+  it("dispose 会中断在途复核（暂停/关闭不再等待 30s 超时）", async () => {
+    let seen: AbortSignal | undefined;
+    const engine: ReviewEngineLike = {
+      review: (input) =>
+        new Promise<ReviewOutput>((_resolve, reject) => {
+          seen = input.signal;
+          input.signal?.addEventListener("abort", () => reject(new GatewayError("cancelled", "调用已取消")));
+        }),
+    };
+    const { machine, runtime } = runtimeWith({ engine });
+    machine.enable();
+    await waitFor(() => machine.phase === "ready");
+    runtime.submit(event(421));
+    await waitFor(() => machine.phase === "analyzing");
+    runtime.dispose();
+    await waitFor(() => seen?.aborted === true);
+    expect(runtime.observations()).toEqual([]);
+    expect(machine.phase).not.toBe("degraded");
   });
 });

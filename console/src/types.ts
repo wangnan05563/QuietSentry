@@ -35,6 +35,8 @@ export interface Device {
   masked?: boolean;
   /** 真实 USB/局域网设备：画面来自 /api/live 拉流或 /api/snapshot，而不是本地演示场景。 */
   real?: boolean;
+  /** 内置演示样例：不占 5 台纳管名额，也不进在线指标与 AI 上下文。 */
+  sample?: boolean;
   previewDataUrl?: string;
   frameCached?: boolean;
   deviceMode?: string;

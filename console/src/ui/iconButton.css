@@ -1,4 +1,29 @@
-/* T08729 · 统一图标按钮：开源图标 + 悬浮名称/功能 + 点击水波与回弹 */
+/* T08729 · 统一图标按钮：开源图标 + 悬浮名称/功能 + 点击水波与回弹
+ * 修复要点：
+ * 1. 选中态放在 hover 之后并用 :hover 规则保持主题色，避免被通用 hover 的灰色覆盖；
+ * 2. 位移动画不再叠加（hover 只改底色，按下只做缩放）；
+ * 3. disabled 用逐色调配色替代统一 opacity，保证 3:1 以上对比度；
+ * 4. 涟漪在 reduce-motion 下彻底不渲染，并由 JS 兜底清理；
+ * 5. tooltip 箭头用 --arrow-offset 跟随实测钳制后的按钮中心。 */
+:root {
+  --ui-icon-surface: #151918;
+  --ui-icon-surface-hover: #202524;
+  --ui-icon-surface-disabled: #202524;
+  --ui-icon-fg-disabled: #9aa3a1;
+  --ui-icon-fg-disabled-danger: #e2a3a3;
+  --ui-icon-accent-border: rgba(32, 198, 168, 0.75);
+  --ui-icon-accent-glow: rgba(32, 198, 168, 0.16);
+  --ui-icon-accent-shadow: rgba(8, 92, 78, 0.26);
+  --ui-icon-tooltip-bg: #0c100f;
+  --ui-icon-tooltip-max-width: 300px;
+  --ui-icon-z-tooltip: 1200;
+  --ui-icon-badge-ring: #080a0a;
+  --ui-icon-ripple-opacity: 0.32;
+  --ui-icon-dur-fast: 0.16s;
+  --ui-icon-dur-base: 0.18s;
+  --ui-icon-ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
 .ui-icon-button-wrap {
   position: relative;
   display: inline-flex;
@@ -18,7 +43,7 @@
   background: transparent;
   color: var(--text-2);
   line-height: 1;
-  transition: color 0.16s ease;
+  transition: color var(--ui-icon-dur-fast) ease;
 }
 
 .ui-icon-button--xs {
@@ -50,34 +75,40 @@
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: inherit;
-  background: #151918;
+  background: var(--ui-icon-surface);
   color: inherit;
   box-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset;
   transition:
-    background 0.18s ease,
-    border-color 0.18s ease,
-    color 0.18s ease,
-    box-shadow 0.18s ease,
-    transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
+    background var(--ui-icon-dur-base) ease,
+    border-color var(--ui-icon-dur-base) ease,
+    color var(--ui-icon-dur-base) ease,
+    box-shadow var(--ui-icon-dur-base) ease,
+    transform var(--ui-icon-dur-base) var(--ui-icon-ease-out);
 }
 
 .ui-icon-button__glyph {
   display: grid;
   place-items: center;
-  will-change: transform;
 }
 
 .ui-icon-button:hover:not(:disabled) .ui-icon-button__surface {
   border-color: var(--line-strong);
-  background: #202524;
+  background: var(--ui-icon-surface-hover);
   color: var(--text);
   box-shadow: 0 8px 20px rgba(0, 0, 0, 0.32);
-  transform: translateY(-1px);
 }
 
 .ui-icon-button:active:not(:disabled) .ui-icon-button__surface {
-  transform: scale(0.9);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  transform: scale(0.92);
+  box-shadow:
+    0 0 0 4px var(--ui-icon-accent-glow),
+    0 2px 8px rgba(0, 0, 0, 0.35);
+}
+
+.ui-icon-button--overlay:active:not(:disabled) .ui-icon-button__surface {
+  box-shadow:
+    0 0 0 4px rgba(255, 255, 255, 0.18),
+    0 2px 8px rgba(0, 0, 0, 0.35);
 }
 
 .ui-icon-button:focus-visible {
@@ -89,26 +120,70 @@
   outline-offset: 2px;
 }
 
+/* 逐色调的禁用配色：不继承全局 button:disabled 的 opacity，保证图标仍可辨认 */
 .ui-icon-button:disabled {
-  opacity: 0.42;
+  opacity: 1;
+  cursor: not-allowed;
 }
 
 .ui-icon-button:disabled .ui-icon-button__surface {
   box-shadow: none;
 }
 
+.ui-icon-button--default:disabled .ui-icon-button__surface,
+.ui-icon-button--primary:disabled .ui-icon-button__surface {
+  border-color: var(--line);
+  background: var(--ui-icon-surface-disabled);
+  color: var(--ui-icon-fg-disabled);
+}
+
+.ui-icon-button--danger:disabled .ui-icon-button__surface {
+  border-color: #6b3434;
+  background: #392323;
+  color: var(--ui-icon-fg-disabled-danger);
+}
+
+.ui-icon-button--ghost:disabled .ui-icon-button__surface {
+  border-color: transparent;
+  background: transparent;
+  color: var(--ui-icon-fg-disabled);
+}
+
+.ui-icon-button--overlay:disabled .ui-icon-button__surface {
+  border-color: rgba(255, 255, 255, 0.16);
+  background: rgba(4, 8, 7, 0.4);
+  color: rgba(255, 255, 255, 0.62);
+}
+
 .ui-icon-button.is-active .ui-icon-button__surface {
-  border-color: rgba(32, 198, 168, 0.75);
+  border-color: var(--ui-icon-accent-border);
   background: var(--accent-soft);
   color: var(--accent);
-  box-shadow: 0 0 0 1px rgba(32, 198, 168, 0.16), 0 8px 22px rgba(8, 92, 78, 0.24);
+  box-shadow:
+    0 0 0 1px var(--ui-icon-accent-glow),
+    0 8px 22px var(--ui-icon-accent-shadow);
+}
+
+/* 选中态必须压过通用 hover / ghost hover，否则悬停当前项时主题色会消失 */
+.ui-icon-button.is-active:hover:not(:disabled) .ui-icon-button__surface {
+  border-color: var(--accent);
+  background: #0a332c;
+  color: var(--accent);
+  box-shadow:
+    0 0 0 1px var(--ui-icon-accent-glow),
+    0 10px 26px var(--ui-icon-accent-shadow);
+}
+
+.ui-icon-button.is-active.is-busy .ui-icon-button__surface {
+  border-color: var(--ui-icon-accent-border);
+  background: var(--accent-soft);
 }
 
 .ui-icon-button--primary .ui-icon-button__surface {
   border-color: var(--accent-strong);
   background: linear-gradient(160deg, #35dcbd, var(--accent));
   color: #04110d;
-  box-shadow: 0 8px 22px rgba(32, 198, 168, 0.24);
+  box-shadow: 0 8px 22px var(--ui-icon-accent-glow);
 }
 
 .ui-icon-button--primary:hover:not(:disabled) .ui-icon-button__surface {
@@ -165,7 +240,7 @@
   min-width: 18px;
   height: 18px;
   padding: 0 5px;
-  border: 2px solid #080a0a;
+  border: 2px solid var(--ui-icon-badge-ring);
   border-radius: 999px;
   background: var(--accent);
   color: #04110d;
@@ -190,12 +265,13 @@
 }
 
 .ui-icon-button__glyph.is-pulsing {
-  animation: ui-icon-button-pop 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation: ui-icon-button-pop 0.3s var(--ui-icon-ease-out);
+  will-change: transform;
 }
 
 @keyframes ui-icon-button-ripple {
   0% {
-    opacity: 0.32;
+    opacity: var(--ui-icon-ripple-opacity);
     transform: translate(-50%, -50%) scale(0.2);
   }
   100% {
@@ -218,18 +294,19 @@
 
 .ui-icon-button-tooltip {
   position: fixed;
-  z-index: 1200;
+  z-index: var(--ui-icon-z-tooltip);
   display: grid;
   gap: 3px;
   width: max-content;
-  max-width: 300px;
+  max-width: var(--ui-icon-tooltip-max-width);
   padding: 9px 12px 10px;
   border: 1px solid var(--line-strong);
   border-radius: 10px;
-  background: #0c100f;
+  background: var(--ui-icon-tooltip-bg);
   color: var(--text);
   box-shadow: 0 18px 44px rgba(0, 0, 0, 0.6);
   pointer-events: none;
+  transform: translateX(-50%);
   animation: ui-icon-button-tooltip-in 0.14s ease-out;
 }
 
@@ -246,25 +323,23 @@
   line-height: 1.5;
 }
 
+.ui-icon-button-tooltip strong::after {
+  content: "：";
+  color: var(--muted);
+  font-weight: 500;
+}
+
 .ui-icon-button-tooltip::after {
   content: "";
   position: absolute;
-  left: 50%;
+  left: calc(50% + var(--arrow-offset, 0px));
   bottom: -5px;
   width: 8px;
   height: 8px;
   border-right: 1px solid var(--line-strong);
   border-bottom: 1px solid var(--line-strong);
-  background: #0c100f;
+  background: var(--ui-icon-tooltip-bg);
   transform: translateX(-50%) rotate(45deg);
-}
-
-.ui-icon-button-tooltip.is-above {
-  transform: translate(-50%, -100%);
-}
-
-.ui-icon-button-tooltip.is-below {
-  transform: translate(-50%, 0);
 }
 
 .ui-icon-button-tooltip.is-below::after {
@@ -287,49 +362,7 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .ui-icon-button__surface,
-  .ui-icon-button__glyph,
-  .ui-icon-button__ripple,
-  .ui-icon-button-tooltip {
-    transition: none !important;
-    animation: none !important;
-  }
-}
-
-.ui-icon-button--primary:disabled .ui-icon-button__surface {
-  border-color: var(--line);
-  background: #202524;
-  color: var(--muted);
-  box-shadow: none;
-}
-
-.ui-icon-button--danger:disabled .ui-icon-button__surface {
-  border-color: var(--line);
-  background: #202524;
-  color: var(--muted);
-}
-
-.ui-icon-button:active:not(:disabled) .ui-icon-button__surface {
-  box-shadow: 0 0 0 4px rgba(32, 198, 168, 0.16), 0 2px 8px rgba(0, 0, 0, 0.35);
-}
-
-.ui-icon-button--overlay:active:not(:disabled) .ui-icon-button__surface {
-  box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.18), 0 2px 8px rgba(0, 0, 0, 0.35);
-}
-
-.ui-icon-button__ripple {
-  opacity: 0.3;
-}
-
-.ui-icon-button-tooltip strong::after {
-  content: "：";
-  color: var(--muted);
-  font-weight: 500;
-}
-
-.ui-icon-button.is-busy:disabled {
-  opacity: 1;
+.ui-icon-button.is-busy {
   cursor: progress;
 }
 
@@ -340,5 +373,24 @@
 @keyframes ui-icon-button-spin {
   to {
     transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-icon-button__surface,
+  .ui-icon-button__glyph,
+  .ui-icon-button-tooltip {
+    transition: none !important;
+    animation: none !important;
+  }
+
+  /* 动画被禁用后 onAnimationEnd 不会触发：直接把涟漪从渲染层移除，避免残留圆点 */
+  .ui-icon-button__ripple {
+    display: none;
+    animation: none !important;
+  }
+
+  .ui-icon-button__spinner {
+    animation: none;
   }
 }

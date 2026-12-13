@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { CloudUpload, Save } from "lucide-react";
 import { IconButton } from "../../ui/IconButton";
+import { ACTION_COPY } from "../../ui/actions";
 import { describeActiveModel, loadModels, persistModels, upsertModel } from "../modelConfig";
 import type { AiModel } from "../types";
 
@@ -175,15 +176,16 @@ export function AiModelSettings(props: AiModelSettingsProps) {
       <div className="dialog-actions start">
         <IconButton
           icon={Save}
-          label="保存云模型"
-          description="保存 OpenAI 兼容端点配置，仍需场景允许云并在每次上传前确认"
+          label={ACTION_COPY.aiSaveModel.label}
+          description={ACTION_COPY.aiSaveModel.description}
           tone="primary"
+          disabled={props.testing}
           onClick={save}
         />
         <IconButton
           icon={CloudUpload}
-          label="测试云端"
-          description="用最新真机画面测试云端连通性，会先请求本次上传授权"
+          label={ACTION_COPY.aiTestCloud.label}
+          description={ACTION_COPY.aiTestCloud.description}
           busy={props.testing}
           disabled={!cloud?.enabled}
           onClick={() => props.onTestCloud?.(cloud?.id ?? form.id.trim())}

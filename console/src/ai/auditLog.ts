@@ -80,6 +80,20 @@ export class AiAuditLog {
     return this.costs.filter((r) => r.modelId === modelId).reduce((sum, r) => sum + r.cny, 0);
   }
 
+  /** 本月某模型已花费（预算守卫的真实账本，替代会随配置解析丢失的 model.budget.usedCny）。 */
+  spentThisMonth(modelId: string, at = this.now()): number {
+    const date = new Date(at);
+    const year = date.getFullYear();
+    const month = date.getMonth();
+    return this.costs
+      .filter((record) => {
+        if (record.modelId !== modelId) return false;
+        const d = new Date(record.at);
+        return d.getFullYear() === year && d.getMonth() === month;
+      })
+      .reduce((sum, record) => sum + record.cny, 0);
+  }
+
   /** 保留期裁剪：AI 审计默认保留更久（90 天），但不得无限增长。 */
   prune(retainDays = 90, at = this.now()): number {
     const cutoff = at - retainDays * 24 * 3600 * 1000;

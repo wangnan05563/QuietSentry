@@ -92,3 +92,11 @@ docs/evidence/**/rerun-*.csv
 
 # 渲染/生成类证据的中间草稿（最终 img-* 交付件才入库）
 docs/evidence/**/draft/
+
+# ---------- 长稳运行产物 ----------
+# 测试运行中持续追加的采样/日志/pid：属过程件，结论另写 report-*.md；
+# 已归档入库的 attempt1 / smoke 等历史文件不受影响（ignore 不回溯已跟踪文件）
+docs/evidence/**/soak-24h.csv
+docs/evidence/**/soak-24h.log
+docs/evidence/**/soak-24h.pid
+docs/evidence/**/soak-*.pid

@@ -31,6 +31,8 @@ export interface PipelineOutcome {
   notify?: boolean;
   severity?: Severity;
   reason?: string;
+  /** 结果可用但质量可疑（empty_labels / unknown_labels）。 */
+  flags?: string[];
 }
 
 export interface QueuedEvent {
@@ -119,33 +121,38 @@ export class AiPipeline {
    * 逐条处理队列；`shouldContinue` 为假时（隐私暂停/关闭）在两条事件之间停下，
    * 剩余事件保留在队列里，由 `discard` 显式清理并审计。
    */
-  async drain(shouldContinue: () => boolean = () => true): Promise<PipelineOutcome[]> {
+  async drain(shouldContinue: () => boolean = () => true, signal?: AbortSignal): Promise<PipelineOutcome[]> {
     const outcomes: PipelineOutcome[] = [];
-    while (this.queue.length && shouldContinue()) {
+    while (this.queue.length && shouldContinue() && !signal?.aborted) {
       const entry = this.queue.shift()!;
-      outcomes.push(await this.process(entry));
+      outcomes.push(await this.process(entry, signal));
     }
     return outcomes;
   }
 
   /** 只处理队首一条；AI Runtime 用它在每条事件之间插入云上传授权。 */
-  async drainOne(shouldContinue: () => boolean = () => true): Promise<PipelineOutcome[]> {
-    if (!this.queue.length || !shouldContinue()) return [];
+  async drainOne(shouldContinue: () => boolean = () => true, signal?: AbortSignal): Promise<PipelineOutcome[]> {
+    if (!this.queue.length || !shouldContinue() || signal?.aborted) return [];
     const entry = this.queue.shift()!;
-    return [await this.process(entry)];
+    return [await this.process(entry, signal)];
   }
 
   /**
    * 并发处理队首最多 `limit` 条（默认上限 2）。调用方必须保证这些事件都无需逐次授权，
    * 否则会绕过云上传确认；隐私模式下 Runtime 只用 limit=1。
+   * `signal` 会透传到模型调用，暂停/关闭/卸载时可立刻中断在途的云端上传。
    */
-  async drainBatch(limit: number, shouldContinue: () => boolean = () => true): Promise<PipelineOutcome[]> {
+  async drainBatch(
+    limit: number,
+    shouldContinue: () => boolean = () => true,
+    signal?: AbortSignal,
+  ): Promise<PipelineOutcome[]> {
     const batch: QueuedEvent[] = [];
-    while (batch.length < Math.max(1, limit) && this.queue.length && shouldContinue()) {
+    while (batch.length < Math.max(1, limit) && this.queue.length && shouldContinue() && !signal?.aborted) {
       batch.push(this.queue.shift()!);
     }
     if (!batch.length) return [];
-    return Promise.all(batch.map((entry) => this.process(entry)));
+    return Promise.all(batch.map((entry) => this.process(entry, signal)));
   }
 
   /** AI 关闭/隐私暂停时丢弃未开始的任务；调用方已保证不会读取新帧。 */
@@ -162,8 +169,9 @@ export class AiPipeline {
     return dropped;
   }
 
-  private async process(entry: QueuedEvent): Promise<PipelineOutcome> {
+  private async process(entry: QueuedEvent, signal?: AbortSignal): Promise<PipelineOutcome> {
     const { event, scene } = entry;
+    if (signal?.aborted) return { eventId: event.eventId, status: "skipped", reason: "cancelled" };
     const plan = planFrames(event, scene);
     const urls = this.deps.frameUrls?.(event, plan) ?? (event.snapshotDataUrl ? plan.frames.map(() => event.snapshotDataUrl!) : []);
     if (!urls.length) {
@@ -179,7 +187,7 @@ export class AiPipeline {
     }
 
     try {
-      const review = await this.deps.engine.review({ scene, event, frames: plan.frames, imageUrls: urls });
+      const review = await this.deps.engine.review({ scene, event, frames: plan.frames, imageUrls: urls, signal });
       this.deps.audit.recordCost(review.modelId, review.costCny, this.now());
       const validation = validateObservation({
         raw: review.raw,
@@ -206,6 +214,18 @@ export class AiPipeline {
 
       const stored = this.deps.store.add(validation.observation);
       const decision = this.deps.alerts.decide(stored, scene);
+      if (validation.flags?.length) {
+        // 结果可用但质量可疑：单独审计，便于 UI/长稳按标记统计，不当作失败。
+        this.deps.audit.append({
+          actor: "system",
+          action: "ai.observe.quality",
+          sceneId: scene.sceneId,
+          modelId: stored.modelId,
+          result: "ok",
+          errorCode: validation.flags.join(","),
+          detail: `${event.eventId}: ${stored.summary}（${validation.flags.join(",")}）`,
+        });
+      }
       this.deps.audit.append({
         actor: "system",
         action: "ai.observe",
@@ -220,9 +240,22 @@ export class AiPipeline {
         observation: stored,
         notify: decision.notify,
         severity: stored.severity,
+        flags: validation.flags,
       };
     } catch (error) {
       const code = (error as { code?: string }).code ?? "unknown";
+      if (code === "cancelled") {
+        // 用户暂停/关闭/卸载导致的中断不是失败：不触发降级，也不计入失败率。
+        this.deps.audit.append({
+          actor: "system",
+          action: "ai.observe",
+          sceneId: scene.sceneId,
+          result: "blocked",
+          errorCode: code,
+          detail: `${event.eventId}: 调用被取消`,
+        });
+        return { eventId: event.eventId, status: "skipped", reason: code };
+      }
       this.deps.audit.append({
         actor: "system",
         action: "ai.observe",

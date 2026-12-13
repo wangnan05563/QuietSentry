@@ -89,8 +89,11 @@ describe("模型路由", () => {
   });
 });
 
-function jsonResponse(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+function jsonResponse(body: unknown, status = 200, extraHeaders: Record<string, string> = {}) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json", ...extraHeaders },
+  });
 }
 
 const okBody = {
@@ -119,13 +122,44 @@ describe("模型调用", () => {
     expect(result.attempts).toBe(2);
   });
 
-  it("HTTP 401 不重试", async () => {
+  it("HTTP 401 归为授权失败且不重试", async () => {
     const fetchImpl = vi.fn().mockResolvedValue(jsonResponse({}, 401));
     const gateway = new ModelGateway([model()], { fetchImpl: fetchImpl as unknown as typeof fetch });
     await expect(gateway.complete(model(), { system: "s", user: "u", json: true })).rejects.toMatchObject({
-      code: "http",
+      code: "unauthorized",
       status: 401,
     });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it("HTTP 400 归为请求错误，不重试", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(jsonResponse({}, 400));
+    const gateway = new ModelGateway([model()], { fetchImpl: fetchImpl as unknown as typeof fetch });
+    await expect(gateway.complete(model(), { system: "s", user: "u", json: true })).rejects.toMatchObject({
+      code: "http_client",
+      status: 400,
+    });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it("429 的 Retry-After 作为退避下限", async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({}, 429, { "retry-after": "1" }))
+      .mockResolvedValueOnce(jsonResponse(okBody));
+    const gateway = new ModelGateway([model()], { fetchImpl: fetchImpl as unknown as typeof fetch });
+    const started = Date.now();
+    const result = await gateway.complete(model(), { system: "s", user: "u", json: true }, { retryDelayMs: 1 });
+    expect(result.attempts).toBe(2);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(900);
+  });
+
+  it("总预算耗尽后不再重试", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(jsonResponse({}, 500));
+    const gateway = new ModelGateway([model()], { fetchImpl: fetchImpl as unknown as typeof fetch });
+    await expect(
+      gateway.complete(model(), { system: "s", user: "u", json: true }, { retryDelayMs: 1_000, deadlineMs: 10 }),
+    ).rejects.toMatchObject({ code: "timeout" });
     expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 
@@ -152,7 +186,11 @@ describe("模型调用", () => {
     });
     const gateway = new ModelGateway([model()], { fetchImpl: fetchImpl as unknown as typeof fetch });
     await expect(
-      gateway.complete(model(), { system: "s", user: "u", json: true }, { timeoutMsOverride: 20, maxRetries: 1 }),
+      gateway.complete(
+        model(),
+        { system: "s", user: "u", json: true },
+        { timeoutMsOverride: 20, maxRetries: 1, retryDelayMs: 0, deadlineMs: 1_000 },
+      ),
     ).rejects.toMatchObject({ code: "timeout" });
     expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
@@ -163,6 +201,34 @@ describe("模型调用", () => {
     const gateway = new ModelGateway([poor], { fetchImpl: fetchImpl as unknown as typeof fetch });
     await expect(gateway.complete(poor, { system: "s", user: "u" })).rejects.toMatchObject({ code: "budget" });
     expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("外部账本优先于 model.budget.usedCny（配置对象每次解析都是新副本）", async () => {
+    const fetchImpl = vi.fn();
+    const cloud = model({
+      id: "cloud-a",
+      privacy: "cloud",
+      baseUrl: "https://api.example.com/v1",
+      pricePer1kCny: 1,
+      budget: { monthlyCny: 1, usedCny: 0 },
+    });
+    let spent = 1;
+    const gateway = new ModelGateway([cloud], {
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      budgetUsageCny: () => spent,
+    });
+    await expect(gateway.complete(cloud, { system: "s", user: "u" })).rejects.toMatchObject({ code: "budget" });
+    expect(fetchImpl).not.toHaveBeenCalled();
+
+    spent = 0;
+    const okGateway = new ModelGateway([cloud], {
+      fetchImpl: vi.fn().mockResolvedValue(jsonResponse(okBody)) as unknown as typeof fetch,
+      budgetUsageCny: () => spent,
+    });
+    const result = await okGateway.complete(cloud, { system: "s", user: "u", json: true });
+    expect(result.json).toBeTruthy();
+    // 有外部账本时不再就地累加，避免与审计台账重复计数。
+    expect(cloud.budget?.usedCny).toBe(0);
   });
 
   it("未注入 fetch 时以 Window 为 this 调用，避免 Illegal invocation", async () => {

@@ -81,6 +81,7 @@ describe("结果校验", () => {
     expect(result.observation?.uncertain).toBe(true);
     expect(result.observation?.severity).toBe("info");
     expect(result.observation?.labels).toEqual([]);
+    expect(result.flags).toEqual(["empty_labels"]);
   });
 
   it("高置信度但无标签 → uncertain，不因模型自相矛盾丢弃观察", () => {
@@ -89,6 +90,19 @@ describe("结果校验", () => {
     expect(result.observation?.uncertain).toBe(true);
     expect(result.observation?.severity).toBe("info");
     expect(result.observation?.labels).toEqual([]);
+    expect(result.flags).toEqual(["empty_labels"]);
+  });
+
+  it("词表外的标签标记 unknown_labels；全都不认识时按无标签处理", () => {
+    const partial = validateObservation(input({ ...valid, labels: ["baby_awake", "有人在门口"], confidence: 0.92 }));
+    expect(partial.ok).toBe(true);
+    expect(partial.flags).toEqual(["unknown_labels"]);
+    expect(partial.observation?.uncertain).toBe(false);
+
+    const allUnknown = validateObservation(input({ ...valid, labels: ["有人在门口"], confidence: 0.92 }));
+    expect(allUnknown.observation?.uncertain).toBe(true);
+    expect(allUnknown.observation?.severity).toBe("info");
+    expect(allUnknown.flags).toEqual(["unknown_labels"]);
   });
 
   it("字段边界：summary 超长、labels 超量、confidence 越界", () => {
