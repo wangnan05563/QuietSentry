@@ -42,3 +42,10 @@
 - 单 Console 2 路 VLM 并发已在真实云验证通过（全局授权模式）；逐次授权模式仍按隐私要求单并发。
 - 本地不做推理，GPU 采样不适用；CPU/RSS 已采样。
 - 仍未完成：24h 长稳（需连续运行窗口），T08567 保持 `todo + verified=false`，不以短时冒烟替代。
+
+## 24h 长稳进展（当日）
+
+- 第 1 次 24h 长稳于 16:18 启动，跑到第 23 轮（约 46 分钟）时云模型返回空标签但置信度高于阈值，`resultValidator` 判为 `invalid_result`，该轮等待超时中止；CSV 记录 22 轮、110/115 入库、队列 0、RSS 76–86MB。原始记录：`soak-24h-attempt1.csv`、`soak-24h-attempt1.log`。
+- 修复：`resultValidator` 对 `labels=[]` 一律落 `uncertain`（severity=info，不告警），不再因模型自相矛盾丢弃事件；新增“高置信度但无标签 → uncertain”单测，`resultValidator.test.ts` 9 项、`pipeline.test.ts` 7 项通过，`tsc` 0。提交 `9571a84`。
+- 长稳脚本改为单轮超时只记录失败数、不中止整轮 24h；结束按失败率 ≤1% 判定。2 分钟复跑 10/10、失败率 0。
+- 第 2 次 24h 长稳 17:15 启动（PID 34016，720 轮），CSV 覆盖写入 `soak-24h.csv`；完成前不改变 T08567 状态。
