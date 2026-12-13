@@ -235,7 +235,7 @@
 | 检查 | 结果 |
 | --- | --- |
 | `npx tsc --noEmit` / `tsc -b` | 通过，0 错误 |
-| `npm run build` | 通过；1663 modules，`dist/assets/index-*.js` 392.77 kB（gzip 129.64 kB） |
+| `npm run build` | 通过；1664 modules，`dist/assets/index-*.js` 392.86 kB（gzip 129.67 kB） |
 | `npm test -- --run` | 当前工作区 **52 个文件通过 / 3 个跳过；342 项通过 / 4 项跳过**（含未提交的 T08567 改动；本提交只含 T08729 文件） |
 | `IconButton.test.tsx` | 7 项通过：名称/描述分离、提示、点击与禁用、busy、主键与键盘涟漪、reduce-motion 无涟漪、ref 转发 |
 | `ai/ui/ui.test.tsx` | 22 项通过，文字型按钮改为 `sr-only` 后仍可按 `aria-label` 定位 |
@@ -290,7 +290,7 @@
 
 ### 复验结果
 
-- `npx tsc --noEmit` 与 `npm run build`（`tsc -b && vite build`）通过，1663 modules，产物 `392.77 kB`（gzip `129.64 kB`）。
+- `npx tsc --noEmit` 与 `npm run build`（`tsc -b && vite build`）通过，1664 modules，产物 `392.86 kB`（gzip `129.67 kB`）。
 - `npx vitest run src/ui/IconButton.test.tsx src/ai/ui/ui.test.tsx`：2 文件、29 项通过。
 - 全量 `npm test -- --run`：52 文件通过 / 3 跳过，342 项通过 / 4 项跳过。说明：工作区同时存在 T08567 的未提交改动，本提交不包含这些文件；T08729 提交本身不修改 `ai/*` 运行逻辑。
 - 五张修复截图（`fix-01`…`fix-05`）为本轮真实 Edge 运行画面（1600×1000 / 820×900），非设计稿。
