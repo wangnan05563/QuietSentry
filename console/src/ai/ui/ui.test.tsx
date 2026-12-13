@@ -2,7 +2,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { ReactElement } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AiStateMachine } from "../stateMachine";
 import { AiWorkspace } from "./AiWorkspace";
 import { AiQuickStatus } from "./AiQuickStatus";
@@ -213,6 +213,10 @@ describe("AI 工作区组件", () => {
 });
 
 describe("对话面板", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
   it("证据 chip 可点击打开对应事件", async () => {
     const onSend = vi.fn().mockResolvedValue({ text: "昨天有 1 条宝宝醒来。", refs: ["event:3"] });
     const onOpenRef = vi.fn();
@@ -276,6 +280,41 @@ describe("对话面板", () => {
     expect(container.textContent).toContain("查到一半");
     expect(container.textContent).toContain("输出中断");
     expect(buttonByText(container, "发送").disabled).toBe(true);
+  });
+
+  it("对话记录写入本地，重新挂载后可恢复", async () => {
+    const onSend = vi.fn().mockResolvedValue({ text: "收到", refs: [] });
+    const first = render(<ChatPanel onSend={onSend} />);
+    await act(async () => {
+      buttonByText(first, "现在客厅有人吗").click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(first.querySelectorAll(".ai-bubble")).toHaveLength(3);
+    expect(localStorage.getItem("qs.ai.chat.v1")).toContain("现在客厅有人吗");
+
+    const second = render(<ChatPanel onSend={onSend} />);
+    expect(second.querySelectorAll(".ai-bubble")).toHaveLength(3);
+    expect(second.textContent).toContain("现在客厅有人吗");
+    expect(second.textContent).toContain("收到");
+  });
+
+  it("清除对话只保留问候，并删除本地记录", async () => {
+    const onSend = vi.fn().mockResolvedValue({ text: "收到", refs: [] });
+    const container = render(<ChatPanel onSend={onSend} />);
+    await act(async () => {
+      buttonByText(container, "昨天有哪些事件").click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(container.querySelectorAll(".ai-bubble")).toHaveLength(3);
+
+    act(() => buttonByText(container, "清除对话").click());
+    expect(container.querySelectorAll(".ai-bubble")).toHaveLength(1);
+    const bubbleText = [...container.querySelectorAll(".ai-bubble")].map((item) => item.textContent).join("");
+    expect(bubbleText).toContain("我在。可以问家里的实时情况");
+    expect(bubbleText).not.toContain("昨天有哪些事件");
+    expect(localStorage.getItem("qs.ai.chat.v1")).not.toContain("昨天有哪些事件");
   });
 });
 

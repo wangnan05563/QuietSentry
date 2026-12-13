@@ -188,6 +188,7 @@ type ModalState =
   | { kind: "about" }
   | { kind: "add" }
   | { kind: "pause"; device: Device }
+  | { kind: "remove"; device: Device }
   | { kind: "auth"; device: Device }
   | { kind: "event"; event: SecurityEvent }
   | null;
@@ -1372,7 +1373,7 @@ export default function App() {
                     pushAudit(`设备诊断 · ${device.name}`, "失败", String(error));
                   });
               }}
-              onRemove={removeLocalDevice}
+              onRemove={(device) => setModal({ kind: "remove", device })}
               onAuthorize={(device) => setModal({ kind: "auth", device })}
             />
           )}
@@ -1457,6 +1458,16 @@ export default function App() {
       )}
       {modal?.kind === "pause" && (
         <PauseDialog device={modal.device} onClose={() => setModal(null)} onConfirm={confirmPause} />
+      )}
+      {modal?.kind === "remove" && (
+        <RemoveDeviceDialog
+          device={modal.device}
+          onClose={() => setModal(null)}
+          onConfirm={() => {
+            removeLocalDevice(modal.device);
+            setModal(null);
+          }}
+        />
       )}
       {modal?.kind === "auth" && (
         <AuthorizationDialog device={modal.device} onClose={() => setModal(null)} onRevoke={handleRevokeAuthorization} />
@@ -3017,6 +3028,44 @@ function AuthorizationDialog({
               ))}
             </tbody>
           </table>
+        </div>
+      </div>
+    </ModalFrame>
+  );
+}
+
+function RemoveDeviceDialog({
+  device,
+  onClose,
+  onConfirm,
+}: {
+  device: Device;
+  onClose: () => void;
+  onConfirm: () => void;
+}) {
+  return (
+    <ModalFrame title="移除本机记录" onClose={onClose}>
+      <div className="dialog-body">
+        <p className="device-line">
+          将从本机移除 <strong>{device.name}</strong>（{device.host}:{device.port}）。
+        </p>
+        <div className="notice warn">
+          会删除本机保存的配对令牌与凭据；不会清除设备端授权。移除后需重新配对才能查看该设备，本地事件与快照仍按保留期处理。
+        </div>
+        <div className="dialog-actions">
+          <IconButton
+            icon={X}
+            label="取消"
+            description="保留本机记录与配对凭据"
+            onClick={onClose}
+          />
+          <IconButton
+            icon={Trash2}
+            label="确认移除"
+            description="删除本机记录与配对凭据；设备端授权不受影响"
+            tone="danger"
+            onClick={onConfirm}
+          />
         </div>
       </div>
     </ModalFrame>

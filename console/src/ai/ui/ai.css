@@ -39,6 +39,12 @@
   font-size: 18px;
 }
 
+.ai-chat-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .ai-muted {
   color: var(--muted);
   font-size: 13px;
