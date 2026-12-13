@@ -1,0 +1,126 @@
+(node:42436) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+[1m[7m[36m RUN [39m[27m[22m [36mv2.1.9 [39m[90mD:/code/QuietSentry/console[39m
+
+(node:36068) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:42352) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:41496) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:8744) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:13108) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:17120) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:21348) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:3772) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:40972) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:37748) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:35896) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:27372) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:33368) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:43328) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:20564) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+[90mstdout[2m | src/ai/perf-soak.test.ts[2m > [22m[2mT08567 24h 闀跨ǔ[2m > [22m[2m5 璺憚鍍忓ご杩炵画 1440 鍒嗛挓锛氫簨浠朵笉涓㈠け銆侀槦鍒楀彲瑙併€丷SS 閲囨牱
+[22m[39mT08567_SOAK_TICK={"elapsedMin":0.1,"round":1,"stored":5,"failed":0,"queue":0,"rssMb":81.5,"cpuPercent":1.6}
+
+[90mstdout[2m | src/ai/perf-soak.test.ts[2m > [22m[2mT08567 24h 闀跨ǔ[2m > [22m[2m5 璺憚鍍忓ご杩炵画 1440 鍒嗛挓锛氫簨浠朵笉涓㈠け銆侀槦鍒楀彲瑙併€丷SS 閲囨牱
+[22m[39mT08567_SOAK_TICK={"elapsedMin":2.2,"round":2,"stored":10,"failed":0,"queue":0,"rssMb":76.2,"cpuPercent":0.1}
+
+[90mstdout[2m | src/ai/perf-soak.test.ts[2m > [22m[2mT08567 24h 闀跨ǔ[2m > [22m[2m5 璺憚鍍忓ご杩炵画 1440 鍒嗛挓锛氫簨浠朵笉涓㈠け銆侀槦鍒楀彲瑙併€丷SS 閲囨牱
+[22m[39mT08567_SOAK_TICK={"elapsedMin":4.1,"round":3,"stored":15,"failed":0,"queue":0,"rssMb":77,"cpuPercent":0.1}
+
+[90mstdout[2m | src/ai/perf-soak.test.ts[2m > [22m[2mT08567 24h 闀跨ǔ[2m > [22m[2m5 璺憚鍍忓ご杩炵画 1440 鍒嗛挓锛氫簨浠朵笉涓㈠け銆侀槦鍒楀彲瑙併€丷SS 閲囨牱
+[22m[39mT08567_SOAK_TICK={"elapsedMin":6.2,"round":4,"stored":20,"failed":0,"queue":0,"rssMb":78.2,"cpuPercent":0}
+
+[90mstdout[2m | src/ai/perf-soak.test.ts[2m > [22m[2mT08567 24h 闀跨ǔ[2m > [22m[2m5 璺憚鍍忓ご杩炵画 1440 鍒嗛挓锛氫簨浠朵笉涓㈠け銆侀槦鍒楀彲瑙併€丷SS 閲囨牱
+[22m[39mT08567_SOAK_TICK={"elapsedMin":8.1,"round":5,"stored":25,"failed":0,"queue":0,"rssMb":79.3,"cpuPercent":0}
+
+[90mstdout[2m | src/ai/perf-soak.test.ts[2m > [22m[2mT08567 24h 闀跨ǔ[2m > [22m[2m5 璺憚鍍忓ご杩炵画 1440 鍒嗛挓锛氫簨浠朵笉涓㈠け銆侀槦鍒楀彲瑙併€丷SS 閲囨牱
+[22m[39mT08567_SOAK_TICK={"elapsedMin":10.1,"round":6,"stored":30,"failed":0,"queue":0,"rssMb":80.2,"cpuPercent":0}
+
+[90mstdout[2m | src/ai/perf-soak.test.ts[2m > [22m[2mT08567 24h 闀跨ǔ[2m > [22m[2m5 璺憚鍍忓ご杩炵画 1440 鍒嗛挓锛氫簨浠朵笉涓㈠け銆侀槦鍒楀彲瑙併€丷SS 閲囨牱
+[22m[39mT08567_SOAK_TICK={"elapsedMin":12.1,"round":7,"stored":35,"failed":0,"queue":0,"rssMb":81.3,"cpuPercent":0}
+
+[90mstdout[2m | src/ai/perf-soak.test.ts[2m > [22m[2mT08567 24h 闀跨ǔ[2m > [22m[2m5 璺憚鍍忓ご杩炵画 1440 鍒嗛挓锛氫簨浠朵笉涓㈠け銆侀槦鍒楀彲瑙併€丷SS 閲囨牱
+[22m[39mT08567_SOAK_TICK={"elapsedMin":14.2,"round":8,"stored":40,"failed":0,"queue":0,"rssMb":82.2,"cpuPercent":0}
+
+[90mstdout[2m | src/ai/perf-soak.test.ts[2m > [22m[2mT08567 24h 闀跨ǔ[2m > [22m[2m5 璺憚鍍忓ご杩炵画 1440 鍒嗛挓锛氫簨浠朵笉涓㈠け銆侀槦鍒楀彲瑙併€丷SS 閲囨牱
+[22m[39mT08567_SOAK_TICK={"elapsedMin":16.2,"round":9,"stored":45,"failed":0,"queue":0,"rssMb":81.3,"cpuPercent":0}
+
+[90mstdout[2m | src/ai/perf-soak.test.ts[2m > [22m[2mT08567 24h 闀跨ǔ[2m > [22m[2m5 璺憚鍍忓ご杩炵画 1440 鍒嗛挓锛氫簨浠朵笉涓㈠け銆侀槦鍒楀彲瑙併€丷SS 閲囨牱
+[22m[39mT08567_SOAK_TICK={"elapsedMin":18.3,"round":10,"stored":50,"failed":0,"queue":0,"rssMb":82.2,"cpuPercent":0}
+
+[90mstdout[2m | src/ai/perf-soak.test.ts[2m > [22m[2mT08567 24h 闀跨ǔ[2m > [22m[2m5 璺憚鍍忓ご杩炵画 1440 鍒嗛挓锛氫簨浠朵笉涓㈠け銆侀槦鍒楀彲瑙併€丷SS 閲囨牱
+[22m[39mT08567_SOAK_TICK={"elapsedMin":20.1,"round":11,"stored":55,"failed":0,"queue":0,"rssMb":83,"cpuPercent":0}
+
+[90mstdout[2m | src/ai/perf-soak.test.ts[2m > [22m[2mT08567 24h 闀跨ǔ[2m > [22m[2m5 璺憚鍍忓ご杩炵画 1440 鍒嗛挓锛氫簨浠朵笉涓㈠け銆侀槦鍒楀彲瑙併€丷SS 閲囨牱
+[22m[39mT08567_SOAK_TICK={"elapsedMin":22.1,"round":12,"stored":60,"failed":0,"queue":0,"rssMb":83.7,"cpuPercent":0}
+
+[90mstdout[2m | src/ai/perf-soak.test.ts[2m > [22m[2mT08567 24h 闀跨ǔ[2m > [22m[2m5 璺憚鍍忓ご杩炵画 1440 鍒嗛挓锛氫簨浠朵笉涓㈠け銆侀槦鍒楀彲瑙併€丷SS 閲囨牱
+[22m[39mT08567_SOAK_TICK={"elapsedMin":24.2,"round":13,"stored":65,"failed":0,"queue":0,"rssMb":84.3,"cpuPercent":0}
+
+[90mstdout[2m | src/ai/perf-soak.test.ts[2m > [22m[2mT08567 24h 闀跨ǔ[2m > [22m[2m5 璺憚鍍忓ご杩炵画 1440 鍒嗛挓锛氫簨浠朵笉涓㈠け銆侀槦鍒楀彲瑙併€丷SS 閲囨牱
+[22m[39mT08567_SOAK_TICK={"elapsedMin":26.1,"round":14,"stored":70,"failed":0,"queue":0,"rssMb":84.5,"cpuPercent":0}
+
+[90mstdout[2m | src/ai/perf-soak.test.ts[2m > [22m[2mT08567 24h 闀跨ǔ[2m > [22m[2m5 璺憚鍍忓ご杩炵画 1440 鍒嗛挓锛氫簨浠朵笉涓㈠け銆侀槦鍒楀彲瑙併€丷SS 閲囨牱
+[22m[39mT08567_SOAK_TICK={"elapsedMin":28.1,"round":15,"stored":75,"failed":0,"queue":0,"rssMb":85.5,"cpuPercent":0}
+
+[90mstdout[2m | src/ai/perf-soak.test.ts[2m > [22m[2mT08567 24h 闀跨ǔ[2m > [22m[2m5 璺憚鍍忓ご杩炵画 1440 鍒嗛挓锛氫簨浠朵笉涓㈠け銆侀槦鍒楀彲瑙併€丷SS 閲囨牱
+[22m[39mT08567_SOAK_TICK={"elapsedMin":30.1,"round":16,"stored":80,"failed":0,"queue":0,"rssMb":85.9,"cpuPercent":0}
+
+[90mstdout[2m | src/ai/perf-soak.test.ts[2m > [22m[2mT08567 24h 闀跨ǔ[2m > [22m[2m5 璺憚鍍忓ご杩炵画 1440 鍒嗛挓锛氫簨浠朵笉涓㈠け銆侀槦鍒楀彲瑙併€丷SS 閲囨牱
+[22m[39mT08567_SOAK_TICK={"elapsedMin":32.1,"round":17,"stored":85,"failed":0,"queue":0,"rssMb":84.8,"cpuPercent":0}
+
+[90mstdout[2m | src/ai/perf-soak.test.ts[2m > [22m[2mT08567 24h 闀跨ǔ[2m > [22m[2m5 璺憚鍍忓ご杩炵画 1440 鍒嗛挓锛氫簨浠朵笉涓㈠け銆侀槦鍒楀彲瑙併€丷SS 閲囨牱
+[22m[39mT08567_SOAK_TICK={"elapsedMin":34.1,"round":18,"stored":90,"failed":0,"queue":0,"rssMb":85.1,"cpuPercent":0}
+
+[90mstdout[2m | src/ai/perf-soak.test.ts[2m > [22m[2mT08567 24h 闀跨ǔ[2m > [22m[2m5 璺憚鍍忓ご杩炵画 1440 鍒嗛挓锛氫簨浠朵笉涓㈠け銆侀槦鍒楀彲瑙併€丷SS 閲囨牱
+[22m[39mT08567_SOAK_TICK={"elapsedMin":36.2,"round":19,"stored":95,"failed":0,"queue":0,"rssMb":85.1,"cpuPercent":0}
+
+[90mstdout[2m | src/ai/perf-soak.test.ts[2m > [22m[2mT08567 24h 闀跨ǔ[2m > [22m[2m5 璺憚鍍忓ご杩炵画 1440 鍒嗛挓锛氫簨浠朵笉涓㈠け銆侀槦鍒楀彲瑙併€丷SS 閲囨牱
+[22m[39mT08567_SOAK_TICK={"elapsedMin":38.2,"round":20,"stored":100,"failed":0,"queue":0,"rssMb":85.4,"cpuPercent":0}
+
+[90mstdout[2m | src/ai/perf-soak.test.ts[2m > [22m[2mT08567 24h 闀跨ǔ[2m > [22m[2m5 璺憚鍍忓ご杩炵画 1440 鍒嗛挓锛氫簨浠朵笉涓㈠け銆侀槦鍒楀彲瑙併€丷SS 閲囨牱
+[22m[39mT08567_SOAK_TICK={"elapsedMin":40.2,"round":21,"stored":105,"failed":0,"queue":0,"rssMb":85.4,"cpuPercent":0}
+
+[90mstdout[2m | src/ai/perf-soak.test.ts[2m > [22m[2mT08567 24h 闀跨ǔ[2m > [22m[2m5 璺憚鍍忓ご杩炵画 1440 鍒嗛挓锛氫簨浠朵笉涓㈠け銆侀槦鍒楀彲瑙併€丷SS 閲囨牱
+[22m[39mT08567_SOAK_TICK={"elapsedMin":42.2,"round":22,"stored":110,"failed":0,"queue":0,"rssMb":85.7,"cpuPercent":0}
+
+[90mstdout[2m | src/ai/perf-soak.test.ts[2m > [22m[2mT08567 24h 闀跨ǔ[2m > [22m[2m5 璺憚鍍忓ご杩炵画 1440 鍒嗛挓锛氫簨浠朵笉涓㈠け銆侀槦鍒楀彲瑙併€丷SS 閲囨牱
+[22m[39mT08567_SOAK_AUDIT={"round":23,"queue":3,"audit":[{"actor":"system","action":"ai.observe","sceneId":"soak-door-5","modelId":"cloud-agnes","result":"ok","detail":"soak-21-5: 鐢婚潰妯＄硦涓旀湁寮哄厜骞叉壈锛屽湪闂ㄥ彛鍖哄煙闅愮害鍙浜哄憳韬奖锛屼絾鏃犳硶纭鏄惁涓洪檶鐢熶汉銆傦紙info锛寀ncertain锛?,"id":105,"at":1797152342723},{"actor":"system","action":"ai.observe","sceneId":"soak-door-2","modelId":"cloud-agnes","result":"ok","detail":"soak-22-2: 鐢婚潰妯＄硦锛岀枒浼奸棬鍙ｅ尯鍩熷瓨鍦ㄥ己鍏夊共鎵帮紝鏃犳硶娓呮櫚杈ㄨ浜虹墿闈㈤儴鎴栫壒寰侊紝璇佹嵁涓嶈冻銆傦紙info锛寀ncertain锛?,"id":106,"at":1797152455717},{"actor":"system","action":"ai.observe","sceneId":"soak-door-1","modelId":"cloud-agnes","result":"ok","detail":"soak-22-1: 鐢婚潰妯＄硦锛屽彲瑙侀棬鍙ｅ尯鍩熷己鍏夊強鏆楅儴杞粨锛屾棤娉曡鲸璁ゅ叿浣撲汉鐗╋紝璇佹嵁涓嶈冻銆傦紙info锛寀ncertain锛?,"id":107,"at":1797152456421},{"actor":"system","action":"ai.observe","sceneId":"soak-door-3","modelId":"cloud-agnes","result":"ok","detail":"soak-22-3: 鐢婚潰涓棬鍙ｅ尯鍩熷嚭鐜颁竴鍚嶆繁鑹茶。鐫€浜哄憳锛屽浜庨€嗗厜浣嶇疆锛屽叿浣撻潰閮ㄧ壒寰佷笉鍙銆傦紙urgent锛?,"id":108,"at":1797152457700},{"actor":"system","action":"ai.observe","sceneId":"soak-door-4","modelId":"cloud-agnes","result":"ok","detail":"soak-22-4: 鐢婚潰妯＄硦涓斿姣斿害鏋侀珮锛屾棤娉曡瘑鍒棬鍙ｆ槸鍚︽湁浜虹墿鍑虹幇锛屼粎鑳借鲸璇嗗缓绛戠粨鏋勩€傦紙info锛寀ncertain锛?,"id":109,"at":1797152457766},{"actor":"system","action":"ai.observe","sceneId":"soak-door-5","modelId":"cloud-agnes","result":"ok","detail":"soak-22-5: 鐢婚潰鏄剧ず鏄忔殫涓旀潅涔辩殑瀹ゅ唴鐜锛屾棤娉曡鲸璁ら棬鍙ｄ綅缃垨浜虹墿鐗瑰緛锛岃瘉鎹笉瓒炽€傦紙info锛寀ncertain锛?,"id":110,"at":1797152462917},{"actor":"system","action":"ai.observe","sceneId":"soak-door-2","modelId":"cloud-agnes","result":"failed","errorCode":"invalid_result","detail":"soak-23-2: labels 涓嶈兘涓虹┖","id":111,"at":1797152572731},{"actor":"system","action":"ai.observe","sceneId":"soak-door-1","modelId":"cloud-agnes","result":"ok","detail":"soak-23-1: 鐢婚潰妯＄硦鏄忔殫锛屾棤娉曡鲸璁ら棬鍙ｅ叿浣撲汉鐗╁強鐘舵€侊紝缂轰箯纭闄岀敓浜哄嚭鐜扮殑瑙嗚璇佹嵁銆傦紙info锛寀ncertain锛?,"id":112,"at":1797152574740}]}
+
+ [31m鉂?[39m src/ai/perf-soak.test.ts [2m([22m[2m1 test[22m[2m | [22m[31m1 failed[39m[2m)[22m[33m 2880093[2mms[22m[39m
+[31m   [31m脳[31m T08567 24h 闀跨ǔ[2m > [22m5 璺憚鍍忓ご杩炵画 1440 鍒嗛挓锛氫簨浠朵笉涓㈠け銆侀槦鍒楀彲瑙併€丷SS 閲囨牱[33m 2880092[2mms[22m[31m[39m
+[31m     鈫?绗?23 杞瀵熻秴鏃?[39m
+
+鈳幆鈳幆鈳幆鈳?[1m Failed Tests 1 鈳幆鈳幆鈳幆鈳?[39m
+
+ FAIL  src/ai/perf-soak.test.ts > T08567 24h 闀跨ǔ > 5 璺憚鍍忓ご杩炵画 1440 鍒嗛挓锛氫簨浠朵笉涓㈠け銆侀槦鍒楀彲瑙併€丷SS 閲囨牱
+Error: 绗?23 杞瀵熻秴鏃?[39m
+ 鉂?[22m src/ai/perf-soak.test.ts:126:19
+    124|             failed += expected - observations.length;
+    125|             console.log("T08567_SOAK_AUDIT=" + JSON.stringify({ round,鈥?    126|             throw new Error(`绗?${round} 杞瀵熻秴鏃禶);
+       |                   ^
+    127|           }
+    128| 
+
+鈳幆鈳幆鈳幆鈳幆鈳幆鈳幆鈳幆鈳幆鈳幆鈳幆鈳幆鈳幆[1/1]鈳?[22m
+
+[2m Test Files [22m [1m[31m1 failed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[31m1 failed[39m[22m[90m (1)[39m
+[2m   Start at [22m 16:18:50
+[2m   Duration [22m 2881.88s[2m (transform 143ms, setup 0ms, collect 347ms, tests 2880.09s, environment 0ms, prepare 177ms)[22m
+

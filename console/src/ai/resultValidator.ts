@@ -59,13 +59,13 @@ export function validateObservation(input: ValidateInput): ValidateResult {
   if (typeof confidence !== "number" || Number.isNaN(confidence) || confidence < 0 || confidence > 1) {
     return { ok: false, reason: "confidence 必须是 0..1" };
   }
-  const uncertain = confidence < input.scene.decision.uncertainBelow;
+  let uncertain = confidence < input.scene.decision.uncertainBelow;
 
   const labelsRaw = record.labels;
   if (!Array.isArray(labelsRaw)) return { ok: false, reason: "labels 必须是数组" };
-  // 低置信度时允许没有标签：模型看不清目标时会返回 []，这应落成 uncertain 观察，
-  // 而不是让整条事件失败（PRD §12.3：低光/遮挡/模糊显示 uncertain，不推送 urgent）。
-  if (!labelsRaw.length && !uncertain) return { ok: false, reason: "labels 不能为空" };
+  // 模型看不清目标时会返回 []，但置信度未必同步降到阈值以下。无标签就无法告警，
+  // 统一落成 uncertain 观察，避免整条事件被丢弃（PRD §12.3：低光/遮挡/模糊显示 uncertain）。
+  if (!labelsRaw.length) uncertain = true;
   if (labelsRaw.length > MAX_LABELS) return { ok: false, reason: "labels 超过 6 个" };
   const labels = labelsRaw.map((label) => (typeof label === "string" ? label.trim() : ""));
   if (labels.some((label) => !label)) return { ok: false, reason: "labels 含空值" };
