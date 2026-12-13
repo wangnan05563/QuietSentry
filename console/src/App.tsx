@@ -53,7 +53,7 @@ import { stateAction, stateLabel } from "./crossStatus";
 import { buildDiagnosticBundle } from "./diagnostics";
 import { beginFeedback, endFeedback, markBootInteractive, buildPerformanceReport, installPerformanceBridge, beginEventIngest, endEventIngest } from "./performanceMetrics";
 import { eventInRange, type EventTimeRange } from "./eventFilter";
-import { canExportSnapshot, canPauseCapture, roleCan } from "./domain";
+import { canExportSnapshot, canPauseCapture, managedDeviceCount, roleCan } from "./domain";
 import { clearLegalStatus, readLegalStatus, saveLegalStatus, type LegalStatus } from "./firstRun";
 import {
   Activity,
@@ -788,6 +788,7 @@ export default function App() {
 
   const onlineCount = devices.filter((device) => device.state === "online").length;
   const streamCount = devices.filter((device) => device.state === "online").length;
+  const managedCount = managedDeviceCount(devices);
   const unreadCount = events.filter((event) => !event.read).length;
 
   const aiEvents = useMemo<AiEvent[]>(
@@ -1351,6 +1352,7 @@ export default function App() {
           {view === "devices" && (
             <DevicesPage
               devices={devices}
+              managedCount={managedCount}
               onAdd={() => setModal({ kind: "add" })}
               onView={(device) => {
                 setView("monitor");
@@ -1448,7 +1450,7 @@ export default function App() {
       {modal?.kind === "about" && <AboutDialog onClose={() => setModal(null)} />}
       {modal?.kind === "add" && (
         <AddDeviceDialog
-          canAdd={devices.length < 5}
+          canAdd={managedCount < 5}
           onClose={() => setModal(null)}
           onPaired={async (host, port, fingerprint, code) => {
             await pairDevice(host, port, fingerprint, code);
@@ -2213,6 +2215,7 @@ function EventsPage({
 
 function DevicesPage({
   devices,
+  managedCount,
   onAdd,
   onView,
   onDiagnose,
@@ -2220,6 +2223,7 @@ function DevicesPage({
   onAuthorize,
 }: {
   devices: Device[];
+  managedCount: number;
   onAdd: () => void;
   onView: (device: Device) => void;
   onDiagnose: (device: Device) => void;
@@ -2252,7 +2256,7 @@ function DevicesPage({
             <h2 id="deviceListTitle">已授权设备</h2>
             <p>每台 Android 最多 5 个观看端身份、5 路并发观看</p>
           </div>
-          <span className="badge">{devices.length} / 5</span>
+          <span className="badge">{managedCount} / 5</span>
         </div>
         <div className="discovery-banner">
           <span className="status-dot warn" />

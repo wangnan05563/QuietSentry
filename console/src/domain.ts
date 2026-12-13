@@ -86,3 +86,8 @@ export function quotaPercent(prefs: Preferences): number {
 export function canAddStream(activeStreams: number): boolean {
   return activeStreams < MAX_SIMULTANEOUS_STREAMS;
 }
+
+/** 只统计通过配对纳管的真实设备；演示设备不占 5 台上限。 */
+export function managedDeviceCount(devices: Device[]): number {
+  return devices.filter((device) => device.real).length;
+}

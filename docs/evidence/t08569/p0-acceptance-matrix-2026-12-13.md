@@ -48,4 +48,4 @@ T08569 不能标 `verified=true`。要把任务收口，最小缺口是：150 �
 
 ## 2026-12-13 UI 走查补充
 
-G10 真实 Tauri 窗口走查见 `docs/evidence/t08569/p0-ui-walkthrough-2026-12-13.md`。走查中修复两个 P0 缺口：对话记录本地持久化/一键清除（`ChatPanel.tsx`），移除设备二次确认（`RemoveDeviceDialog`，PRD §10.3）。提交 `c50e5a4`。
+G10 真实 Tauri 窗口走查见 `docs/evidence/t08569/p0-ui-walkthrough-2026-12-13.md`。走查中修复三个 P0 缺口：对话记录本地持久化/一键清除（`ChatPanel.tsx`），移除设备二次确认（`RemoveDeviceDialog`，PRD §10.3），设备 5 台上限只统计 `real=true` 的配对设备（`managedDeviceCount`）。提交 `c50e5a4`；N204 全量回归 `52 passed | 2 skipped` 文件、`326 passed | 2 skipped` 用例。

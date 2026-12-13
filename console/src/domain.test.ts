@@ -7,6 +7,7 @@ import {
   canPauseCapture,
   filterEvents,
   isCachedFrame,
+  managedDeviceCount,
   quotaPercent,
   roleCan,
   validatePairing,
@@ -30,6 +31,13 @@ describe("pairing validation", () => {
 });
 
 describe("device rules", () => {
+  it("counts only paired real devices toward the five-device limit", () => {
+    expect(managedDeviceCount(initialDevices)).toBe(0);
+    expect(
+      managedDeviceCount([...initialDevices, { ...initialDevices[0], id: 100, real: true }]),
+    ).toBe(1);
+  });
+
   it("allows pause only for an online owner", () => {
     expect(canPauseCapture(initialDevices[0])).toBe(true);
     expect(canPauseCapture(initialDevices[2])).toBe(false);
