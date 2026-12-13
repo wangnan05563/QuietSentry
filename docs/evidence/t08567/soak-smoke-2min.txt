@@ -1,0 +1,54 @@
+(node:35028) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:37076) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:13520) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+[1m[7m[36m RUN [39m[27m[22m [36mv2.1.9 [39m[90mD:/code/QuietSentry/console[39m
+
+(node:44020) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:34008) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:36304) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:16808) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:9424) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:13384) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:23024) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:15000) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:37360) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:30892) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:14860) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:37308) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:39868) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:23736) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:34928) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+[90mstdout[2m | src/ai/perf-soak.test.ts[2m > [22m[2mT08567 24h 长稳[2m > [22m[2m5 路摄像头连续 2 分钟：事件不丢失、队列可见、RSS 采样
+[22m[39mT08567_SOAK_TICK={"elapsedMin":0.1,"round":1,"stored":5,"failed":0,"queue":0,"rssMb":79,"cpuPercent":1.1}
+
+ [32m✓[39m src/ai/perf-soak.test.ts [2m([22m[2m1 test[22m[2m)[22m[33m 70547[2mms[22m[39m
+   [33m[2m✓[22m[39m T08567 24h 长稳[2m > [22m5 路摄像头连续 2 分钟：事件不丢失、队列可见、RSS 采样 [33m70546[2mms[22m[39m
+[90mstdout[2m | src/ai/perf-soak.test.ts[2m > [22m[2mT08567 24h 长稳[2m > [22m[2m5 路摄像头连续 2 分钟：事件不丢失、队列可见、RSS 采样
+[22m[39mT08567_SOAK_TICK={"elapsedMin":1.2,"round":2,"stored":10,"failed":0,"queue":0,"rssMb":73.9,"cpuPercent":0.2}
+T08567_SOAK_RESULT={"minutes":2,"rounds":2,"submitted":10,"stored":10,"failed":0,"queueSize":0,"rssMinMb":73.9,"rssMaxMb":79,"rssGrowthMb":5.2,"p50Ms":7090,"p95Ms":10414,"maxMs":10414,"csvPath":"D:\\code\\QuietSentry\\docs\\evidence\\t08567\\soak-smoke-2min.csv"}
+
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m   Start at [22m 16:17:00
+[2m   Duration [22m 72.24s[2m (transform 274ms, setup 0ms, collect 484ms, tests 70.55s, environment 0ms, prepare 560ms)[22m
+
