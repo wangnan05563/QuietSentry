@@ -71,6 +71,8 @@ describe("T08567 真实云 VLM 五路事件性能冒烟", () => {
     const submittedAt = new Map<string, number>();
     const observedAt = new Map<string, number>();
     const rssBefore = process.memoryUsage().rss;
+    const cpuBefore = process.cpuUsage();
+    const wallStart = Date.now();
 
     const runtime = new AiRuntime({
       machine,
@@ -116,6 +118,8 @@ describe("T08567 真实云 VLM 五路事件性能冒烟", () => {
       const latencies = observations.map((observation) =>
         (observedAt.get(observation.eventId) ?? 0) - (submittedAt.get(observation.eventId) ?? 0),
       );
+      const wallMs = Date.now() - wallStart;
+      const cpu = process.cpuUsage(cpuBefore);
       const result = {
         modelId: model.id,
         cameras: CAMERAS.length,
@@ -128,6 +132,10 @@ describe("T08567 真实云 VLM 五路事件性能冒烟", () => {
         minMs: Math.min(...latencies),
         rssBefore,
         rssAfter: process.memoryUsage().rss,
+        wallMs,
+        cpuUserMs: Math.round(cpu.user / 1000),
+        cpuSystemMs: Math.round(cpu.system / 1000),
+        cpuPercent: Number((((cpu.user + cpu.system) / 1000 / wallMs) * 100).toFixed(1)),
         latencySamples: latencies,
         // 云 P95 预算 12s（PRD §11）。单次冒烟会受云侧波动影响，只记录不硬断言，
         // 避免把性能观测变成不稳定的 CI 门槛；是否达标由验收报告判定。
@@ -144,6 +152,80 @@ describe("T08567 真实云 VLM 五路事件性能冒烟", () => {
       expect(result.queueSize).toBe(0);
       expect(result.p95Ms).toBeGreaterThan(0);
       expect(observations.every((observation) => observation.modelId === model.id)).toBe(true);
+      expect(observations.every((observation) => observation.state === "stored")).toBe(true);
+    } finally {
+      runtime.dispose();
+    }
+  }, 180_000);
+
+  it.skipIf(!apiKey)("单 Console 2 路 VLM 并发：2 台摄像头 × 3 轮全部入库", async () => {
+    const cameras = [1, 2];
+    const scenes = cameras.map(scene);
+    const machine = new AiStateMachine();
+    const observations: Observation[] = [];
+    const submittedAt = new Map<string, number>();
+    const observedAt = new Map<string, number>();
+    const rssBefore = process.memoryUsage().rss;
+    const cpuBefore = process.cpuUsage();
+    const wallStart = Date.now();
+
+    const runtime = new AiRuntime({
+      machine,
+      models: () => [model],
+      scenes: () => scenes,
+      apiKey: async () => apiKey,
+      autoApproveCloud: true,
+      maxConcurrency: 2,
+      autoTick: false,
+      onObservation: (observation) => {
+        observations.push(observation);
+        observedAt.set(observation.eventId, Date.now());
+      },
+    });
+
+    try {
+      expect(machine.enable()).toBe(true);
+      expect(machine.healthOk()).toBe(true);
+
+      for (let round = 1; round <= ROUNDS; round += 1) {
+        const expected = round * cameras.length;
+        for (const camera of cameras) {
+          const item = { ...event(camera, round), eventId: `conc-${round}-${camera}` };
+          submittedAt.set(item.eventId, Date.now());
+          expect(runtime.submit(item).accepted).toBe(true);
+        }
+        await waitFor(() => observations.length >= expected, 90_000);
+      }
+
+      const latencies = observations.map((observation) =>
+        (observedAt.get(observation.eventId) ?? 0) - (submittedAt.get(observation.eventId) ?? 0),
+      );
+      const wallMs = Date.now() - wallStart;
+      const cpu = process.cpuUsage(cpuBefore);
+      const result = {
+        modelId: model.id,
+        concurrency: 2,
+        cameras: cameras.length,
+        rounds: ROUNDS,
+        stored: observations.length,
+        queueSize: runtime.queueSize(),
+        p50Ms: percentile(latencies, 50),
+        p95Ms: percentile(latencies, 95),
+        maxMs: Math.max(...latencies),
+        wallMs,
+        cpuUserMs: Math.round(cpu.user / 1000),
+        cpuSystemMs: Math.round(cpu.system / 1000),
+        cpuPercent: Number((((cpu.user + cpu.system) / 1000 / wallMs) * 100).toFixed(1)),
+        rssBefore,
+        rssAfter: process.memoryUsage().rss,
+        latencySamples: latencies,
+        p95BudgetMs: 12_000,
+        p95BudgetOk: percentile(latencies, 95) <= 12_000,
+      };
+      console.log("T08567_CONCURRENCY_RESULT=" + JSON.stringify(result));
+
+      expect(observations.length).toBe(cameras.length * ROUNDS);
+      expect(result.queueSize).toBe(0);
       expect(observations.every((observation) => observation.state === "stored")).toBe(true);
     } finally {
       runtime.dispose();

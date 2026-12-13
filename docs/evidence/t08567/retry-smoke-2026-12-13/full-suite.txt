@@ -1,0 +1,69 @@
+
+[1m[7m[36m RUN [39m[27m[22m [36mv2.1.9 [39m[90mD:/code/QuietSentry/console[39m
+
+ [32m✓[39m src/ai/modelGateway.test.ts [2m([22m[2m15 tests[22m[2m)[22m[33m 918[2mms[22m[39m
+   [33m[2m✓[22m[39m 模型调用[2m > [22m超时按本地 20s 中断并重试 [33m314[2mms[22m[39m
+ [2m[90m↓[39m[22m src/ai/perf-live.test.ts [2m([22m[2m2 tests[22m[2m | [22m[33m2 skipped[39m[2m)[22m
+ [32m✓[39m src/ai/aiRuntime.test.ts [2m([22m[2m10 tests[22m[2m)[22m[90m 194[2mms[22m[39m
+ [32m✓[39m src/realDeviceEvents.test.ts [2m([22m[2m15 tests[22m[2m)[22m[90m 23[2mms[22m[39m
+[90mstdout[2m | src/ai/conversation.gold.test.ts[2m > [22m[2m对话金标延迟[2m > [22m[2m本地确定性编排首 token 低于 150ms，且流式拼接完整
+[22m[39mT08565 首 token 延迟：0.2ms，文本 25 字
+
+ [32m✓[39m src/ai/conversation.gold.test.ts [2m([22m[2m21 tests[22m[2m)[22m[90m 33[2mms[22m[39m
+ [32m✓[39m src/ai/workspaceData.test.ts [2m([22m[2m10 tests[22m[2m)[22m[90m 132[2mms[22m[39m
+ [32m✓[39m src/ai/integration.test.ts [2m([22m[2m4 tests[22m[2m)[22m[90m 41[2mms[22m[39m
+ [32m✓[39m src/ai/pipeline.test.ts [2m([22m[2m7 tests[22m[2m)[22m[90m 29[2mms[22m[39m
+ [32m✓[39m src/ai/vlmEngine.test.ts [2m([22m[2m6 tests[22m[2m)[22m[90m 33[2mms[22m[39m
+ [32m✓[39m src/ai/sceneCompiler.test.ts [2m([22m[2m10 tests[22m[2m)[22m[90m 25[2mms[22m[39m
+ [32m✓[39m src/ai/resultValidator.test.ts [2m([22m[2m8 tests[22m[2m)[22m[90m 14[2mms[22m[39m
+ [32m✓[39m src/ai/eventCollector.test.ts [2m([22m[2m7 tests[22m[2m)[22m[90m 12[2mms[22m[39m
+ [32m✓[39m src/ai/keyStore.test.ts [2m([22m[2m9 tests[22m[2m)[22m[90m 15[2mms[22m[39m
+ [32m✓[39m src/ai/stateMachine.test.ts [2m([22m[2m8 tests[22m[2m)[22m[90m 13[2mms[22m[39m
+ [32m✓[39m src/ai/alertPolicy.test.ts [2m([22m[2m6 tests[22m[2m)[22m[90m 12[2mms[22m[39m
+ [32m✓[39m src/ai/conversation.test.ts [2m([22m[2m7 tests[22m[2m)[22m[90m 62[2mms[22m[39m
+ [32m✓[39m src/domain.test.ts [2m([22m[2m10 tests[22m[2m)[22m[90m 15[2mms[22m[39m
+ [2m[90m↓[39m[22m src/ai/cloud-live.test.ts [2m([22m[2m1 test[22m[2m | [22m[33m1 skipped[39m[2m)[22m
+ [32m✓[39m src/ai/frameSelector.test.ts [2m([22m[2m5 tests[22m[2m)[22m[90m 13[2mms[22m[39m
+ [32m✓[39m src/clipPlayer.test.ts [2m([22m[2m6 tests[22m[2m)[22m[90m 13[2mms[22m[39m
+ [32m✓[39m src/ai/goldEval.test.ts [2m([22m[2m6 tests[22m[2m)[22m[90m 11[2mms[22m[39m
+ [32m✓[39m src/ai/sceneStore.test.ts [2m([22m[2m4 tests[22m[2m)[22m[90m 12[2mms[22m[39m
+ [32m✓[39m src/onlineUpdate.test.ts [2m([22m[2m5 tests[22m[2m)[22m[90m 11[2mms[22m[39m
+ [32m✓[39m src/ai/observationStore.test.ts [2m([22m[2m5 tests[22m[2m)[22m[90m 11[2mms[22m[39m
+ [32m✓[39m src/ai/auditLog.test.ts [2m([22m[2m5 tests[22m[2m)[22m[90m 13[2mms[22m[39m
+ [32m✓[39m src/ai/dryRun.test.ts [2m([22m[2m3 tests[22m[2m)[22m[90m 7[2mms[22m[39m
+ [32m✓[39m src/performanceMetrics.test.ts [2m([22m[2m6 tests[22m[2m)[22m[90m 10[2mms[22m[39m
+ [32m✓[39m src/update.test.ts [2m([22m[2m7 tests[22m[2m)[22m[90m 13[2mms[22m[39m
+ [32m✓[39m src/ai/intentRouter.test.ts [2m([22m[2m7 tests[22m[2m)[22m[90m 17[2mms[22m[39m
+ [32m✓[39m src/ai/modelConfig.test.ts [2m([22m[2m4 tests[22m[2m)[22m[90m 11[2mms[22m[39m
+ [32m✓[39m src/pauseStore.test.ts [2m([22m[2m6 tests[22m[2m)[22m[90m 11[2mms[22m[39m
+ [32m✓[39m src/clipStore.test.ts [2m([22m[2m6 tests[22m[2m)[22m[90m 14[2mms[22m[39m
+ [32m✓[39m src/authorization.test.ts [2m([22m[2m6 tests[22m[2m)[22m[90m 14[2mms[22m[39m
+ [32m✓[39m src/bootSplash.test.ts [2m([22m[2m9 tests[22m[2m)[22m[33m 413[2mms[22m[39m
+ [32m✓[39m src/ui/IconButton.test.tsx [2m([22m[2m3 tests[22m[2m)[22m[33m 1081[2mms[22m[39m
+   [33m[2m✓[22m[39m IconButton[2m > [22m悬浮后展示名称与功能两行提示 [33m682[2mms[22m[39m
+ [32m✓[39m src/firstRun.test.ts [2m([22m[2m5 tests[22m[2m)[22m[90m 9[2mms[22m[39m
+ [32m✓[39m src/diagnostics.test.ts [2m([22m[2m4 tests[22m[2m)[22m[90m 10[2mms[22m[39m
+ [32m✓[39m src/ai/cloudTest.test.ts [2m([22m[2m1 test[22m[2m)[22m[90m 19[2mms[22m[39m
+ [32m✓[39m src/exportStore.test.ts [2m([22m[2m3 tests[22m[2m)[22m[90m 8[2mms[22m[39m
+ [32m✓[39m src/ai/ui/ui.test.tsx [2m([22m[2m21 tests[22m[2m)[22m[33m 1972[2mms[22m[39m
+   [33m[2m✓[22m[39m AI 工作区组件[2m > [22m最近判断展示真实观察，叠层引用同一时间 [33m420[2mms[22m[39m
+ [32m✓[39m src/realDeviceStream.test.ts [2m([22m[2m5 tests[22m[2m)[22m[90m 9[2mms[22m[39m
+ [32m✓[39m src/ai/feedback.test.ts [2m([22m[2m2 tests[22m[2m)[22m[90m 7[2mms[22m[39m
+ [32m✓[39m src/ai/injectionGuard.test.ts [2m([22m[2m4 tests[22m[2m)[22m[90m 15[2mms[22m[39m
+ [32m✓[39m src/cacheQuota.test.ts [2m([22m[2m4 tests[22m[2m)[22m[90m 9[2mms[22m[39m
+ [32m✓[39m src/resourceGuard.test.ts [2m([22m[2m4 tests[22m[2m)[22m[90m 9[2mms[22m[39m
+ [32m✓[39m src/eventFilter.test.ts [2m([22m[2m3 tests[22m[2m)[22m[90m 11[2mms[22m[39m
+ [32m✓[39m src/appViewHash.test.ts [2m([22m[2m4 tests[22m[2m)[22m[90m 8[2mms[22m[39m
+ [32m✓[39m src/reconnectStore.test.ts [2m([22m[2m3 tests[22m[2m)[22m[90m 9[2mms[22m[39m
+ [32m✓[39m src/snapshotStore.test.ts [2m([22m[2m3 tests[22m[2m)[22m[90m 12[2mms[22m[39m
+ [32m✓[39m src/streamStore.test.ts [2m([22m[2m3 tests[22m[2m)[22m[90m 7[2mms[22m[39m
+ [32m✓[39m src/privacy.test.ts [2m([22m[2m3 tests[22m[2m)[22m[90m 9[2mms[22m[39m
+ [32m✓[39m src/crossStatus.test.ts [2m([22m[2m4 tests[22m[2m)[22m[90m 8[2mms[22m[39m
+ [32m✓[39m src/notifications.test.ts [2m([22m[2m3 tests[22m[2m)[22m[90m 7[2mms[22m[39m
+ [32m✓[39m src/autostart.test.ts [2m([22m[2m3 tests[22m[2m)[22m[90m 7[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m52 passed[39m[22m[2m | [22m[33m2 skipped[39m[90m (54)[39m
+[2m      Tests [22m [1m[32m328 passed[39m[22m[2m | [22m[33m3 skipped[39m[90m (331)[39m
+[2m   Start at [22m 13:57:56
+[2m   Duration [22m 408.48s[2m (transform 45.61s, setup 0ms, collect 153.78s, tests 5.39s, environment 996.73s, prepare 929.49s)[22m
+

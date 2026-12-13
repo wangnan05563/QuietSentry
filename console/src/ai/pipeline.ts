@@ -135,6 +135,19 @@ export class AiPipeline {
     return [await this.process(entry)];
   }
 
+  /**
+   * 并发处理队首最多 `limit` 条（默认上限 2）。调用方必须保证这些事件都无需逐次授权，
+   * 否则会绕过云上传确认；隐私模式下 Runtime 只用 limit=1。
+   */
+  async drainBatch(limit: number, shouldContinue: () => boolean = () => true): Promise<PipelineOutcome[]> {
+    const batch: QueuedEvent[] = [];
+    while (batch.length < Math.max(1, limit) && this.queue.length && shouldContinue()) {
+      batch.push(this.queue.shift()!);
+    }
+    if (!batch.length) return [];
+    return Promise.all(batch.map((entry) => this.process(entry)));
+  }
+
   /** AI 关闭/隐私暂停时丢弃未开始的任务；调用方已保证不会读取新帧。 */
   discard(reason = "canceled"): number {
     const dropped = this.queue.length;

@@ -45,6 +45,8 @@ export interface AiRuntimeOptions {
   onCloudConsentRequired?: (info: CloudConsentInfo) => void;
   /** 测试/无人值守场景可跳过逐次确认；生产默认关闭。 */
   autoApproveCloud?: boolean;
+  /** 已获全局云授权时的并发路数，默认 2，上限 4；逐次授权场景固定 1。 */
+  maxConcurrency?: number;
   /** 新观察入库（无论是否告警）。 */
   onObservation?: (observation: Observation) => void;
   /** 告警策略判定需要通知。 */
@@ -139,7 +141,8 @@ export class AiRuntime {
     if (this.disposed) return { accepted: false, reason: "disposed" };
     if (!this.options.machine.canReadFrames()) return { accepted: false, reason: "ai_not_ready" };
     const result = this.pipeline.submit(event);
-    if (result.accepted) void this.pump();
+    // 同一轮事件循环内到达的多路事件先入队，再统一开泵，才能按 2 路并发处理。
+    if (result.accepted) queueMicrotask(() => void this.pump());
     return result;
   }
 
@@ -191,6 +194,16 @@ export class AiRuntime {
       this.cloudAllowedOnce ||
       (this.options.cloudAuthorized?.() ?? false)
     );
+  }
+
+  /** 是否有覆盖所有事件的全局云授权；只有这时才能并发处理云事件。 */
+  private globalCloudAuthorized(): boolean {
+    return this.options.autoApproveCloud === true || (this.options.cloudAuthorized?.() ?? false);
+  }
+
+  private concurrency(): number {
+    if (!this.globalCloudAuthorized()) return 1;
+    return Math.min(4, Math.max(1, this.options.maxConcurrency ?? 2));
   }
 
   subscribe(listener: (items: Observation[]) => void): () => void {
@@ -293,7 +306,10 @@ export class AiRuntime {
     };
   }
 
-  /** 单并发排空队列；每条云事件处理前都要过一次逐次授权。 */
+  /**
+   * 排空队列。逐次授权场景单并发（每条云事件前停一次）；已有全局云授权时按
+   * `maxConcurrency`（默认 2 路）并发，满足 T08567 的单 Console 2 路 VLM 要求。
+   */
   private async pump(): Promise<void> {
     if (this.pumping || this.disposed || this.pendingCloud) return;
     if (!this.options.machine.canReadFrames()) return;
@@ -311,8 +327,8 @@ export class AiRuntime {
           break;
         }
         if (machine.phase === "ready") machine.beginAnalysis();
-        const outcomes = await this.pipeline.drainOne(() => machine.canReadFrames());
-        if (model?.privacy === "cloud") this.cloudAllowedOnce = false;
+        const outcomes = await this.pipeline.drainBatch(this.concurrency(), () => machine.canReadFrames());
+        if (this.concurrency() > 1 || model?.privacy === "cloud") this.cloudAllowedOnce = false;
         let failedReason: string | undefined;
         for (const outcome of outcomes) {
           if (outcome.status === "stored" && outcome.observation) {

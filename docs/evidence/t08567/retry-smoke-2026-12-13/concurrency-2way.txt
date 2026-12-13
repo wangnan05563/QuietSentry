@@ -1,0 +1,34 @@
+(node:32564) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:2196) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:11164) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+[1m[7m[36m RUN [39m[27m[22m [36mv2.1.9 [39m[90mD:/code/QuietSentry/console[39m
+
+(node:6520) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:30540) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:28776) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:11720) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:30672) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:20812) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:4484) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ [32m✓[39m src/ai/perf-live.test.ts [2m([22m[2m2 tests[22m[2m | [22m[33m1 skipped[39m[2m)[22m[33m 5766[2mms[22m[39m
+   [33m[2m✓[22m[39m T08567 真实云 VLM 五路事件性能冒烟[2m > [22m单 Console 2 路 VLM 并发：2 台摄像头 × 3 轮全部入库 [33m5763[2mms[22m[39m
+[90mstdout[2m | src/ai/perf-live.test.ts[2m > [22m[2mT08567 真实云 VLM 五路事件性能冒烟[2m > [22m[2m单 Console 2 路 VLM 并发：2 台摄像头 × 3 轮全部入库
+[22m[39mT08567_CONCURRENCY_RESULT={"modelId":"cloud-agnes","concurrency":2,"cameras":2,"rounds":3,"stored":6,"queueSize":0,"p50Ms":1486,"p95Ms":3117,"maxMs":3117,"wallMs":5758,"cpuUserMs":328,"cpuSystemMs":32,"cpuPercent":6.3,"rssBefore":60194816,"rssAfter":65802240,"latencySamples":[3117,3116,1014,1014,1486,1486],"p95BudgetMs":12000,"p95BudgetOk":true}
+
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m1 passed[39m[22m[2m | [22m[33m1 skipped[39m[90m (2)[39m
+[2m   Start at [22m 13:53:25
+[2m   Duration [22m 35.61s[2m (transform 2.05s, setup 0ms, collect 3.65s, tests 5.77s, environment 0ms, prepare 13.76s)[22m
+

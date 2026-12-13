@@ -89,6 +89,7 @@ function runtimeWith(
     onCloudConsentRequired?: (info: CloudConsentInfo) => void;
     apiKey?: (model: AiModel) => Promise<string | undefined>;
     autoApproveCloud?: boolean;
+    maxConcurrency?: number;
     scene?: SceneRule;
   } = {},
 ): { machine: AiStateMachine; runtime: AiRuntime } {
@@ -110,6 +111,7 @@ function runtimeWith(
     onCloudConsentRequired: overrides.onCloudConsentRequired,
     apiKey: overrides.apiKey,
     autoApproveCloud: overrides.autoApproveCloud,
+    maxConcurrency: overrides.maxConcurrency,
   });
   return { machine, runtime };
 }
@@ -277,6 +279,46 @@ describe("AI 值守运行时", () => {
     expect(review).not.toHaveBeenCalled();
     expect(runtime.observations()).toEqual([]);
     expect(runtime.audit.list().some((entry) => entry.action === "ai.cloud.deny")).toBe(true);
+    runtime.dispose();
+  });
+
+  it("全局云授权下单 Console 2 路 VLM 并发", async () => {
+    let inFlight = 0;
+    let maxInFlight = 0;
+    let release: (() => void) | undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const review = vi.fn(async () => {
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await gate;
+      inFlight -= 1;
+      return {
+        modelId: "cloud-agnes",
+        raw: { summary: "门口有人停留", labels: ["stranger"], confidence: 0.9, evidence_indices: [0] },
+        text: "{}",
+        latencyMs: 100,
+        costCny: 0.002,
+      };
+    });
+    const { machine, runtime } = runtimeWith({
+      models: () => [CLOUD_MODEL],
+      scene: cloudScene(),
+      engine: { review },
+      autoApproveCloud: true,
+      maxConcurrency: 2,
+      apiKey: async () => "sk-test-1234567890abcdef",
+    });
+    machine.enable();
+    await waitFor(() => machine.phase === "ready");
+    runtime.submit(event(501));
+    runtime.submit(event(502));
+    await waitFor(() => maxInFlight === 2);
+    release?.();
+    await waitFor(() => runtime.observations().length === 2);
+    expect(review).toHaveBeenCalledTimes(2);
+    expect(runtime.audit.list().some((entry) => entry.action === "ai.cloud.consent")).toBe(false);
     runtime.dispose();
   });
 

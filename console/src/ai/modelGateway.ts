@@ -12,7 +12,7 @@ export type GatewayErrorCode =
 
 /** 网关错误：code 用于审计与降级判断，message 不含密钥/请求头。 */
 export class GatewayError extends Error {
-  constructor(readonly code: GatewayErrorCode, message: string) {
+  constructor(readonly code: GatewayErrorCode, message: string, readonly status?: number) {
     super(message);
     this.name = "GatewayError";
   }
@@ -46,6 +46,8 @@ export interface CompleteOptions {
   signal?: AbortSignal;
   timeoutMsOverride?: number;
   maxRetries?: number;
+  /** 首次重试前的等待；之后按 2 倍退避。默认 250ms。 */
+  retryDelayMs?: number;
 }
 
 export interface CompleteResult {
@@ -59,6 +61,14 @@ export interface CompleteResult {
 
 const LOCAL_TIMEOUT_MS = 20_000;
 const CLOUD_TIMEOUT_MS = 30_000;
+
+/** 只重试可能瞬时恢复的错误；401/403/404 等 4xx 直接失败，避免重复无效调用。 */
+function isRetryable(error: GatewayError): boolean {
+  if (error.code === "timeout" || error.code === "network" || error.code === "invalid_json") return true;
+  if (error.code !== "http") return false;
+  if (error.status === undefined) return true;
+  return error.status === 408 || error.status === 425 || error.status === 429 || error.status >= 500;
+}
 
 /** 本机/局域网地址判断：仅这些地址允许承载 local 模型。 */
 export function isLocalEndpoint(raw: string): boolean {
@@ -225,12 +235,10 @@ export class ModelGateway {
         const gatewayError =
           error instanceof GatewayError ? error : new GatewayError("network", redact(String(error)));
         lastError = gatewayError;
-        const retryable =
-          gatewayError.code === "timeout" ||
-          gatewayError.code === "network" ||
-          gatewayError.code === "http" ||
-          gatewayError.code === "invalid_json";
-        if (!retryable || attempt === maxAttempts || options.signal?.aborted) break;
+        if (!isRetryable(gatewayError) || attempt === maxAttempts || options.signal?.aborted) break;
+        const waitMs = Math.max(0, options.retryDelayMs ?? 250) * 2 ** (attempt - 1);
+        if (waitMs > 0) await new Promise((resolve) => setTimeout(resolve, waitMs));
+        if (options.signal?.aborted) break;
       }
     }
     throw lastError ?? new GatewayError("network", "模型调用失败");
@@ -271,7 +279,7 @@ export class ModelGateway {
       });
 
       if (!response.ok) {
-        throw new GatewayError("http", `模型端点返回 ${response.status}`);
+        throw new GatewayError("http", `模型端点返回 ${response.status}`, response.status);
       }
       const payload = (await response.json()) as {
         choices?: Array<{ message?: { content?: unknown } }>;

@@ -115,8 +115,18 @@ describe("模型调用", () => {
       .mockResolvedValueOnce(jsonResponse({}, 500))
       .mockResolvedValueOnce(jsonResponse(okBody));
     const gateway = new ModelGateway([model()], { fetchImpl: fetchImpl as unknown as typeof fetch });
-    const result = await gateway.complete(model(), { system: "s", user: "u", json: true });
+    const result = await gateway.complete(model(), { system: "s", user: "u", json: true }, { retryDelayMs: 0 });
     expect(result.attempts).toBe(2);
+  });
+
+  it("HTTP 401 不重试", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(jsonResponse({}, 401));
+    const gateway = new ModelGateway([model()], { fetchImpl: fetchImpl as unknown as typeof fetch });
+    await expect(gateway.complete(model(), { system: "s", user: "u", json: true })).rejects.toMatchObject({
+      code: "http",
+      status: 401,
+    });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 
   it("JSON 非法两次则抛 invalid_json", async () => {
