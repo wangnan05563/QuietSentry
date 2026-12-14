@@ -1,5 +1,5 @@
 // @ts-nocheck —— 长稳压测使用 Node fs/process；默认跳过，只有显式设置 SOAK_MINUTES 才运行。
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -15,6 +15,8 @@ const soakMinutes = Number(process.env.SOAK_MINUTES ?? 0);
 const intervalMs = Number(process.env.SOAK_INTERVAL_MS ?? 120_000);
 const csvPath = process.env.SOAK_CSV ?? fileURLToPath(new URL("../../../docs/evidence/t08567/soak-24h.csv", import.meta.url));
 const stallTimeoutMs = Number(process.env.SOAK_STALL_MS ?? Math.max(90_000, intervalMs * 2));
+// 允许指向本地 mock/网关做离线演练；默认仍是线上 agnes。
+const soakBaseUrl = process.env.SOAK_BASE_URL ?? "https://apihub.agnes-ai.com/v1";
 // 模型"恒返回空标签"时入库率仍是 100%，只看失败率会被骗过；这里给一个可配置的质量上限。
 const maxEmptyLabelRate = Number(process.env.SOAK_MAX_EMPTY_LABEL_RATE ?? 0.2);
 
@@ -24,7 +26,7 @@ const CSV_HEADER =
 const model: AiModel = {
   id: "cloud-agnes",
   kind: "vlm",
-  baseUrl: "https://apihub.agnes-ai.com/v1",
+  baseUrl: soakBaseUrl,
   model: "agnes-3.0-flash",
   privacy: "cloud",
   capabilities: { vision: true, tools: false, jsonMode: true, maxImages: 4, contextTokens: 8192 },
@@ -77,8 +79,10 @@ describe("T08567 24h 长稳", () => {
     `5 路摄像头连续 ${soakMinutes} 分钟：事件不丢失、队列可见、空标签可观测、RSS 采样`,
     async () => {
       mkdirSync(dirname(csvPath), { recursive: true });
-      // 新列结构（uncertain/emptyLabels/alerts/cancelled）与历史 10 列文件不兼容，换文件而不是续写半截表。
-      if (!existsSync(csvPath)) writeFileSync(csvPath, CSV_HEADER);
+      // 每次运行都重写表头：计数器（submitted/stored）在进程内从 0 开始，往上次的文件续写
+      // 会让分析脚本读到两段互不相接的累计值，甚至把上一轮的失败/队列峰值算进本轮判定。
+      // 需要保留历史轮次时由调用方换文件名（如 -attempt2.csv），不要续写同一个文件。
+      writeFileSync(csvPath, CSV_HEADER);
 
       const scenes = CAMERAS.map(scene);
       const machine = new AiStateMachine();
@@ -215,6 +219,31 @@ describe("T08567 24h 长稳", () => {
         const uncertain = observations.filter((item) => item.uncertain).length;
         const emptyLabelRate = observations.length ? emptyLabels / observations.length : 0;
         const elapsedMin = (Date.now() - started) / 60_000;
+
+        // 截止后补一行终态：分析脚本只看最后一行的累计值与耗时，
+        // 否则最后一轮之后的收尾窗口不在 CSV 里，短时长演练会被判"未跑满"。
+        const finalRss = process.memoryUsage().rss / 1024 / 1024;
+        const finalCpu = process.cpuUsage(cpuBefore);
+        appendFileSync(
+          csvPath,
+          [
+            elapsedMin.toFixed(1),
+            round,
+            submitted,
+            rejected,
+            counters.stored,
+            lost,
+            uncertain,
+            emptyLabels,
+            alerts,
+            counters.cancelled,
+            runtime.queueSize(),
+            finalRss.toFixed(1),
+            Number((((finalCpu.user + finalCpu.system) / 1000 / (Date.now() - started)) * 100).toFixed(1)),
+            percentile(latencies, 50),
+            percentile(latencies, 95),
+          ].join(",") + "\n",
+        );
 
         const result = {
           minutes: soakMinutes,
