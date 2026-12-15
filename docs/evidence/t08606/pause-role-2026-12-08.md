@@ -10,13 +10,13 @@ Console 设置页原有一条过时提示「设备端仍需补齐『仅 Owner �
 
 ## 代码路径
 
-- `D:\code\otherProjects\QuietSentry\app\src\main\java\com\quietsentry\app\DeviceServer.kt:751-758`
+- `D:\Code\otherProjects\QuietSentry\app\src\main\java\com\quietsentry\app\DeviceServer.kt:751-758`
   - `handlePause` 先 `requireGrant(req, out)` 鉴权；
   - `grant.role != PairingStore.Role.OWNER` 时返回 `403 {"error":"owner_required"}`；
   - 只有 Owner 才继续检查 `CaptureService.isRunning` 并下发 `ACTION_PAUSE`。
-- `D:\code\otherProjects\QuietSentry\app\src\main\java\com\quietsentry\app\PairingStore.kt:186-198`
+- `D:\Code\otherProjects\QuietSentry\app\src\main\java\com\quietsentry\app\PairingStore.kt:186-198`
   - `authenticate(token)` 返回带 `role` 的 Grant；过期令牌先清理再返回 null。
-- `D:\code\otherProjects\QuietSentry\console\src\App.tsx:2083`
+- `D:\Code\otherProjects\QuietSentry\console\src\App.tsx:2083`
   - 过时提示改为「设备端已校验：远程暂停仅 Owner 可发起，Member/Guest 返回 403 owner_required；恢复仍需在 Android 本机确认。」
 
 ## 真机越权复核
@@ -49,5 +49,5 @@ member_check=True
 
 ## 产物
 
-- `D:\code\otherProjects\QuietSentry\docs\evidence\t08606\pause-role-2026-12-08.md`（本文件）
+- `D:\Code\otherProjects\QuietSentry\docs\evidence\t08606\pause-role-2026-12-08.md`（本文件）
 - Console 设置页文案修正：`console\src\App.tsx`

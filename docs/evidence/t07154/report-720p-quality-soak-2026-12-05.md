@@ -67,7 +67,7 @@ Stream[1]: Output
     - `pm disable-user --user 0 com.samsung.aasaservice`
     - `pm disable-user --user 0 com.samsung.android.sm.devicesecurity.tcm`
   - 这是测试环境临时处置，不是产品修复；测试结束需恢复这两个系统包。
-- 另一条 AirMirror 后台测试（`D:\code\otherProjects\AirMirror\.scratch\t07194-live\session.py --label smokeaudio10`）会反复安装/拉起 `io.github.wangnan05563.airmirror.clockprobe` 并抢占前台，已停止该测试进程并卸载两个 AirMirror 包。
+- 另一条 AirMirror 后台测试（`D:\Code\otherProjects\AirMirror\.scratch\t07194-live\session.py --label smokeaudio10`）会反复安装/拉起 `io.github.wangnan05563.airmirror.clockprobe` 并抢占前台，已停止该测试进程并卸载两个 AirMirror 包。
 - 设备存在 **user 0 / Secure Folder user 150**：启动必须带 `--user 0`；对 `am force-stop`/`pm` 的包名操作需先确认当前用户，避免误伤 QuietSentry。
 
 ## 7. 结论

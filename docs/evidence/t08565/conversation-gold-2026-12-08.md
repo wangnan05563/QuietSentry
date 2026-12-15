@@ -18,8 +18,8 @@
 
 ## 修复（绝对路径与改动点）
 
-- `D:\code\otherProjects\QuietSentry\console\src\ai\intentRouter.ts`：场景查询正则增加 `(有哪些|有什么).{0,6}(场景|规则)`，覆盖“现在有哪些场景”。
-- `D:\code\otherProjects\QuietSentry\console\src\ai\conversation.gold.test.ts`：新增 20 条金标 + 首 token 延迟测试。
+- `D:\Code\otherProjects\QuietSentry\console\src\ai\intentRouter.ts`：场景查询正则增加 `(有哪些|有什么).{0,6}(场景|规则)`，覆盖“现在有哪些场景”。
+- `D:\Code\otherProjects\QuietSentry\console\src\ai\conversation.gold.test.ts`：新增 20 条金标 + 首 token 延迟测试。
 
 ## 验证（实测）
 

@@ -20,7 +20,7 @@
 - 运行命令：
 
 ```powershell
-cd D:\code\QuietSentry\console
+cd D:\Code\QuietSentry\console
 $env:AGNES_API_KEY='...'
 $env:HTTPS_PROXY='http://127.0.0.1:10808'
 $env:HTTP_PROXY='http://127.0.0.1:10808'

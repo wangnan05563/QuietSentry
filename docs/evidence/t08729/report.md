@@ -1,7 +1,7 @@
 # T08729 · QuietSentry 三期按钮图标化重构与视觉验证
 
 - 任务：T08729（QuietSentry 三期）
-- 项目：`D:\code\QuietSentry` / `console`（Tauri 2 + React + TypeScript）
+- 项目：`D:\Code\QuietSentry` / `console`（Tauri 2 + React + TypeScript）
 - 验收时间：2026-12-10（初版）、2026-12-14（复审修复）
 - 结论：**完成**。系统操作按钮已统一为“开源图标 + 无可见文字 + 悬浮名称/功能提示 + 点击动效”；初版验收后复审发现选中态被 hover 覆盖、提示钳制偏移、禁用对比度不足等问题，已于 2026-12-14 全量修复并重新截图验证（见第七节）。
 

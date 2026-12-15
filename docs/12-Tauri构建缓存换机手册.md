@@ -52,7 +52,7 @@ Tauri 的 Windows 打包缓存位于：
    - 保留 Tauri 期望的目录层级，不要手工改名 `Bin`、`Plugins`、`Stubs`。
 5. **让 Tauri 重建合并目录**：删除损坏的 `%LOCALAPPDATA%\tauri\NSIS` 合并目录，再执行一次：
    ```powershell
-   cd D:\code\otherProjects\QuietSentry
+   cd D:\Code\otherProjects\QuietSentry
    .\scripts\build-pc.ps1 -SkipPortable
    ```
    Tauri 会把 `nsis-<版本>` 复制/合并为 `NSIS` 并调用 `makensis`。

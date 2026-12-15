@@ -2,7 +2,7 @@
 
 ## 范围与环境
 
-- 审计对象：`D:\code\otherProjects\QuietSentry\console\src\ai` 及 Console 相关调用点。
+- 审计对象：`D:\Code\otherProjects\QuietSentry\console\src\ai` 及 Console 相关调用点。
 - 环境：Windows 11 / Node / Vitest 2.1.9；浏览器实测使用 Vite `http://127.0.0.1:5199` + Edge headless CDP。
 - 未覆盖：Android 端（`com.quietsentry.app`）网络抓包、真实云模型账号、外部渗透测试、真机摄像头链路。
 
@@ -11,7 +11,7 @@
 命令：
 
 ```powershell
-cd D:\code\otherProjects\QuietSentry\console
+cd D:\Code\otherProjects\QuietSentry\console
 npx vitest run src/ai/modelGateway.test.ts src/ai/sceneCompiler.test.ts src/ai/keyStore.test.ts src/ai/auditLog.test.ts src/ai/injectionGuard.test.ts src/ai/intentRouter.test.ts src/ai/conversation.test.ts src/ai/resultValidator.test.ts src/ai/observationStore.test.ts
 ```
 

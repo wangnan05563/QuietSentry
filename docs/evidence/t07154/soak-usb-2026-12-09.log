@@ -1,4 +1,4 @@
-[2026-12-10 00:07:11] start duration=120min interval=30s csv=D:\code\QuietSentry\docs\evidence\t07154\data-soak-usb-720p-2026-12-09.csv
+[2026-12-10 00:07:11] start duration=120min interval=30s csv=D:\Code\QuietSentry\docs\evidence\t07154\data-soak-usb-720p-2026-12-09.csv
 [2026-12-10 00:07:38] sample=1 baseline pid=19063
 [2026-12-10 00:07:53] sample=1 http=200 lat=1069ms mode=guard thermal=0 btemp=345 wake= storage=3607MB live=200/118f/343893B pid=19063 etime=16:44 cw=0 note=
 [2026-12-10 00:08:07] sample=2 http=200 lat=479ms mode=guard thermal=0 btemp=347 wake= storage=3544MB live=/f/B pid=19063 etime=17:14 cw=0 note=

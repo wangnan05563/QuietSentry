@@ -28,7 +28,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\check-build-env.ps1
 ## 本地开发
 
 ```powershell
-cd D:\code\otherProjects\QuietSentry\console
+cd D:\Code\otherProjects\QuietSentry\console
 npm install
 npm run dev
 ```
