@@ -39,12 +39,30 @@ object TalkPlayer {
     private val queue = LinkedBlockingQueue<ByteArray>(MAX_QUEUED_CHUNKS)
 
     /**
-     * 消费线程会阻塞写它，主线程的空闲回收会 stop/release 它。
-     * 不再用 synchronized 保护：一旦消费线程正卡在 WRITE_BLOCKING（单块最长 2 秒），
-     * 主线程等锁就会直接卡住 UI；改用 volatile 交接对象，并发冲突由 runCatching 兜底。
+     * 播放器抽象：把 AudioTrack 的创建/写入/释放收敛到 [Sink]，JVM 单测可注入假实现
+     * 验证“同一路对讲复用同一个播放器”这一回归点（T09024）。
+     */
+    internal interface Sink {
+        /** 返回实际写入字节数，<= 0 视为写入失败 */
+        fun write(pcm: ByteArray): Int
+
+        fun release()
+    }
+
+    /**
+     * 当前这一路对讲使用的播放器。T09024 修复前这里永远为 null：
+     * feed() 调用 create() 后没有把新播放器写回，导致每 0.5 秒新建一个 AudioTrack、
+     * 旧的既不释放也不复用，很快耗尽系统音频客户端名额，表现为按住对话无声。
      */
     @Volatile
-    private var track: AudioTrack? = null
+    private var sink: Sink? = null
+
+    /** 播放器创建与释放的短暂临界区；阻塞写入不在这把锁内，不会把主线程卡在 WRITE_BLOCKING 上 */
+    private val lock = Any()
+
+    /** 供单测注入假播放器；生产环境保持 null，走 AudioTrack 实现 */
+    @Volatile
+    internal var sinkFactory: (() -> Sink?)? = null
 
     /** 服务线程写入、HTTP 线程读取，用 @Volatile 保证“是否在对讲”不会读到过期值 */
     @Volatile
@@ -57,6 +75,7 @@ object TalkPlayer {
 
     @Synchronized
     fun isPlaying(): Boolean = playing
+
     /**
      * 入队并立即返回。返回 false 表示队列已满（对端发送速度超过播放速度）。
      * 入队即把 playing 置位：连续分块的上传不应被重复判定成多次“对讲开始”。
@@ -82,19 +101,51 @@ object TalkPlayer {
 
     private fun feed(pcm: ByteArray): Boolean {
         if (pcm.isEmpty()) return false
-        val player = track ?: create() ?: return false
-        val written = runCatching {
-            player.write(pcm, 0, pcm.size, AudioTrack.WRITE_BLOCKING)
-        }.getOrDefault(-1)
+        val player = acquire() ?: return false
+        val written = runCatching { player.write(pcm) }.getOrDefault(-1)
         if (written <= 0) {
-            releaseInternal()
+            releaseIfCurrent(player)
             return false
         }
-        playing = true
-        // 每收到一块就重置空闲计时：只要对方一直按住说话，播放器就一直开着
-        handler.removeCallbacks(stopWhenIdle)
-        handler.postDelayed(stopWhenIdle, IDLE_STOP_MS)
+        synchronized(lock) {
+            // 写入期间可能已被空闲回收/服务销毁：不能再把 playing 拉回 true
+            if (sink !== player) return true
+            playing = true
+            // 每收到一块就重置空闲计时：只要对方一直按住说话，播放器就一直开着
+            handler.removeCallbacks(stopWhenIdle)
+            handler.postDelayed(stopWhenIdle, IDLE_STOP_MS)
+        }
         return true
+    }
+
+    /**
+     * 取当前播放器；没有才新建并写回 [sink]。
+     * 并发 release 与创建重叠时，只保留先写入的那个，另一个立即释放，避免泄漏第二个 AudioTrack。
+     */
+    private fun acquire(): Sink? {
+        sink?.let { return it }
+        val created = createSink() ?: return null
+        synchronized(lock) {
+            val current = sink
+            if (current == null) {
+                sink = created
+                return created
+            }
+            runCatching { created.release() }
+            return current
+        }
+    }
+
+    private fun releaseIfCurrent(player: Sink) {
+        val current = synchronized(lock) {
+            if (sink === player) {
+                sink = null
+                true
+            } else {
+                false
+            }
+        }
+        if (current) runCatching { player.release() }
     }
 
     fun release() {
@@ -103,44 +154,66 @@ object TalkPlayer {
     }
 
     private fun releaseInternal() {
-        queue.clear()
-        playing = false
-        val player = track ?: return
-        track = null
-        runCatching {
-            player.stop()
-            player.release()
+        val player = synchronized(lock) {
+            queue.clear()
+            playing = false
+            val current = sink
+            sink = null
+            current
         }
+        if (player != null) runCatching { player.release() }
     }
 
-    private fun create(): AudioTrack? = runCatching {
-        val minBuffer = AudioTrack.getMinBufferSize(
-            SAMPLE_RATE,
-            AudioFormat.CHANNEL_OUT_MONO,
-            AudioFormat.ENCODING_PCM_16BIT
-        )
-        // 最小缓冲容易被"写一块、播一块"的节奏打断出杂音，给两倍余量留出抖动空间
-        val bufferSize = maxOf(minBuffer, BYTES_PER_MS * 500)
-        AudioTrack.Builder()
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    // 用 MUSIC 而不是 SYSTEM：警笛误触时用户能立刻从音量键关小
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                    .build()
+    /** 生产实现：新建 AudioTrack 并在初始化成功后开始播放；返回 null 表示设备当前不可用 */
+    private fun createSink(): Sink? {
+        val factory = sinkFactory
+        if (factory != null) return factory()
+        return runCatching {
+            val minBuffer = AudioTrack.getMinBufferSize(
+                SAMPLE_RATE,
+                AudioFormat.CHANNEL_OUT_MONO,
+                AudioFormat.ENCODING_PCM_16BIT
             )
-            .setAudioFormat(
-                AudioFormat.Builder()
-                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                    .setSampleRate(SAMPLE_RATE)
-                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                    .build()
-            )
-            .setTransferMode(AudioTrack.MODE_STREAM)
-            .setBufferSizeInBytes(bufferSize * 2)
-            .build()
-            .also { it.play() }
-    }.getOrNull()
+            if (minBuffer <= 0) return null
+            // 最小缓冲容易被"写一块、播一块"的节奏打断出杂音，给两倍余量留出抖动空间
+            val bufferSize = maxOf(minBuffer, BYTES_PER_MS * 500)
+            val track = AudioTrack.Builder()
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        // 用 MUSIC 而不是 SYSTEM：警笛误触时用户能立刻从音量键关小
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(SAMPLE_RATE)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .build()
+                )
+                .setTransferMode(AudioTrack.MODE_STREAM)
+                .setBufferSizeInBytes(bufferSize * 2)
+                .build()
+            if (track.state != AudioTrack.STATE_INITIALIZED) {
+                runCatching { track.release() }
+                return null
+            }
+            if (runCatching { track.play() }.isFailure) {
+                runCatching { track.release() }
+                return null
+            }
+            object : Sink {
+                override fun write(pcm: ByteArray): Int =
+                    track.write(pcm, 0, pcm.size, AudioTrack.WRITE_BLOCKING)
+
+                override fun release() {
+                    runCatching { track.stop() }
+                    runCatching { track.release() }
+                }
+            }
+        }.getOrNull()
+    }
 
     /** 供状态接口判断对讲是否正在进行；界面只需要知道“有没有人说话”，不需要播放进度 */
     fun isActive(): Boolean = playing
