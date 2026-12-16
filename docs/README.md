@@ -36,8 +36,8 @@
 | --- | --- |
 | [`08-体验与UI优化PRD.md`](08-体验与UI优化PRD.md) | 当前体验需求、竞品依据与下一轮验收指标 |
 | [`14-AI增强PRD.md`](14-AI增强PRD.md) | AI 值守 P0/P1 范围、14 条 FR、规则 DSL、对话白名单、Console 架构与验收口径（v0.2 评审稿，含首轮全面评审修订） |
-| [`16-PC端监控PRD.md`](16-PC端监控PRD.md) | 三期 PC 端连接监控 PRD（v1.0 评审稿，T09025）：竞品与技术调研、架构、异常处理、P0/P1/P2 功能、UI/UX 规范、NFR、20 条测试用例与 Demo 元素映射 |
-| [`PRD-QuietSentry-PC-MONITOR-DEMO.html`](PRD-QuietSentry-PC-MONITOR-DEMO.html) | 16 号 PRD 配套的单文件离线交互 Demo（总览 / 连接监控 / 日志中心 / 设备详情抽屉，无外部 CDN，JS 模拟数据波动与状态切换） |
+| [`16-PC端监控PRD.md`](16-PC端监控PRD.md) | 三期 PC 端连接监控 PRD（v1.1 评审修订稿，T09025）：全面评审结论与修订记录、竞品与技术调研、架构、异常处理、P0/P1/P2 功能（含 PC 摄像头本机监控与安卓/PC 远程接入契约）、UI/UX 规范、NFR、30 条测试用例与 Demo 元素映射 |
+| [`PRD-QuietSentry-PC-MONITOR-DEMO.html`](PRD-QuietSentry-PC-MONITOR-DEMO.html) | 16 号 PRD 配套的单文件离线交互 Demo（总览 / 连接监控 / PC 摄像头 / 日志中心 / 设备详情抽屉，无外部 CDN；含本机摄像头预览与浏览器真实摄像头授权回落、节点服务/配对码/观看端模拟接入、远程变焦与暂停，JS 模拟数据波动与状态切换） |
 
 > 真正的未实现/待验收项，以 [`11-质量与验证记录.md`](11-质量与验证记录.md) §7 与 `docs/05` §1.1 为准。
 

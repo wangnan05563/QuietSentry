@@ -1,24 +1,25 @@
 # QuietSentry 三期 · PC 端监控产品需求文档
 
-> 版本：v1.0（评审稿）
+> 版本：v1.1（全面评审修订稿 · 新增 PC 摄像头与远程接入）
 > 日期：2026-12-17
-> 任务号：T09025
-> 关联基线：[`PRD-QuietSentry.md`](PRD-QuietSentry.md)（Android 摄像头端）、[`PRD-QuietSentry-PC.md`](PRD-QuietSentry-PC.md)（一期 PC Console）、[`14-AI增强PRD.md`](14-AI增强PRD.md)（二期 AI 值守）
-> 配套 Demo：[`PRD-QuietSentry-PC-MONITOR-DEMO.html`](PRD-QuietSentry-PC-MONITOR-DEMO.html)（单文件离线可打开）
+> 任务号：T09025（v1.0 初稿 / v1.1 评审修订）
+> 关联基线：[`PRD-QuietSentry.md`](PRD-QuietSentry.md)（Android 摄像头端）、[`PRD-QuietSentry-PC.md`](PRD-QuietSentry-PC.md)（一期 PC Console）、[`14-AI增强PRD.md`](14-AI增强PRD.md)（二期 AI 值守）、[`PRD-QuietSentry-PC-MONITOR-DEMO.html`](PRD-QuietSentry-PC-MONITOR-DEMO.html)（配套单文件离线 Demo）
+> 修订记录：评审发现与逐条处置见附录 B（全面评审结论与 v1.1 修订记录）。
 
 ## 0 一页结论
 
-**一句话：** 三期把 PC Console 从「能看画面」升级为「能感知连接健康」的监控中枢——以设备心跳为主线，把连接状态、链路指标、异常日志和恢复路径集中到一屏，让断线**可解释、可恢复、可追溯**。
+**一句话：** 三期把 PC Console 从「能看画面」升级为「能感知连接健康、也能用本机摄像头当监控源」的监控中枢——以设备心跳为主线，把连接状态、链路指标、异常日志和恢复路径集中到一屏，让断线**可解释、可恢复、可追溯**；同时让 PC 电脑的摄像头成为一个可被本机、安卓端和其他 PC 观看端接入的局域网相机节点。
 
-三个必须同时成立的产品判断：
+四个必须同时成立的产品判断：
 
 1. **连接状态是一等公民，不是隐藏在「诊断」里的附录。** 用户的第一个问题永远是「现在能不能看到」，所以总览页首屏先回答「几台在线、哪台异常、为什么、下一步做什么」，实时画面与事件退居其次。
-2. **坚持本地直连，不新增云中继与账号。** 三期完全复用 Android 现有局域网能力（mDNS `_quietsentry._tcp`、HTTPS 8443–8462、配对令牌与证书指纹、`/api/status` 心跳字段），PC 端不引入任何新的服务端组件；跨网访问只做「自带 VPN 通道（WireGuard/Tailscale）」的引导，不内置中继服务器。
+2. **坚持本地直连，不新增云端中继与账号。** 三期完全复用现有局域网能力（mDNS `_quietsentry._tcp`、HTTPS 8443–8462、配对令牌与证书指纹、`/api/status` 心跳字段）；**不引入云端服务端组件**。PC 摄像头节点是 Console 内置的本机局域网服务（仍由本机进程承载、用户可一键停用并释放相机），跨网访问只做「自带 VPN 通道（WireGuard/Tailscale）」的引导，不内置中继服务器。
 3. **状态优先于数字。** 每个指标都必须有阈值、有语义色、有一句「我该怎么办」；任何异常不允许以沉默或一个孤立的「离线」二字收场。
+4. **PC 既是监控中心，也可以成为被监控源。** 启用 PC 摄像头后，本机可直接预览，并把该摄像头作为一个 QuietSentry 相机节点暴露在局域网：已安装的安卓 App 与其它 PC Console **无需任何客户端改动**即可通过 mDNS 或手动地址 + 配对码接入观看，复用既有相机端 API 子集（`/api/info`、`/api/status`、`/api/live`、`/api/snapshot`、`/api/camera*`、`/api/pair`、`/api/pause` 等）。
 
-P0 范围：连接总览仪表盘、设备连接状态卡片与指示器、延迟/码率实时曲线、连接状态机与重连可视化、实时日志中心、设备详情抽屉、本地异常通知、重连后「错过事件」摘要、脱敏诊断包导出。
+P0 范围：连接总览仪表盘、设备连接状态卡片与指示器、延迟/码率实时曲线、连接状态机与重连可视化、实时日志中心、设备详情抽屉、本地异常通知、重连后「错过事件」摘要、脱敏诊断包导出；**PC 摄像头本机采集与预览、PC 摄像头节点服务（mDNS + HTTPS + 配对码）、安卓/PC 远程观看接入、远程数字变焦与暂停（本机确认恢复）、与连接监控融合**。
 
-P0 不做：云端中继、账号登录、跨网段自动穿透、长期（>24 小时）历史趋势存储、AI 预测性维护、对 Android 采集主流程的任何改动。
+P0 不做：云端中继、账号登录、跨网段自动穿透、长期（>24 小时）历史趋势存储、AI 预测性维护、对 Android 采集主流程及已发布 APK 的任何改动；PC 摄像头 P0 不做音频采集/双向对讲、警报器/手电筒、RTSP/HDMI 采集卡、云台 PTZ、多摄像头同时预览（P1）与本地事件录像（P1）。
 
 ---
 
@@ -31,9 +32,12 @@ QuietSentry 当前已具备一条完整的本地监控闭环，三期只做 PC �
 | 端 | 已落地能力 | 依据文件 |
 | --- | --- | --- |
 | Android 设备端 | HTTP 服务端口 8080–8099、HTTPS 服务端口 8443–8462；除 `/api/info`、`/api/pair` 外一律要求配对令牌（请求头 `X-Auth-Token`，播放器可用 `?token=`）；mDNS 注册 `_quietsentry._tcp`；`MAX_VIEWERS=5`、`MAX_CLIP_DOWNLOADS=2`、`MAX_CLIENTS=32` | `app/.../DeviceServer.kt`、`LanDiscovery.kt` |
-| Android 状态面 | `GET /api/status` 已返回 22 个字段：`mode/battery/charging/thermal/storageFreeMb/version/watching/maxViewers/grants/live/frameCached/lastEventAt/heartbeatAt/throttled/stoppedReason/paused/masked/bitrateKbps/integration/serverTime`；`heartbeatAt` 每 30 秒由 `CaptureService` 刷新；`stoppedReason` 枚举 `NONE/LOW_BATTERY/LOW_BATTERY_STOP/HEAT/HEAT_STOP/TIME_LIMIT` | `DeviceServer.kt`、`GuardState.kt`、`PowerGuard.kt` |
-| 事件面 | `GET /api/events` 支持 `limit/since/before` 与游标 `nextCursor`；`/api/thumbnail`、`/api/clip?part=main|prev`、`/api/snapshot`、`/api/live`（MJPEG，帧头带 `X-Timestamp`、`X-Person-Boxes`） | `DeviceServer.kt` |
-| Windows Console | Tauri 2 + React + TypeScript + Rust core + WebView2；Rust 侧已有 `discovery/transport/reconnect/pairing/real_device/pause/security` 等模块；前端已有统一状态 `crossStatus.ts`（`unknown/discovering/unpaired/online/offline/paused/masked/auth_expired/insecure/error`）与错误码目录 `E_*`；状态轮询 3000 ms；断连退避 `500ms × 2^min(attempt,4)`（0.5/1/2/4/8 s 封顶），`auth_expired` 与 `tls` 类错误停止自动重连 | `console/src/crossStatus.ts`、`reconnectStore.ts`、`realDeviceStore.ts`、`App.tsx` |
+| Android 状态面 | `GET /api/status` 实际返回 **21 个字段**（含 `camera` 对象）：`mode/battery/charging/thermal/storageFreeMb/version/watching/maxViewers/grants/live/frameCached/lastEventAt/heartbeatAt/throttled/stoppedReason/paused/masked/bitrateKbps/integration/camera/serverTime`；`heartbeatAt` 每 30 秒由 `CaptureService` 刷新；`stoppedReason` 枚举 `NONE/LOW_BATTERY/LOW_BATTERY_STOP/HEAT/HEAT_STOP/TIME_LIMIT`；`camera` 含 `running/lens/lenses/canSwitch/zoom/zoomMin/zoomMax/zoomSupported/zoomSteps` | `DeviceServer.kt`、`GuardState.kt`、`PowerGuard.kt`、`CameraControls.kt` |
+| Android 镜头控制面 | `GET /api/camera`、`POST /api/camera/switch`（`{"lens":"front|back|external"}`）、`POST /api/camera/zoom`（`{"ratio":2.0}`）；错误 `bad_json/bad_lens/lens_unavailable/not_running/bad_zoom/zoom_unavailable/zoom_out_of_range` | `DeviceServer.kt`、`CameraControls.kt` |
+| Android 观看端 | 已有完整观看端：`DeviceHttp`（手写 HttpURLConnection，零第三方依赖）、`LiveStreamer`（MJPEG 拉流与重连）、`LiveViewActivity`（观看/镜头切换/变倍/暂停/快照）、`DeviceListActivity`（局域网发现、扫码/手动配对、多路网格）；只要对端实现 QuietSentry 相机端 API 即可接入 | `DeviceHttp.kt`、`LiveStreamer.kt`、`LiveViewActivity.kt`、`DeviceListActivity.kt` |
+| 事件面 | `GET /api/events` 支持 `limit/since/before` 与游标 `nextCursor`；`/api/thumbnail`、`/api/clip?part=main|prev`、`/api/snapshot`（响应头 `X-Timestamp`）、`/api/live?quality=main|sub|auto`（MJPEG，边界 `quietsentry-frame`，帧头带 `X-Timestamp`、`X-Person-Boxes`） | `DeviceServer.kt` |
+| Windows Console | Tauri 2 + React + TypeScript + Rust core + WebView2；Rust 侧已有 `discovery/transport/reconnect/pairing/real_device/pause/security/stream` 等模块；前端已有统一状态 `crossStatus.ts`（`unknown/discovering/unpaired/online/offline/paused/masked/auth_expired/insecure/error`）与错误码目录 `E_*`；状态轮询 3000 ms；断连退避 `500ms × 2^min(attempt,4)`（0.5/1/2/4/8 s 封顶），`auth_expired` 与 `tls` 类错误停止自动重连 | `console/src/crossStatus.ts`、`reconnectStore.ts`、`realDeviceStore.ts`、`App.tsx`、`streamStore.ts` |
+| Windows 摄像头能力 | Console 目前**没有任何摄像头采集或相机服务端模块**（`Cargo.toml` 无摄像头/视频编解码 crate，`lib.rs` 无相关命令）；本机摄像头采集与 PC 相机节点均为本期新增（§5.7、§7.2） | `console/src-tauri/Cargo.toml`、`src/lib.rs` |
 
 **当前缺口（用户原话归纳）：**
 
@@ -41,6 +45,9 @@ QuietSentry 当前已具备一条完整的本地监控闭环，三期只做 PC �
 - 设备从在线变离线时，用户只能看到「离线」两个字：无法区分是 Wi-Fi 抖动、设备被 Owner 暂停、隐私遮罩、热保护停止、低电量停止、令牌过期还是被第三方集成拉走带宽。
 - 只有「当前值」，没有时间维度：没有延迟、码率、心跳年龄的曲线，也没有「最近 60 次探测」这种可回溯的可用率记录。
 - 没有连接日志，也没有一键导出诊断包；排查问题靠口口相传。
+- **PC 电脑自带摄像头处于闲置状态**：家里没有旧手机或临时需要补一个机位时，Console 只能看手机，不能把 PC 摄像头当作监控源，也不能让手机/另一台 PC 远程观看它。
+
+> 评审口径说明：`console/src-tauri/src/stream.rs` 的 `build_mjpeg_endpoint` 与单测仍生成不存在的 `/api/stream/{main|sub}.mjpeg`，而实际运行路径（`real_device.rs::live_curl_command`）和前端 `streamStore.ts` 已改用 `/api/live?quality=...`；同时前端解析边界写为 `qs-frame`，与 Rust 解析器及 Android 服务端的 `quietsentry-frame` 不一致。上述为既有代码缺陷（记为 F-03，见附录 B），不在本文档修改范围，但属于 PCM-FR-04/18 实施前置修复项。
 
 ### 1.2 目标与衡量
 
@@ -52,27 +59,33 @@ QuietSentry 当前已具备一条完整的本地监控闭环，三期只做 PC �
 | G-04 | 异常定位耗时（发现异常 → 确认原因） | 需要跨页翻找，无日志证据 | ≤ 30 s，总览 → 详情 1 次点击 | 5 名用户可用性走查 |
 | G-05 | 无效重连次数 | 无抖动分级，短抖动即触发重连 | 短时抖动（<4 s）重连次数下降 ≥ 50% | 断连注入测试对比 |
 | G-06 | 24 小时运行资源 | 既有长稳基线通过 | 4 设备轮询下进程内存增长 ≤ 50 MB，0 崩溃 | 24 h 隔离环境长稳 |
+| G-07 | PC 摄像头可用性：本机打开摄像头并有画面；安卓/PC 观看端可配对并看到远程 MJPEG 首帧 | 无 PC 摄像头功能 | 本机预览首帧 ≤ 1.5 s；远程观看端首帧 P95 ≤ 2.0 s；权限/占用/拔出/端口冲突 4 类异常 100% 有原因码与下一步 | 3 台摄像头（内置/USB）各 30 次 + 安卓真机/PC 观看端各 20 次 |
+| G-08 | PC 摄像头远程接入兼容性 | 无 | 已发布安卓 APK 与现有 Console 零代码改动即可接入；5 路并发内不新增错误请求 | 安卓真机配对/观看/切镜头/变倍/暂停全链路；Console 配对/观看/快照 |
 
 ### 1.3 非目标
 
-- 不做产品账号、登录、云同步、云中继、订阅付费。
+- 不做产品账号、登录、云同步、云中继、订阅付费；PC 摄像头节点不提供公网穿透、UPnP 端口映射或中继转发。
 - 不做远程控制手机（键鼠注入、ADB 调试），不依赖 USB 调试授权。
 - 不做 Console 退出或 Windows 睡眠后的云端推送。
-- 不新增 Android 端 HTTP 接口（P1 才评估状态推送通道，且必须向后兼容已发布 APK）。
-- 不替代二期 AI 值守（`14-AI增强PRD.md`）与一期 PC Console 的实时观看、事件时间线能力；三期是在其之上增加连接可观测性。
+- 不新增 Android 端 HTTP 接口（P1 才评估状态推送通道，且必须向后兼容已发布 APK）；**PC 摄像头节点只复用 Android 相机端现有 API 语义的子集，不改动 Android 客户端**。
+- 不替代二期 AI 值守（`14-AI增强PRD.md`）与一期 PC Console 的实时观看、事件时间线能力；三期是在其之上增加连接可观测性与 PC 摄像头源。
 - 不在 PC 端编辑 Android 端隐私遮罩区域、不做设备端采集参数远程调参。
+- PC 摄像头 P0 不采集音频、不做双向对讲/警报/手电（相机端返回 501 `unsupported_on_pc`）；不做 RTSP/HDMI 采集卡/ONVIF/云台 PTZ；不做多路 PC 摄像头同时预览与多镜头热切换（P1）；不做本地事件检测与录像存档（P1）。
 
 ### 1.4 术语
 
 | 术语 | 定义 |
 | --- | --- |
-| 链路探测 | Console 定时向设备发起 `GET /api/status` 并记录成功与否、往返时延 RTT 的行为 |
-| 采集心跳（heartbeatAt） | Android `CaptureService` 每 30 秒写入的「值守进程还活着」时间戳；与链路是否可达相互独立 |
+| 链路探测 | Console 定时向设备发起 `GET /api/status` 并记录成功与否、往返时延 RTT 的行为；本机 PC 摄像头走本机通道，不占远端并发探测名额 |
+| 采集心跳（heartbeatAt） | Android `CaptureService` 每 30 秒写入的「值守进程还活着」时间戳；PC 摄像头节点在相机采集运行时同样每 30 秒刷新。与链路是否可达相互独立 |
 | 心跳年龄（heartbeatAgeMs） | `status.serverTime - status.heartbeatAt`，两端同源设备时钟，不受 PC 本机时钟偏差影响 |
 | 抖动（jitter） | 链路可达但质量下降：RTT 连续超阈值，或码率相对近 60 s 中位数腰斩 |
 | 重连退避 | 失败后按指数递增的等待间隔：500 ms 起，×2，封顶 8 s（沿用 `reconnectStore.nextBackoff`） |
 | 错过事件摘要 | 重连成功后以 `since=<lastSeenEventAt>` 增量拉取期间新增事件形成的摘要卡片 |
 | 原因码 | 形如 `E_*` 或状态细分码的稳定标识，用于日志、通知、诊断包与界面文案对齐 |
+| PC 摄像头节点（pc_camera_server） | Console 内置的本机局域网服务：采集本机摄像头编码为 MJPEG，复用 QuietSentry 相机端 HTTP(S) API 子集，经 mDNS 广播并接受安卓/PC 观看端配对与观看 |
+| 本机通道 | PC 本机预览/状态采集不经过局域网回环 HTTP，由 Rust 采集模块直接向 UI 推帧与状态；远程观看端才走 HTTPS |
+| 观看端 | 安卓 App（已有）或其它 PC Console（已有）等通过 QuietSentry 相机端 API 拉流/控制的客户端 |
 
 ---
 
@@ -250,7 +263,7 @@ sequenceDiagram
 
 ## 4 系统架构
 
-### 4.1 总体架构（无服务端组件）
+### 4.1 总体架构（无云端服务端；PC 摄像头节点为本机内置服务）
 
 ```mermaid
 flowchart LR
@@ -272,19 +285,32 @@ flowchart LR
             RDEV[real_device.rs<br/>/api/status /api/events 等]
             RECON[reconnect.rs<br/>退避 500ms×2^n 封顶 8s]
             MON[connection_monitor.rs（新增）<br/>2s 探测调度 / 阈值判定 / 样本环形缓冲]
+            CAM[pc_camera.rs（新增）<br/>本机摄像头采集 / MJPEG 编码 / 隐私遮罩 / 数字变焦]
+            CAMSRV[pc_camera_server.rs（新增）<br/>HTTP/HTTPS + mDNS + 配对 + 观看名额 + 控制 API]
             DIAG[diagnostics.rs（扩展）<br/>脱敏诊断包]
             NOTI[notifications.rs<br/>本地通知与冷却]
         end
         subgraph React["React + TypeScript UI"]
             OV[总览 Overview]
             CONN[连接监控 Connection]
+            CAMV[PC 摄像头 Camera]
             LOG[日志中心 Logs]
             DRW[设备详情抽屉]
         end
         DB[(SQLite 本地库<br/>设备/事件缓存/24h 降采样样本)]
     end
 
+    subgraph Viewers["局域网观看端（已有，零改动）"]
+        APK[安卓 QuietSentry App<br/>DeviceHttp / LiveStreamer / LiveView]
+        PCO[其它 PC Console<br/>discovery / real_device / stream]
+    end
+
+    CAM --> CAMSRV
+    CAMSRV -- "mDNS _quietsentry._tcp + HTTPS 8443-8462" --> APK
+    CAMSRV -- "mDNS _quietsentry._tcp + HTTPS 8443-8462" --> PCO
+    CAM --> CAMV
     DISC -. mDNS 发现 .-> LD
+    DISC -. mDNS 发现 PC 节点 .-> CAMSRV
     Rust -- "HTTPS + 证书 pin + X-Auth-Token" --> DS
     MON --> TRANS --> RDEV
     MON --> RECON
@@ -297,28 +323,33 @@ flowchart LR
 
 **数据流向与「服务端逻辑」说明：**
 
-- QuietSentry 没有中心服务端。**Android 的 `DeviceServer` 就是设备侧服务端**：负责鉴权（配对令牌）、提供状态/事件/媒体接口；**Windows Console 是纯客户端**，本期新增的只是客户端内部的「连接监控器（connection_monitor）」与视图层。
-- 保留现有技术栈：Tauri 2 + React + TypeScript + Rust core + WebView2，不引入 Electron、不引入图表库（Demo 与产品图表均用原生 Canvas 2D 或 SVG 自绘，避免新增依赖与打包体积）。
+- QuietSentry 没有中心/云端服务端。**Android 的 `DeviceServer` 与 PC 的 `pc_camera_server` 都是设备侧（相机端）服务端**：负责鉴权（配对令牌）、提供状态/事件/媒体接口。**PC Console 对其他设备仍是纯客户端**，同时在本机启用了 PC 摄像头时额外承载一个仅本机局域网可见的轻量相机节点。
+- `pc_camera_server` 默认关闭；只有在用户显式点「启动摄像头节点」后才创建监听端口、mDNS 广播与配对码；停止节点会立即关闭端口、注销 mDNS 并断开远程观看连接（本机预览可继续，关闭摄像头或退出 Console 才释放相机句柄）。
+- 现有 Android 观看端（`DeviceHttp` / `LiveStreamer` / `LiveViewActivity` / `DeviceListActivity`）和 PC Console 现有观看链路（`discovery` / `real_device` / `stream`）只依赖 QuietSentry 相机端 API 子集（§5.7），因此接入 PC 摄像头**不需要修改任何观看端代码**。
+- 保留现有技术栈：Tauri 2 + React + TypeScript + Rust core + WebView2，不引入 Electron、不引入图表库（Demo 与产品图表均用原生 Canvas 2D 或 SVG 自绘，避免新增依赖与打包体积）。PC 摄像头采集优先在 Rust 侧用 Windows Media Foundation（系统 API，不引入 FFmpeg/GStreamer 重依赖）；JPEG 编码可用极小的纯 Rust 编码器，若引入 crate 须通过安全评审并锁定版本。
 
 ### 4.2 组件职责
 
 | 组件 | 位置 | 职责 | 本期改动 |
 | --- | --- | --- | --- |
-| `DeviceServer` | Android（已有） | 鉴权、状态/事件/媒体接口 | 不改接口（P1 再评估推送） |
-| `real_device.rs` | Rust（已有） | 调 `/api/info`、`/api/status`、`/api/events` 等 | 复用；状态探测周期由 App 层调度改为 2 s |
+| `DeviceServer` | Android（已有） | 鉴权、状态/事件/媒体/镜头控制接口 | 不改接口（PC 观看端与 PC 相机节点复用其 API 语义） |
+| `real_device.rs` | Rust（已有） | 调 `/api/info`、`/api/status`、`/api/events`、`/api/pair` 等 | 复用；状态探测周期由 App 层调度改为 2 s；补 `/api/camera` 读取（P1 PC 端镜头控制 UI 需要） |
 | `connection_monitor.rs` | Rust（新增规划） | 2 s 调度单设备探测、RTT 统计、阈值判定、状态迁移、样本环形缓冲、日志事件生成 | 新增 |
 | `reconnect.rs` / `reconnectStore.ts` | Rust + TS（已有） | 断连分类与退避策略 | 复用现有 `nextBackoff`，增加「低频恢复探测」阶段 |
+| `pc_camera.rs` | Rust（新增规划） | 枚举/打开本机摄像头、取帧、MJPEG 帧缓存、主/子码流缩放、数字变焦裁切、隐私遮罩、暂停/本机恢复、设备拔出/热插拔监测 | 新增 |
+| `pc_camera_server.rs` | Rust（新增规划） | 本机相机节点的本地 HTTP/HTTPS 监听（8080–8099 / 8443–8462 取空闲端口）、自签证书与指纹、mDNS 广播、6 位配对码与授权表、观看并发上限 5、兼容 §5.7 的接口与错误码 | 新增 |
 | `connectionStore.ts` | TS（新增规划） | 多设备连接状态、指标、日志的内存状态与订阅 | 新增 |
-| 总览 / 连接监控 / 日志中心 | React（新增规划） | 三视图 + 设备详情抽屉 | 新增 |
-| `diagnostics.rs` | Rust（已有，扩展） | 汇总状态、样本、日志并做脱敏 | 扩展字段 |
-| `notifications.rs` | Rust（已有） | Windows 本地通知、60 s 冷却去重 | 扩展异常类型 |
+| 总览 / 连接监控 / PC 摄像头 / 日志中心 | React（新增规划） | 四视图 + 设备详情抽屉 | 新增 |
+| `diagnostics.rs` | Rust（已有，扩展） | 汇总状态、样本、日志、PC 摄像头节点状态并做脱敏 | 扩展字段 |
+| `notifications.rs` | Rust（已有） | Windows 本地通知、60 s 冷却去重 | 扩展异常类型与摄像头异常 |
 
 ### 4.3 数据同步机制
 
-1. **发现**：mDNS 收 `_quietsentry._tcp`（PC 侧 3 s 超时，超时后保留手动入口）→ 调 `GET /api/info` 读取 `port/tlsPort/tlsFingerprint/model/appVersion/hasOwner`。
-2. **状态采集**：对每台已配对设备，每 2 s 调一次 `GET /api/status`（单设备串行，单请求超时 1500 ms，同一时刻最多 4 台设备并发探测），记录 RTT 与会话结果。
-3. **事件增量**：首次进入时用 `GET /api/events?limit=50`；之后用 `since` 增量或用上一页 `nextCursor` 继续翻页；重连成功后强制走一次 `since=lastSeenEventAt` 补偿。
-4. **媒体**：实时画面继续走 `/api/live`（MJPEG），不纳入本期状态轮询通道，避免视频流与状态探测互相拖累。
+1. **发现**：mDNS 收 `_quietsentry._tcp`（PC 侧 3 s 超时，超时后保留手动入口）→ 调 `GET /api/info` 读取 `port/tlsPort/tlsFingerprint/model/appVersion/hasOwner`；PC 摄像头节点启动时广播 `name` / `fp` / `https` 三个 TXT 属性，与 Android `LanDiscovery` 完全一致。
+2. **状态采集**：对每台已配对设备，每 2 s 调一次 `GET /api/status`（单设备串行，单请求超时 1500 ms，同一时刻最多 4 台远端设备并发探测），记录 RTT 与会话结果。本机 PC 摄像头由 `pc_camera.rs` 生成同构状态并通过本机通道提供给 `connection_monitor`，不出网、不占远端并发名额。
+3. **事件增量**：首次进入时用 `GET /api/events?limit=50`；之后用 `since` 增量或用上一页 `nextCursor` 继续翻页；重连成功后强制走一次 `since=lastSeenEventAt` 补偿；PC 节点 `/api/events` 返回空列表与 `nextCursor=null`（兼容安卓事件侧栏，不做历史事件）。
+4. **媒体**：实时画面统一走 `/api/live?quality=main|sub|auto`（MJPEG，边界 `quietsentry-frame`），不纳入本期状态轮询通道，避免视频流与状态探测互相拖累；**`/api/stream/*.mjpeg` 不存在，不得新增调用**（见附录 B F-03）。
+5. **PC 摄像头**：本机预览由 `pc_camera.rs` 通过 Tauri 事件推帧（限频 ≤ 15 fps）；远程观看端经 `pc_camera_server.rs` 的 HTTPS `/api/live` 拉流；相机控制经 `/api/camera/zoom`、`/api/camera/switch`（P1）、`/api/pause` 到达本机，状态变化写入 `camera` 日志类别并同步到 `pc_device` 卡片。
 
 ### 4.4 时序约束
 
@@ -334,21 +365,26 @@ flowchart LR
 | 方法 | 路径 | 鉴权 | 用途 | 返回要点 |
 | --- | --- | --- | --- | --- |
 | GET | `/api/info` | 无 | 发现/设备身份 | `id`（配对指纹）、`name`、`model`、`appVersion`、`port`、`tlsPort`、`tlsFingerprint`、`mode`、`live`、`frameCached`、`hasOwner`、`lastEventAt`、`serverTime` |
-| GET | `/api/status` | 令牌 | 链路探测与工况采集 | 22 字段，见 §5.2 |
+| GET | `/api/status` | 令牌 | 链路探测与工况采集 | 21 字段，见 §5.2 |
 | GET | `/api/events` | 令牌 | 事件增量/翻页 | `events[]`、`nextCursor`；参数 `limit`（受上限约束）、`type`、`since`、`before`、`deleted=1` |
 | GET | `/api/thumbnail` | 令牌 | 事件缩略图 | JPEG；参数 `id` |
 | GET | `/api/clip` | 令牌 | 事件片段回放 | `part=main|prev`；并发下载上限 2，超出返回 429 `clip_busy` |
-| GET | `/api/snapshot` | 令牌 | 当前帧/最近帧兜底 | JPEG 或 404 |
-| GET | `/api/live` | 令牌 | MJPEG 直播 | `multipart/x-mixed-replace`；帧头 `X-Timestamp`、`X-Person-Boxes` |
-| POST | `/api/pair` | 配对码/公钥/邀请/恢复码 | 配对与授权 | `token`、`role`、`serverPublicKey`、`fingerprint`、`expiresAt`；错误 `missing_public_key`、`invalid_code`、`limit_reached`、`invalid_recovery` |
+| GET | `/api/snapshot` | 令牌 | 当前帧/最近帧兜底 | JPEG（响应头 `X-Timestamp`）或 404 `no_snapshot` |
+| GET | `/api/live` | 令牌 | MJPEG 直播 | 参数 `quality=main|sub|auto`；`multipart/x-mixed-replace; boundary=quietsentry-frame`；帧头 `X-Timestamp`、`X-Person-Boxes`；观看满 5 路返回 429 `too_many_viewers` |
+| GET | `/api/camera` | 令牌 | 镜头与变焦能力 | `running/lens/lenses/canSwitch/zoom/zoomMin/zoomMax/zoomSupported/zoomSteps` |
+| POST | `/api/camera/switch` | 令牌 | 切换镜头 | 请求 `{"lens":"front|back|external"}`；错误 `bad_json`、`bad_lens`、`lens_unavailable`、`not_running` |
+| POST | `/api/camera/zoom` | 令牌 | 数字/光学变焦 | 请求 `{"ratio":2.0}`；错误 `bad_zoom`、`zoom_unavailable`、`zoom_out_of_range` |
+| POST | `/api/pair` | 配对码/公钥/邀请/恢复码 | 配对与授权 | `token`、`role`、`serverPublicKey`、`fingerprint`、`expiresAt`；错误 `bad_json`、`missing_public_key`、`missing_code`、`invalid_code`、`invalid_invite`、`invalid_recovery`、`limit_reached` |
 | POST | `/api/leave`、`/api/revoke` | 令牌 | 退出/撤销授权 | 成功/失败 JSON |
-| POST | `/api/pause` | 令牌（Owner 校验） | 暂停/恢复采集状态查询 | Member/Guest 返回 403 `owner_required`；未确认不得显示成功 |
-| POST | `/api/siren`、`/api/torch`、`/api/siren/stop`、`/api/torch/stop`、`/api/talk`、`/api/integration/disable` | 令牌 | 既有控制能力 | 本期监控页只展示结果，不新增控制 |
+| POST | `/api/pause` | 令牌（Owner 校验） | 暂停/恢复采集状态查询 | Member/Guest 返回 403 `owner_required`；未确认不得显示成功；远程只能暂停，恢复必须由相机端本机确认 |
+| POST | `/api/siren`、`/api/torch`、`/api/siren/stop`、`/api/torch/stop`、`/api/talk`、`/api/integration/disable` | 令牌 | 既有控制能力 | 本期监控页只展示结果，不新增控制；PC 摄像头节点不支持的接口返回 501 `unsupported_on_pc` |
 | GET/POST | `/api/integration` 等 | 令牌/集成凭据 | 第三方只读集成状态 | `integration` 布尔用于判断是否被第三方拉流 |
 
 **鉴权头**：请求头 `X-Auth-Token: <token>`；对播放器类场景兼容 `?token=`（查询参数令牌不得出现在日志里）。错误体统一为 `{"error":"<code>"}`。
 
-### 5.2 `GET /api/status` 响应字段与监控用途
+**端点口径提醒（v1.1 评审修正）**：流媒体唯一端点为 `/api/live?quality=main|sub|auto`，MJPEG 分帧边界固定为 `quietsentry-frame`（`DeviceServer.kt` 常量 `BOUNDARY`）。仓库中 `console/src-tauri/src/stream.rs::build_mjpeg_endpoint` 仍返回 `/api/stream/{main|sub}.mjpeg`，`console/src/streamStore.ts` 的 `BOUNDARY` 写成 `qs-frame`，两者均为待修复缺陷（F-03），不得据此编写新实现。
+
+### 5.2 `GET /api/status` 响应字段与监控用途（21 字段，与 `DeviceServer.kt` 对齐）
 
 | 字段 | 类型 | 含义 | 监控用途 / 阈值 |
 | --- | --- | --- | --- |
@@ -367,10 +403,11 @@ flowchart LR
 | `heartbeatAt` | number | 采集心跳时间戳（每 30 s 刷新；0 表示进程未值守） | `heartbeatAgeMs = serverTime - heartbeatAt`；> 60 s「采集疑似中断」WARN，> 180 s ERROR + 通知 |
 | `throttled` | boolean | 是否降载运行 | 卡片工况「降载中」 |
 | `stoppedReason` | string | 停止原因：`none/low_battery/low_battery_stop/heat/heat_stop/time_limit` | 停止类原因映射为明确文案与行动建议 |
-| `paused` | boolean | 是否被 Owner 暂停 | 状态「已暂停」，不按离线处理 |
+| `paused` | boolean | 是否被 Owner 暂停 | 状态「已暂停」，不按离线处理；远程只能暂停，恢复需本机确认 |
 | `masked` | boolean | 是否隐私遮罩 | 状态「隐私遮罩」，不按离线处理 |
 | `bitrateKbps` | number | 当前码率 | 相对近 60 s 中位数 < 50% 持续 10 s → 波动 WARN |
 | `integration` | boolean | 第三方集成是否启用 | 码率低时辅助判断「可能被集成拉流占用」 |
+| `camera` | object | 镜头与变焦能力：`running/lens/lenses/canSwitch/zoom/zoomMin/zoomMax/zoomSupported/zoomSteps` | 卡片/详情展示当前镜头与变焦倍率；PC 摄像头节点同样返回该对象，P0 为 `lens=front, lenses=["front"], canSwitch=false, zoomSupported=true, zoomMin=1.0, zoomMax=4.0`，P1 多摄像头时 `canSwitch=true` |
 | `serverTime` | number | 设备当前时间（ms） | 与 `heartbeatAt` 同源，用于计算心跳年龄，规避 PC 时钟偏差 |
 
 ### 5.3 心跳与阈值口径（本期唯一定义）
@@ -387,6 +424,18 @@ flowchart LR
 | 恢复判定 | 任一探测成功 → `online`；清零 attempt，记录累计离线时长并写恢复日志 |
 | 采集心跳 | `heartbeatAt` 由设备每 30 s 刷新；`heartbeatAgeMs > 60 s` → 工况 `collect_stale`（WARN）；> 180 s → ERROR + 本地通知；`heartbeatAt = 0` 且 `mode=idle` → 视为设备未值守，显示停止原因而不报「采集异常」 |
 | 数据缺失口径 | 探测失败期间显示最后一次成功样本并标注「数据截至 HH:mm:ss」，不允许把旧值伪装成实时值 |
+
+#### 5.3.1 PC 摄像头指标口径
+
+| 项 | 口径 |
+| --- | --- |
+| 主/子码流 | 主码流 640×480 @ 10 fps，子码流 320×240 @ 10 fps；两者都从同一采集帧缩放，不重复打开相机；`quality=auto` 先主码流、写不动降子码流（与 Android 语义一致） |
+| 本机预览 | 由 `pc_camera.rs` 直接向 UI 推帧，采集 15 fps、最多每 66 ms 推一帧（≤ 15 fps），不经过 HTTP 回环 |
+| 数字变焦 | 软件中心裁切放大，范围 `1.0–4.0`，步进 0.5，保留两位小数；越界按 `CameraControls.clampZoom` 语义收敛并在响应中回写实际倍率 |
+| 节点采集心跳 | 节点运行且相机采集活跃时与 Android 一致每 30 s 刷新 `heartbeatAt`；相机被暂停/遮罩/关闭后停止刷新（`mode=idle` 时不报采集异常） |
+| 远程观看首帧 | LAN HTTPS 首帧 P95 ≤ 2.0 s；首帧前优先发送缓存帧（`frameCached=true` 时） |
+| 观看并发 | `maxViewers=5`，第 6 路返回 429 `too_many_viewers` 与 `maxViewers` 字段；断开连接 1 s 内归还名额 |
+| 节点停止 | 停止节点服务 → 端口关闭、mDNS 注销、配对码失效、所有观看连接断开、设备卡进入 `offline`（原因 `E_CAM_NODE_STOPPED`），本机卡片与日志提示「本机节点已停止」 |
 
 ### 5.4 状态字典（ConnectionState 与 DeviceCondition）
 
@@ -422,6 +471,10 @@ flowchart LR
 | `heat_stop` | `stoppedReason=heat_stop` | 热保护停止 | 降温并接电后由设备端恢复 |
 | `low_battery_stop` | `stoppedReason=low_battery_stop` | 低电量停止 | 接电后由设备端恢复 |
 | `time_limit` | `stoppedReason=time_limit` | 达到限时自动停止 | 在设备端调整限时设置 |
+| `camera_unavailable` | PC 摄像头无权限 / 被占用 / 被拔出 / 无设备 | 摄像头不可用 | 检查 Windows 相机隐私权限、关闭占用程序或重新连接摄像头 |
+| `node_stopped` | PC 摄像头节点服务未启动或已停止 | 本机节点已停止 | 在「PC 摄像头」页点击启动节点 |
+
+> 说明：PC 摄像头设备卡沿用同一状态字典；远程观看端满额是观看端侧错误（`E_CAM_VIEWER_LIMIT`），不改变主机状态；本机节点停止时设备卡进入 `offline` 且不触发自动重连（恢复需用户启动节点或重新打开相机）。
 
 ### 5.5 新增 PC 端内部数据契约（不新增 Android API）
 
@@ -449,13 +502,33 @@ interface ConnectionLog {
   t: number;
   deviceId: string;
   level: "INFO" | "WARN" | "ERROR";
-  category: "DISCOVERY" | "PAIR" | "TLS" | "HEARTBEAT" | "STREAM" | "EVENT" | "AUTH" | "STATE";
-  code: string;           // 稳定原因码，如 E_RECONNECT_ATTEMPT / E_HEARTBEAT_STALE
+  category: "DISCOVERY" | "PAIR" | "TLS" | "HEARTBEAT" | "STREAM" | "EVENT" | "AUTH" | "STATE" | "CAMERA";
+  code: string;           // 稳定原因码，如 E_RECONNECT_ATTEMPT / E_HEARTBEAT_STALE / E_CAM_VIEWER_JOIN
   message: string;        // 已脱敏，可直接展示
+}
+
+// PC 摄像头节点状态（仅 Console 内部，远端状态通过 §5.7 的 /api/info、/api/status 暴露）
+interface PcCameraNodeStatus {
+  enabled: boolean;                 // 用户是否启用本机摄像头（默认 false）
+  nodeRunning: boolean;             // 节点服务是否运行
+  cameraOn: boolean;                // 相机采集是否打开
+  deviceLabel: string;              // 例如 "集成摄像头（HP TrueVision HD）"
+  lens: "front";                    // P0 固定 front；P1 多摄像头映射 front/back
+  lenses: ["front"];
+  zoom: number; zoomMin: 1; zoomMax: 4; zoomSupported: true;
+  paused: boolean;                  // 远程暂停或本机暂停；恢复只能本机确认
+  masked: boolean;                  // 隐私遮罩；只有本机能开关
+  mirror: boolean;                  // 仅影响本机预览，不影响远程画面
+  viewers: Array<{ id: string; name: string; platform: "android" | "pc"; role: "owner" | "member" | "guest"; connectedAt: number; rttMs: number; bitrateKbps: number; lens: string; zoom: number }>;
+  watching: number; maxViewers: 5;
+  pairCode: string;                 // 6 位数字，仅在主机本机界面显示
+  pairCodeExpiresAt: number;        // 生成后 5 分钟过期；一次性使用
+  httpPort: number; httpsPort: number; tlsFingerprint: string; mdnsName: string;
+  unavailableReason: string | null; // E_CAM_UNAVAILABLE / E_CAM_PERMISSION_DENIED / E_CAM_BUSY / E_CAM_DISCONNECTED
 }
 ```
 
-> 契约均运行在 Console 内部（Rust 采集 → 通过 Tauri 事件推给前端），不改变 Android 任何接口；向后兼容已发布 APK。
+> 契约均运行在 Console 内部（Rust 采集 → 通过 Tauri 事件推给前端），不改变 Android 任何接口；向后兼容已发布 APK。`PcCameraNodeStatus` 的部分字段（除配对码、令牌外）会按 §5.7 映射为相机端响应。
 
 ### 5.6 错误码与原因码表
 
@@ -474,6 +547,70 @@ interface ConnectionLog {
 | `E_COND_MASKED` | INFO | `masked=true` | 设备处于隐私遮罩状态，画面不会推送到 Console。 |
 | `E_STORAGE_LOW` | WARN | `storageFreeMb < 1024` | 设备存储将满，旧事件可能被淘汰。 |
 | `E_RECOVERED` | INFO | 离线后恢复 | 连接已恢复，本次离线 x 秒，错过 n 条事件。 |
+| `E_COND_TIME_LIMIT` | WARN | `stoppedReason=time_limit` | 设备已达到限时并自动停止值守。可在设备端调整或关闭限时设置。 |
+| `E_CAM_PERMISSION_DENIED` | ERROR | Windows 相机隐私权限被拒绝 | 无法访问 PC 摄像头（权限被拒绝）。请在「Windows 设置 → 隐私和安全性 → 相机」允许桌面应用访问，然后重试。 |
+| `E_CAM_UNAVAILABLE` | ERROR | 无摄像头设备 / 驱动异常 | 未检测到可用的 PC 摄像头。请检查内置摄像头或 USB 连接后重试。 |
+| `E_CAM_BUSY` | WARN | 摄像头被其它程序独占 | 摄像头正被其它程序占用。请关闭会议/相机软件后重试。 |
+| `E_CAM_DISCONNECTED` | ERROR | 采集过程中摄像头被拔出/失效 | 摄像头连接中断，已停止采集。请重新连接摄像头，Console 会自动重试。 |
+| `E_CAM_NODE_STARTED` | INFO | 本机启动节点 | 本机摄像头节点已启动：HTTPS 监听就绪、mDNS 已注册，等待观看端配对。 |
+| `E_CAM_NODE_STOPPED` | INFO | 节点服务被本机停止 | 本机摄像头节点已停止，端口与 mDNS 广播已关闭。点击「启动节点」可重新开放远程观看。 |
+| `E_CAM_OFF` | INFO | 本机关闭摄像头 | 本机摄像头已关闭，相机句柄已释放，远程观看端无画面；节点服务仍在运行。 |
+| `E_CAM_UNMASKED` | INFO | 本机解除隐私遮罩 | 隐私遮罩已在本机解除，恢复采集与画面输出。 |
+| `E_CAM_ZOOM` | INFO | 本机/观看端调整数字变焦 | 摄像头变焦倍率已更新并同步到所有观看端。 |
+| `E_CAM_PAUSED` | INFO | 远程观看端暂停采集 | PC 摄像头已被远程暂停，恢复需在本机确认。 |
+| `E_CAM_RESUMED` | INFO | 本机确认恢复采集 | 摄像头采集已在本机确认恢复。 |
+| `E_CAM_MASKED` | INFO | 本机开启隐私遮罩 | 隐私遮罩已开启，不采集也不输出真实画面。 |
+| `E_CAM_VIEWER_JOIN` | INFO | 观看端接入成功 | 观看端 x 已接入（平台 / 角色）。 |
+| `E_CAM_VIEWER_LEAVE` | INFO | 观看端断开 | 观看端 x 已断开，当前观看 n/5。 |
+| `E_CAM_VIEWER_LIMIT` | WARN | 第 6 路观看被拒绝 | 远程观看已满（5/5），新观看端已收到 too_many_viewers。 |
+| `E_CAM_ZOOM_CLAMPED` | INFO | 变焦倍率越界被收敛 | 请求倍率 x 超出 1.0–4.0，已按 y 生效。 |
+| `E_CAM_LENS_SWITCH` | INFO | 镜头切换结果（P1） | 已切换/拒绝切换镜头，原因见接口错误码。 |
+| `E_CAM_PORT_BUSY` | ERROR | 节点端口段 8080–8099 / 8443–8462 全部占用 | 本机节点无法启动：端口被其它程序占用。请关闭占用程序后重试；本机预览仍可使用。 |
+| `E_CAM_FRAME_ERROR` | WARN/ERROR | 连续帧编码/尺寸异常 | 摄像头画面异常，已尝试重建编码器；若持续出现请重新插拔摄像头或重启 Console。 |
+
+**补充登记的正式原因码（v1.1 评审补齐，Demo v1.0 已使用）**：`E_DISCOVERED`（发现设备）、`E_PAIRED`（配对成功）、`E_PROBE_OK`（首次探测成功）、`E_HEARTBEAT_OK`（心跳正常）、`E_LOW_FREQ`（转入低频探测）、`E_MISSED_SYNC`（重连后拉取错过事件）、`E_MANUAL_RETRY`（手动立即重试）、`E_STATE_SYNC`（工况字段同步）、`E_STREAM`（直播流状态）、`E_AUTO_DEMO`（仅 Demo 演示控制注入，产品不出现）。上述代码在日志详情弹窗中均需有对应建议文案，不得只显示裸码。
+
+### 5.7 PC 摄像头节点对外契约（兼容现有观看端，不修改客户端）
+
+**设计原则**：PC 摄像头节点是「一台 QuietSentry 兼容相机」，不是新协议。安卓 `DeviceHttp` / `LiveStreamer` / `LiveViewActivity` / `DeviceListActivity` 与 PC Console `discovery` / `real_device` / `stream` 已经约定了相机端行为，节点按下列契约实现即可被两端直接接入。
+
+#### 5.7.1 传输、发现与配对
+
+| 项 | 约定 |
+| --- | --- |
+| 端口 | 复用 Android 相机端端口段：HTTP `8080–8099`、HTTPS `8443–8462`，按序取第一个空闲端口；都占用时报 `E_CAM_PORT_BUSY`（或启动失败原因），不得随机跳到未知端口段 |
+| 监听范围 | 仅本机局域网接口；不启用 UPnP/NAT-PMP，不提供公网转发；首次启动由 Windows 防火墙提示放行，用户拒绝时 UI 明确提示「远程观看不可用」 |
+| TLS | 本机生成自签 ECDSA P-256 证书（CN=设备名），指纹格式与一期 `cert_pin` 一致；`/api/info.tlsPort` 与 `tlsFingerprint` 必填；只允许已 pin 指纹的客户端通信 |
+| mDNS | 服务类型 `_quietsentry._tcp`；实例名 `QuietSentry-<fp 前 6 位去冒号>`；端口=HTTP 端口；TXT：`name=<设备名>`、`fp=<证书指纹>`、`https=<HTTPS 端口>`（与 `LanDiscovery.kt`、`discovery.rs` 完全一致） |
+| 配对 | `POST /api/pair` 接受 `{"publicKey":"<base64>","code":"<6位>"}`；6 位码仅本机「PC 摄像头」页显示，5 分钟过期、一次性使用；首个配对者为 `owner`，之后为 `member`，最多 5 个授权（`limit_reached`）；本机操作员始终拥有最高权限（可本机恢复/停止节点），不因远程成为 Owner 而丢失 |
+| 令牌 | 响应 `token/role/serverPublicKey/fingerprint/expiresAt`；令牌保存在本机授权表（哈希存储），`/api/leave` 主动释放，`/api/revoke` 仅 Owner 可撤销其它授权；本机界面可「全部断开」一键清空授权 |
+| 证书/配对码泄露防护 | 配对码尝试失败 5 次进入 30 s 冷却；配对码不写日志、不出现在 `/api/info` 或 `/api/status`；诊断包脱敏 |
+
+#### 5.7.2 接口兼容矩阵
+
+| 接口 | PC 摄像头节点 P0 行为 | 安卓观看端兼容性 | PC Console 观看端兼容性 |
+| --- | --- | --- | --- |
+| `GET /api/info` | 返回 `id=指纹`、`name`、`model="PC Camera"`、`appVersion`、`port`、`tlsPort`、`tlsFingerprint`、`mode`、`live`、`frameCached`、`hasOwner`、`lastEventAt`、`serverTime` | 直接可用（设备发现、手动配对） | 直接可用（`fetch_info` 校验指纹后配对） |
+| `GET /api/status` | 返回 §5.2 全部 21 字段；桌面映射：`battery=100`、`charging=true`、`thermal=0`、`storageFreeMb=系统盘剩余`、`maxViewers=5`、`grants=有效授权数`、`integration=false`、`mode=camera 运行时 guard，否则 idle`、`stoppedReason=none`、`camera` 按 §5.2 生成 | 直接可用 | 直接可用 |
+| `GET /api/live?quality=` | MJPEG；边界 `quietsentry-frame`；首帧前若缓存存在先发缓存帧；每帧 `X-Timestamp`；`X-Person-Boxes` 可省略或空串；满 5 路 429 `too_many_viewers` | `LiveStreamer` / `MjpegClient` 直接可用 | `stream.rs` 直接可用 |
+| `GET /api/snapshot` | JPEG + `X-Timestamp`；无帧 404 `no_snapshot`；遮罩 409 `masked`；暂停 409 `paused` | 观看端快照兜底可用 | `real_device.rs` 快照可用 |
+| `GET /api/events` | 200 `{"events":[],"nextCursor":null}`（不提供历史事件；P1 再扩展本地事件） | `DeviceListActivity` 事件侧栏不报错，显示空 | `real_device.rs` 事件拉取成功但为空 |
+| `GET /api/camera` | `running/lens="front"/lenses=["front"]/canSwitch=false/zoom/zoomMin=1.0/zoomMax=4.0/zoomSupported=true/zoomSteps=[1,1.5,2,2.5,3,3.5,4]` | `LiveViewActivity` 隐藏镜头切换、显示变倍控件 | P1 读取能力 |
+| `POST /api/camera/switch` | P0 单摄像头：400 `lens_unavailable`；P1 多摄像头：切换枚举顺序（`front`/`back`）并异步重开 | 按钮在单摄像头下隐藏，调用也不会破坏状态 | P1 |
+| `POST /api/camera/zoom` | 校验 `ratio`，收敛到 [1.0,4.0] 并回写实际倍率；响应 `{"ok":true,"zoom":x}` | 直接可用 | P1 |
+| `POST /api/pair` / `leave` / `revoke` | 按 §5.7.1 与 §5.1 错误码实现 | `DeviceHttp.pair/leave` 可用 | `real_device_pair` 可用 |
+| `POST /api/pause` | 仅 `owner` 可调用；暂停采集并保持节点监听；Member/Guest 403 `owner_required`；**不提供远程恢复接口** | `LiveViewActivity` 暂停可用，恢复需回 PC 本机 | 同左 |
+| `/api/siren`、`/api/torch`、`/api/talk` 及 stop | 501 `{"error":"unsupported_on_pc"}`；不落任何本机声音/灯光动作 | 点击后显示失败 Toast，不崩溃 | 不调用 |
+| `/api/thumbnail`、`/api/clip` | 404 `{"error":"not_found"}`（P1 有本地事件后再实现） | 不使用 | 不使用 |
+| `/api/integration` | 200 `{"enabled":false}`；只读，不开放第三方集成 | 不使用 | 不使用 |
+
+#### 5.7.3 远程控制与隐私边界（P0）
+
+- **可远程执行**：观看、快照、切换镜头（P1）、数字变焦（1.0–4.0）、暂停采集（Owner）、断开自身授权。
+- **仅本机可执行**：恢复采集、解除隐私遮罩、开启/停止节点服务、开关摄像头、刷新配对码、撤销全部授权、选择主摄像头、镜像预览。
+- **隐私遮罩语义**：开启后立即停止采集；`/api/status masked=true`、`/api/snapshot` 返回 409 `masked`、`/api/live` 不发送真实画面（以 1 fps 黑色占位帧 + `X-Masked: 1` 维持连接或直接返回 409，二者择一并在实现中固定）；PC 本机 UI 与任务栏托盘图标必须显示「隐私遮罩中」。
+- **远程暂停语义**：`paused=true` 后停止采集并保留监听；观看端收到状态「已暂停」而非离线；本机 UI 顶部展示黄色横幅「已被远程观看端暂停 · 点击本机确认恢复」，仅点击本机按钮才恢复采集并记 `E_CAM_RESUMED`。
+- **状态回写**：任何远程控制都要写 `CAMERA` 类别日志（含操作类型、角色、来源 IP 脱敏后仅末段、结果），并同步到设备卡与时间线。
 
 ---
 
@@ -498,7 +635,7 @@ interface ConnectionLog {
 1. 重连成功（`online`）后，若离线期间 missed 探测次数 ≥ 2，向设备发起 `GET /api/events?since=<lastSeenEventAt>&limit=50`。
 2. 若响应含 `nextCursor`，继续以 `before=nextCursor` 翻页直到无游标；拉取上限 500 条，超出只计数不落库。
 3. 生成「错过事件」摘要卡：错过条数、时间范围、最近 3 条事件标题/时间/类型；点击跳转事件中心。
-4. **边界**：不补发离线期间的 Windows 通知，不补回错过的视频（遵循 PC 基线「PC 断线期间不补回错过的视频」）。
+4. **边界**：不补发离线期间的 Windows 通知，不补回错过的视频（遵循 PC 基线「PC 断线期间不补回错过的视频」）；PC 摄像头节点 `/api/events` 返回空列表时视为「无新增事件」，不生成 0 条摘要卡。
 5. 若拉取返回 401，转 `auth_expired`，不展示摘要。
 
 ### 6.3 安全校验
@@ -508,16 +645,36 @@ interface ConnectionLog {
 - **令牌**：令牌只存 Windows Credential Manager / DPAPI（沿用一期），不写 SQLite、不写 localStorage、不写日志；`?token=` 查询形式仅用于播放器，Console 自身所有探测请求一律走 `X-Auth-Token` 头。
 - **日志与诊断包脱敏**：导出前用正则扫描 `token`、`Bearer`、`Authorization`、`X-Auth-Token`、6 位配对码字段，命中即替换为 `***` 并在诊断包头部记录「已脱敏」。
 - **权限**：暂停接口的 Owner 校验由设备端负责，Console 不把「Member 可以看到暂停按钮」等同于可执行；Member/Guest 的监控视图只读。
-- **最小化**：监控样本与日志只在本机保存，不上传任何服务器；不采集画面内容，仅采集数值状态字段。
+- **最小化**：监控数值样本与日志只在本机保存，不上传任何服务器；监控指标不采集画面内容；PC 摄像头画面仅在本机内存与局域网内已配对观看端之间传输，不落盘、不上传（见 §5.7.3）。
+- **PC 摄像头节点默认关闭**：不首次启动即监听；必须用户在本机显式开启，并展示当前监听地址、端口与配对码；一键停止即关闭端口与 mDNS 广播。
+- **PC 摄像头传输**：远程观看强制 HTTPS + 证书指纹 pin；HTTP 端口仅供发现/兼容旧客户端，必须对 `/api/live`、`/api/status`、`/api/snapshot` 等敏感接口拒绝无令牌或明文令牌请求（沿用现有 `E_INSECURE_HTTP` 约束，Console 自身不通过 HTTP 发送令牌）。
+- **PC 摄像头权限**：远程不可开启相机、不可解除暂停/遮罩、不可启动节点；配对码 5 分钟过期且一次性、失败 5 次冷却 30 s；连续观看满 5 路后拒绝新连接。
+- **PC 摄像头数据**：P0 不落盘任何摄像头画面（快照仅内存回传）；诊断包只含节点状态与日志，不含帧数据；日志不写配对码、令牌、`?token=` 查询串与原始画面。
 
 ### 6.4 睡眠唤醒与多实例
 
 - Windows 从睡眠恢复后：在 1 s 内对全部已配对设备触发一次立即探测，并写一条 `INFO` 日志「系统唤醒，重新探测 N 台设备」；若期间离线，按 §6.2 走补偿，摘要注记「睡眠期间可能错过事件」。
 - 同一设备存在多个窗口视图时，由 Rust `connection_monitor` 单实例持有调度，前端只订阅事件，避免重复轮询放大设备压力。
+- Windows 从睡眠恢复后，`pc_camera.rs` 需要重新枚举并打开摄像头（系统睡眠会释放或挂起相机句柄）；重新打开失败时展示对应 `E_CAM_*` 原因并允许用户点「重新检测摄像头」，不做无限热循环重试。若节点已启用，恢复后重新注册 mDNS 与监听端口，并让远程观看端按既有重连策略自动恢复。
 
 ### 6.5 设备端特殊工况的统一口径
 
 `paused`、`masked` 优先于「离线」：只要状态接口可达且字段为真，主状态就是 `已暂停`/`隐私遮罩`，不判离线、不弹离线告警；`throttled`、`stoppedReason`、`heartbeatAgeMs` 作为工况展示在卡片副文案与详情中。
+
+### 6.6 PC 摄像头异常处理
+
+| 异常 | 检测方式 | 界面与状态 | 自动恢复 | 日志 / 通知 |
+| --- | --- | --- | --- | --- |
+| Windows 相机权限被拒 | 系统打开相机返回拒绝 | 预览区显示原因与「打开 Windows 相机设置」指引；设备卡工况 `camera_unavailable` | 用户改权限后点重试/重新打开 | `E_CAM_PERMISSION_DENIED` + 通知（ERROR） |
+| 无摄像头设备 | 枚举结果为空 | 预览区空态「未检测到摄像头」；允许刷新 | 监听 USB 热插拔事件或每 5 s 轻量枚举（仅在本页可见时） | `E_CAM_UNAVAILABLE`（WARN） |
+| 摄像头被其它程序占用 | 打开失败（占用/独占） | 预览区「摄像头被占用，请关闭其它相机应用」 | 用户关闭占用程序后点重试；本页可见时每 3 s 重试一次，最多 3 次 | `E_CAM_BUSY`（WARN） |
+| 采集过程中被拔出 | 取帧连续失败/设备丢失 | 停止推流，设备卡进入 `offline`（原因 `E_CAM_DISCONNECTED`）；远程观看端收到流 EOF 后按自身退避重连 | 重新插入后自动重新打开并回 `online` | `E_CAM_DISCONNECTED` + 通知 |
+| 节点端口全部占用 | 启动绑定失败 | 节点保持关闭，提示端口范围占用；本机摄像头仍可本地预览 | 用户释放端口后点启动 | `E_CAM_PORT_BUSY`（ERROR） |
+| 防火墙拒绝入站 | 本地监听成功但远程不可达 | 节点状态显示「已启动，但 Windows 防火墙可能拦截」；给放行指引 | 用户放行后立即恢复 | 不刷屏，仅首次提示 |
+| 观看并发已满 | 第 6 路 `/api/live` | 新观看端收到 429 `too_many_viewers`；主机端日志与观看列表标明满额 | 任一路断开后 1 s 内释放名额 | `E_CAM_VIEWER_LIMIT`（WARN） |
+| 遮罩/暂停期间请求画面 | `/api/snapshot`、`/api/live` | 返回 409 `masked`/`paused` 或黑帧 + 状态字段；观看端按状态解释 | 仅本机解除后恢复 | `E_CAM_MASKED` / `E_CAM_PAUSED` |
+| 视频帧损坏/编码失败 | 连续 3 帧编码失败或尺寸异常 | 丢弃坏帧并重建编码器；连续 10 次失败按「摄像头不可用」处理 | 重建成功回正常；否则等用户重试 | `E_CAM_FRAME_ERROR`（WARN/ERROR） |
+| 本机节点停止 | 用户点击停止 | 设备卡 `offline`、原因 `E_CAM_NODE_STOPPED`；不自动重连、不弹离线告警 | 用户重新启动节点 | `E_CAM_NODE_STOPPED`（INFO） |
 
 ---
 
@@ -536,24 +693,37 @@ interface ConnectionLog {
 | PCM-FR-07 | 本地异常通知（P0） | 触发条件：离线 ≥ 15 s、`auth_expired`、`E_FINGERPRINT_MISMATCH`、`stoppedReason` 为 `heat_stop`/`low_battery_stop`、`heartbeatAgeMs > 180 s`；同一设备同一原因码 60 s 冷却去重；仅应用运行期间发送 Windows 本地通知，同时托盘图标显示异常徽标；通知点击打开对应设备详情 | 100 次故障注入中通知与冷却命中正确；通知内容不含敏感字段；应用未运行时无通知 |
 | PCM-FR-08 | 重连后错过事件摘要（P0） | 按 §6.2 拉取并生成摘要卡（错过条数、时间范围、最近 3 条）；显示在总览顶部与设备详情；点击跳转事件中心对应筛选 | 构造离线 2 分钟并产生 3 条事件，恢复后摘要显示 3 条；无新增事件时不显示摘要卡 |
 | PCM-FR-09 | 诊断包导出（P0） | 导出当前设备的：版本信息、连接信息（不含令牌/配对码）、最近 500 条日志、最近 180 个探测样本（6 分钟）、24 h 降采样摘要；格式 Markdown + 同名 JSON；生成前做脱敏扫描 | 对导出文件做敏感词扫描 0 命中；导出 500 条日志 ≤ 500 ms；文件名含设备名与时间戳 |
-| PCM-FR-10 | 多设备总览与容量显示（P0） | 最多管理 5 台已授权设备、最多 4 路实时同屏（沿用一期口径）；设备超过 5 台时总览显示「已达设备上限」并禁用添加；同时探测上限 4 台，第 5 台排队并在第 5 台设备卡标注「排队中」 | 添加第 6 台收到明确拒绝；并发探测不超过 4；容量口径与 PRD-QuietSentry-PC.md §3.4 一致 |
+| PCM-FR-10 | 多设备总览与容量显示（P0） | 最多管理 5 台设备（含本机 PC 摄像头，启用 PC 摄像头时占用 1 个名额）、最多 4 路远端实时同屏（沿用一期口径）；设备超过 5 台时总览显示「已达设备上限」并禁用添加；远端同时探测上限 4 台，第 5 台远端设备排队并在设备卡标注「排队中」；本机 PC 摄像头走本机通道，不占远端并发探测名额 | 添加第 6 台收到明确拒绝；并发探测不超过 4；容量口径与 PRD-QuietSentry-PC.md §3.4 一致 |
 
-### 7.2 P1 需求（三期之后首批迭代）
+### 7.2 PC 摄像头（v1.1 新增，P0 交付范围）
+
+| 编号 | 名称 | 需求说明与规则 | 验收标准 |
+| --- | --- | --- | --- |
+| PCM-FR-18 | PC 本机摄像头采集与实时预览（P0） | 在「PC 摄像头」页一键启用/关闭本机摄像头（内置或 USB UVC）；Rust `pc_camera.rs` 枚举、打开、取帧并编码 JPEG，本机预览 ≤ 15 fps 并经 Tauri 事件推给 UI；显示当前设备名、分辨率、实际帧率、码率、供电方式；提供本机暂停/恢复、隐私遮罩、镜像预览（仅本机）；无权限/无设备/被占用/被拔出分别给出 `E_CAM_*` 原因与下一步；P0 单摄像头（`lens=front`），支持 1.0–4.0 数字变焦；采集期间 Windows 相机指示灯应正常点亮 | 授权后首帧 ≤ 1.5 s；CPU 增量 ≤ 8%（4 核，640×480@10）；连续运行 2 h 0 崩溃、无句柄泄漏；拒绝权限时 100% 显示明确指引；关闭/退出 Console 时释放相机句柄；P0 不采集音频 |
+| PCM-FR-19 | PC 摄像头节点服务与配对（P0） | 「PC 摄像头」页可启动/停止本机节点服务（默认关闭，必须本机显式开启）；节点复用 8080–8099 / 8443–8462 取空闲端口，生成自签证书与 SHA-256 指纹，注册 mDNS `_quietsentry._tcp`（TXT `name/fp/https`）；显示接入地址（IP:HTTPS 端口）、指纹、6 位配对码（5 分钟过期、一次性、失败 5 次冷却 30 s）；首个远程配对者为 Owner、后续 Member、上限 5 个授权；本机可刷新配对码、撤销单个/全部授权、一键停止节点；本机操作员权限始终高于远程 | 停止节点后端口与 mDNS 在 1 s 内关闭；重启 Console 后节点默认不自动启动（可配置例外，默认关）；配对/撤销日志已脱敏；密码错误 5 次进入冷却；Windows 防火墙被拒时给出明确提示 |
+| PCM-FR-20 | 远程观看接入：安卓与 PC 观看端零改动接入（P0） | 节点严格实现 §5.7 接口子集，使已发布安卓 App 与其它 PC Console 无需改动即可：mDNS 自动发现或手动输入 `https://IP:端口` + 配对码完成配对（核对指纹）→ 查看实时 MJPEG（主/子码流，边界 `quietsentry-frame`）→ 获取快照兜底 → 查看状态（电量等映射见 §5.7.2）→ 最多 5 路并发，第 6 路 429 `too_many_viewers`；`/api/events` 返回空列表以兼容安卓侧栏；警报/手电/对讲返回 501 `unsupported_on_pc` | 安卓真机完成发现/扫码或手动配对/观看/快照/暂停/变倍；PC Console 完成配对与拉流；`POST /api/live` 首帧 P95 ≤ 2.0 s；连续 5 路并发 10 分钟无断流、CPU ≤ 25%；不修改 Android 任何代码 |
+| PCM-FR-21 | PC 摄像头远程控制与权限边界（P0） | 远程可控：数字变焦 `POST /api/camera/zoom`（1.0–4.0，越界收敛并回写实际值，返回 `{"ok":true,"zoom":x}`）、暂停采集 `POST /api/pause`（仅 Owner，Member/Guest 403 `owner_required`）；P0 单摄像头时 `/api/camera` 返回 `canSwitch=false`，`/api/camera/switch` 返回 400 `lens_unavailable`；仅本机可恢复采集、解除遮罩、启停节点、刷新配对码、撤销全部授权；遮罩期间 `/api/snapshot` 409 `masked`、实时流不输出真实画面；暂停期间 409 `paused`；所有远程操作写 `CAMERA` 日志并进入设备时间线 | 远程暂停后本机横幅出现且必须本机点击恢复；Member 调 `/api/pause` 被拒；变焦 1.0/4.0 边界与越界值 0.5/9.0 处理正确；远程操作响应 ≤ 300 ms（局域网）；日志中无令牌/配对码/画面 |
+| PCM-FR-22 | PC 摄像头与连接监控融合（P0） | 本机 PC 摄像头作为第 5 类设备卡片出现在总览与连接监控（名称「本机 · PC 摄像头」，角色「本机」）：展示节点/采集状态、RTT（本机通道可显示「本机」）、码率、接入数 `watching/5`、最近心跳、60 次探测条；本机节点停止→`offline` + `E_CAM_NODE_STOPPED`（不自动重连、不弹离线告警）；摄像头不可用→工况 `camera_unavailable` + 对应原因；日志中心新增 `CAMERA` 类别过滤并可选「本机 · PC 摄像头」设备；诊断包追加节点状态、端口、TLS 指纹、观看端计数与最近 CAMERA 日志（不含画面） | 卡片状态与 PC 摄像头页面一致；开启/停止节点、暂停/恢复、遮罩、观看端接入/断开均在 1 个模拟周期内反映到卡片与日志；诊断包敏感词扫描 0 命中 |
+
+### 7.3 P1 需求（三期之后首批迭代）
 
 | 编号 | 名称 | 说明 |
 | --- | --- | --- |
 | PCM-FR-11 | 状态推送通道（P1） | 评估 Android 端新增 SSE/长连接推送 `/api/events/stream` 或复用 WebSocket，将 PC 轮询周期从 2 s 降为「推送为主 + 30 s 兜底探测」；必须向后兼容旧 APK（探测 404 时回退轮询） |
 | PCM-FR-12 | 历史趋势（P1） | 24 h / 7 d 延迟与可用率趋势、CSV 导出、按天可用率条 |
-| PCM-FR-13 | 跨网访问指引（P1） | 引导用户使用 WireGuard / Tailscale 等自有通道访问局域网设备；Console 只检测「本机是否在 VPN 网段」并提示，不内置服务器或账号 |
+| PCM-FR-13 | 跨网访问指引（P1） | 引导用户使用 WireGuard / Tailscale 等自有通道访问局域网设备（含 PC 摄像头节点）；Console 只检测「本机是否在 VPN 网段」并提示，不内置服务器或账号 |
 | PCM-FR-14 | 告警规则与免打扰（P1） | 用户自定义阈值（延迟/电量/温度）、免打扰时段、离线通知开关；延续本地通知边界 |
 | PCM-FR-15 | 多设备编排与分组（P1） | 设备分组、分组总览、按分组切换同屏布局 |
+| PCM-FR-23 | PC 多摄像头切换与画质设置（P1） | 枚举多台 PC 摄像头，按枚举顺序映射为 `front`/`back` 供安卓观看端循环切换（`/api/camera/switch`），本机可选分辨率/帧率；`/api/status.camera.canSwitch=true` |
+| PCM-FR-24 | PC 摄像头本机事件与片段（P1） | 运动/画面变化检测、快照存档、事件列表与 `/api/thumbnail`、`/api/clip` 回放（最多 2 路并发下载，429 `clip_busy`）；事件进入错过事件摘要 |
 
-### 7.3 P2 规划
+### 7.4 P2 规划
 
 | 编号 | 名称 | 说明 |
 | --- | --- | --- |
 | PCM-FR-16 | 可观测性插件 / 只读 API（P2） | 参考 KDE Connect 插件模型与 Uptime Kuma 推送方式，开放本机只读状态 API 与采集插件 |
 | PCM-FR-17 | 预测性提醒（P2） | 基于 7 天抖动/温度趋势的「建议更换摆放或接电」提示；输入仅本机数值样本，不引入云端训练 |
+| PCM-FR-25 | PC 摄像头高级视频能力（P2） | 评估 H.264/WebRTC 低延迟传输、RTSP/ONVIF 拉流接入、多路同屏与云台 PTZ；不改变无云端中继边界 |
 
 ---
 
@@ -576,7 +746,7 @@ interface ConnectionLog {
 ### 8.3 操作便捷性
 
 - 总览 → 任意设备详情 1 次点击；详情抽屉内可直接「立即重试」「复制设备地址」「导出诊断包」。
-- 键盘操作：`1/2/3` 切换三个视图，`J/K` 上下选择设备卡，`Enter` 打开详情，`Esc` 关闭抽屉/弹窗，`/` 聚焦日志搜索框。
+- 键盘操作：`1/2/3/4` 切换四个视图（总览 / 连接监控 / PC 摄像头 / 日志中心），`J/K` 上下选择设备卡，`Enter` 打开详情，`Esc` 关闭抽屉/弹窗，`/` 聚焦日志搜索框。
 - 错误文案采用三段式模板：「发生了什么 + 可能原因 + 下一步动作」，每一条都对应 §5.6 的原因码。
 - 列表滚动、日志刷新时保持「新内容追加不跳动」，用户上翻阅读时自动暂停跟随。
 
@@ -589,6 +759,15 @@ interface ConnectionLog {
 | 设备曾暂停/过热 | 与离线无法区分 | 「已被 Owner 暂停」「热保护停止 · 请降温接电」 |
 | 排查偶发卡顿 | 无数据可查 | 60 s 延迟/码率曲线 + 最近 60 次探测小方块 + 日志检索 |
 | 求助/反馈 | 口头描述 | 一键导出脱敏诊断包 |
+| 把 PC 摄像头当监控用 | 只能看手机，电脑摄像头闲置 | 一键启用本机摄像头预览；开启节点后手机扫码/配对即看，另一台 PC 通过 mDNS 发现即看 |
+
+### 8.5 PC 摄像头体验
+
+- **一屏完成三件事**：左侧看本机画面与控制（暂停/遮罩/变焦），右侧看「节点服务 + 接入地址 + 配对码 + 在线观看端」，下方给安卓/PC 接入步骤；用户不需要理解 mDNS、端口或证书。
+- **状态显性**：节点未启动、相机未开启、隐私遮罩、被远程暂停、被占用、无权限各自有独立文案与颜色，不混成一句「不可用」。
+- **权限边界可感知**：远程暂停后界面明确显示「需在本机确认恢复」，不提供远程恢复按钮；遮罩时预览区与缩略图均为黑底提示，不泄露画面。
+- **零配置接入引导**：安卓端提示「打开 QuietSentry → 设备列表 → 发现本机或扫码/输入地址 → 输入 6 位配对码」；PC 端提示「添加设备 → 选择发现到的本机或手动输入 IP:端口 → 核对指纹并输入配对码」。
+- **异常可恢复**：无权限给「打开 Windows 相机设置」按钮；被占用给「重试」；拔出让插回后自动恢复；端口被占用给占端口提示，不阻塞本机预览。
 
 ---
 
@@ -596,9 +775,9 @@ interface ConnectionLog {
 
 | 阶段 | 时间窗（相对本期） | 范围 | 退出条件 |
 | --- | --- | --- | --- |
-| P0 · 连接监控闭环（本期） | 第 1–2 周 | PCM-FR-01 ~ PCM-FR-10；总览、连接监控、日志中心三视图与设备详情抽屉；单文件 Demo 作为视觉基线 | §13 验收项全部通过；性能与安全指标实测达标 |
-| P1 · 遥测深化与推送 | 第 3–6 周 | 状态推送通道（SSE/长连接，兼容旧 APK）、历史趋势图表（24 h/7 d）、告警规则与免打扰、VPN 通道指引、多设备分组 | 旧 APK 回退轮询通过；7 d 降采样数据完整；VPN 指引不影响无账号边界 |
-| P2 · 生态与智能化 | 第 7 周起（季度规划） | 只读 API 与采集插件、预测性提醒、多机位编排模板 | 安全评审通过；不引入云依赖 |
+| P0 · 连接监控闭环 + PC 摄像头（本期） | 第 1–2 周 | PCM-FR-01 ~ PCM-FR-10、PCM-FR-18 ~ PCM-FR-22；总览、连接监控、PC 摄像头、日志中心四视图与设备详情抽屉；单文件 Demo 作为视觉基线 | §13 验收项全部通过；性能与安全指标实测达标；安卓真机与 PC 观看端接入通过 |
+| P1 · 遥测深化与推送 | 第 3–6 周 | 状态推送通道（SSE/长连接，兼容旧 APK）、历史趋势图表（24 h/7 d）、告警规则与免打扰、VPN 通道指引、多设备分组、PC 多摄像头切换（PCM-FR-23）、PC 本机事件与片段（PCM-FR-24） | 旧 APK 回退轮询通过；7 d 降采样数据完整；VPN 指引不影响无账号边界；多摄像头兼容通过 |
+| P2 · 生态与智能化 | 第 7 周起（季度规划） | 只读 API 与采集插件、预测性提醒、多机位编排模板、PC 摄像头高级视频能力（PCM-FR-25） | 安全评审通过；不引入云依赖 |
 
 > 后续功能（历史数据图表、多设备管理、告警推送等）均已在 P1/P2 给出编号与验收口径，不在 P0 提前实现。
 
@@ -608,11 +787,12 @@ interface ConnectionLog {
 
 ### 10.1 信息架构与布局
 
-- **全局骨架**：左侧导航 240 px（品牌区 + 三个一级入口：`总览`、`连接监控`、`日志中心` + 底部版本信息）｜顶部栏 64 px（页面标题、全局状态胶囊、演示/操作按钮）｜内容区 12 列栅格，列间距 16 px，内边距 24 px，最大内容宽度 1440 px 居中。
-- **总览页**：第一行 4 张 KPI 卡（等宽 3 列）；第二行左 8 列设备卡网格（2 列 × N 行）、右 4 列「实时链路曲线」；第三行「最新日志」预览列表（8 行）与「错过事件」摘要位（有摘要时置顶显示）。
+- **全局骨架**：左侧导航 240 px（品牌区 + 四个一级入口：`总览`、`连接监控`、`PC 摄像头`、`日志中心` + 底部版本信息）｜顶部栏 64 px（页面标题、全局状态胶囊、演示/操作按钮）｜内容区 12 列栅格，列间距 16 px，内边距 24 px，最大内容宽度 1440 px 居中。
+- **总览页**：第一行 4 张 KPI 卡（等宽 3 列）；第二行左 8 列设备卡网格（2 列 × N 行，含本机 PC 摄像头时共 5 台）、右 4 列「实时链路曲线」；第三行「最新日志」预览列表（8 行）与「错过事件」摘要位（有摘要时置顶显示）。
 - **连接监控页**：左侧 280 px 设备选择列表；右侧为主区：状态条（StateRibbon）→ 重连面板 → 连接信息与状态字段 → 状态迁移时间线。
-- **日志中心页**：顶部吸顶筛选栏（级别胶囊、设备下拉、类别下拉、搜索框、自动滚动开关）→ 日志列表（虚拟滚动，行高 44 px）。
-- **设备详情**：右侧 480 px 抽屉（`role="dialog"`，`aria-modal="true"`），宽度 ≤ 768 px 视口时变为全宽底部抽屉。
+- **PC 摄像头页**：第一行左 8 列「本机摄像头画面」（16:9 预览舞台 + 状态叠加 + 底部控制条：开/关摄像头、暂停/恢复、隐私遮罩、镜像、变焦滑杆）与右 4 列「PC 摄像头节点」（服务开关、接入地址、证书指纹、配对码与刷新、观看并发、模拟安卓/PC 接入按钮）；第二行左 8 列「正在观看（n/5）」列表与右 4 列「远程控制（观看端视角）」；第三行 2 列「安卓观看端接入步骤」与「PC 观看端接入步骤」；异常/暂停/遮罩时预览舞台顶部显示横幅提示。
+- **日志中心页**：顶部吸顶筛选栏（级别胶囊、设备下拉、类别下拉、搜索框、自动滚动开关）→ 日志列表（虚拟滚动，行高 44 px）；设备与类别下拉包含「本机 · PC 摄像头」与 `CAMERA`。
+- **设备详情**：右侧 480 px 抽屉（`role="dialog"`，`aria-modal="true"`），宽度 ≤ 768 px 视口时变为全宽底部抽屉；PC 摄像头详情追加「摄像头节点」区块（当前摄像头、变焦、观看端列表、配对码状态不含实际配对码）。
 - **响应式断点**：≥1280 px 三列/两列布局；1024–1279 px 侧栏收窄为 84 px 图标导航、设备卡两列；<1024 px 侧栏折叠为顶部菜单按钮、全部单列，页面不出现横向滚动条。
 
 ### 10.2 设计 Token（沿用 Console 现有变量）
@@ -644,7 +824,10 @@ interface ConnectionLog {
 | **状态机条（StateRibbon）** | 高度 72 px；节点为 28 px 圆点 + 12 px 标签；主干四节点等距连线；旁支节点在第二行 | 当前节点外环 `--accent` 高亮；已过节点实色，未达节点描边；支持横向滚动 |
 | **日志列表（LogList）** | 行高 44 px；列：时间 12 px 等宽 `--muted`｜级别徽标（INFO `--accent-soft`/`--accent`，WARN `--warn` 12% 底，ERROR `--danger` 12% 底）｜设备名｜类别｜消息（单行截断） | 新日志 1.5 s 高亮滑入；hover 显示「详情/复制」；点击行打开详情弹层；键盘上下移动焦点 |
 | **设备详情抽屉（Drawer）** | 宽 480 px；标题栏 64 px（设备名 + 状态胶囊 + 关闭按钮）；内容分区：连接信息 / 运行状态 / 最近事件 / 迁移时间线；底部固定操作条「立即重试 · 复制地址 · 导出诊断包」 | 焦点陷阱；Esc 关闭；遮罩 `rgba(0,0,0,.6)`；关闭后焦点回到触发卡片 |
-| **模拟控制条（仅 Demo）** | 顶部栏右侧的「演示控制」分组：模拟断网、模拟高延迟、恢复全部、自动波动开关 | 仅在 Demo 中出现，产品中不实现；用于评审时手动触发状态切换 |
+| **PC 摄像头画面（CameraStage）** | 16:9 圆角舞台，最小高 320 px；优先显示真实摄像头画面（`<video>` 或 Rust 推帧），未授权/无设备时显示模拟画面或原因空态；左上状态胶囊（采集中/已暂停/隐私遮罩/不可用），右上 `640×480 · 10 fps · 1.6 Mbps`；底部控制条高 56 px：开/关摄像头、暂停/恢复、隐私遮罩、镜像、变焦滑杆（1.0–4.0） | 遮罩时舞台纯黑 + 锁图标提示，不显示旧帧；暂停时显示暂停横幅；远程暂停时恢复按钮仅显示「本机确认恢复」；所有按钮键盘可达 |
+| **节点与观看列表（ViewerList）** | 每行高 52 px：平台图标（安卓/PC）+ 观看端名称 + 角色徽标 + 延迟/码率 + 当前镜头/倍率 + 断开按钮；顶部显示 `观看 2 / 5` 与 `E_CAM_VIEWER_LIMIT` 提示；空态「暂无观看端，等待安卓或 PC 接入」 | 接入/断开 1 个周期内更新；满 5 路时「模拟接入」按钮禁用并提示已满 |
+| **接入引导卡（RemoteAccessCard）** | 两列卡片：安卓观看端步骤、PC 观看端步骤；包含 mDNS 名称、`https://IP:端口`（一键复制）、证书指纹、配对码有效期倒计时 | 复制地址不带令牌与配对码；配对码仅本机显示并在过期后显示「已过期，点击刷新」 |
+| **模拟控制条（仅 Demo）** | 顶部栏右侧的「演示控制」分组：模拟断网、模拟高延迟、恢复全部、自动波动开关；PC 摄像头页另有「启用本机摄像头（浏览器授权）」「模拟安卓端接入」「模拟 PC 端接入」 | 仅在 Demo 中出现，产品中对应真实按钮与真实摄像头接入；用于评审时验证状态切换与远程接入 |
 
 ### 10.4 状态文案模板
 
@@ -658,6 +841,13 @@ interface ConnectionLog {
 | 隐私遮罩 | 隐私遮罩 | 设备端已遮罩，画面不会被拉取 | 查看详情 |
 | 授权过期 | 授权过期 | 令牌失效，请重新配对 | 重新配对 |
 | 采集异常 | 采集疑似中断 | 链路正常，但心跳 72 秒未刷新 | 去设备端检查 |
+| 摄像头未开启 | 摄像头未开启 | 本机摄像头已关闭，点击开启可本地预览 | 开启摄像头 |
+| 节点未启动 | 本机节点已停止 | 端口与 mDNS 广播已关闭，远程观看不可用 | 启动节点 |
+| 摄像头被占用 | 摄像头被占用 | 其它程序正在使用摄像头，请关闭后重试 | 重试 |
+| 无摄像头权限 | 需要相机权限 | 请在 Windows 设置中允许桌面应用访问相机 | 打开设置 |
+| 远程暂停 | 已被远程暂停 | 观看端请求暂停采集，恢复需在本机确认 | 本机确认恢复 |
+| 隐私遮罩开启 | 隐私遮罩中 | 不采集也不输出真实画面，解除仅可在本机操作 | 解除遮罩 |
+| 观看已满 | 观看已满 5/5 | 新的远程观看端会被拒绝，断开一路后可恢复接入 | 查看观看端 |
 
 ### 10.5 无障碍与国际化
 
@@ -683,6 +873,10 @@ interface ConnectionLog {
 | NFR-PCM-06 | 日志与列表性能 | 5000 条筛选 ≤ 200 ms；列表滚动 ≥ 55 fps | 虚拟滚动 |
 | NFR-PCM-07 | 图表重绘 | 单帧 ≤ 8 ms | Canvas 2D，60 s 窗口 30–1800 点 |
 | NFR-PCM-08 | 诊断包导出 | 500 条日志 + 180 样本 ≤ 500 ms | Markdown + JSON |
+| NFR-PCM-09 | PC 摄像头本机预览 | 首帧 ≤ 1.5 s；预览 ≥ 15 fps（640×480）；4 核 CPU 增量 ≤ 8%；内存增量 ≤ 30 MB | Rust 直接采集推帧，不经 HTTP 回环 |
+| NFR-PCM-10 | PC 摄像头远程观看 | LAN HTTPS 首帧 P95 ≤ 2.0 s；主码流 640×480@10 连续 10 分钟无断流；5 路并发时发送进程 CPU ≤ 25% | 与 Android 码流口径一致，复用同一编码帧 |
+| NFR-PCM-11 | PC 摄像头资源释放 | 关闭摄像头/停止节点/退出 Console 后 1 s 内释放相机句柄与监听端口；连续启停 50 次无句柄泄漏 | 任务管理器与端口探测验证 |
+| NFR-PCM-12 | PC 摄像头可恢复性 | 睡眠唤醒、USB 拔出重插、权限变更后 5 s 内检测到并可恢复（用户点击或自动重开）；异常路径 0 崩溃 | 故障注入表 §6.6 全覆盖 |
 
 ### 11.2 安全与隐私
 
@@ -694,6 +888,10 @@ interface ConnectionLog {
 | NFR-PCM-S4 | 日志与诊断包统一脱敏；导出前二次扫描，命中敏感模式即中止并提示 |
 | NFR-PCM-S5 | 指纹变化、令牌撤销（401/403）立即停止访问并清除界面敏感状态；不自动重试 |
 | NFR-PCM-S6 | 前端仅通过 Tauri IPC 调用白名单命令；不开放任意 shell、任意文件系统或网络访问能力 |
+| NFR-PCM-S7 | PC 摄像头节点默认关闭，仅本机用户显式开启；停止节点 1 s 内关闭监听端口并注销 mDNS，不启用 UPnP/NAT 穿透 |
+| NFR-PCM-S8 | PC 摄像头远程访问强制 HTTPS + 证书指纹 pin 配对；配对码 5 分钟过期、一次性使用、失败 5 次冷却 30 s；令牌仅存哈希，不写日志 |
+| NFR-PCM-S9 | 远程只能观看/数字变焦/暂停；恢复采集、解除遮罩、启停节点、刷新配对码、撤销授权仅本机可操作；远程操作全程审计 |
+| NFR-PCM-S10 | P0 摄像头画面不落盘、不上传；诊断包不含帧数据；日志与导出中配对码、令牌、`?token=` 一律脱敏 |
 
 ### 11.3 兼容性与可靠性
 
@@ -702,6 +900,8 @@ interface ConnectionLog {
 - 设备端兼容：现有已发布 Android APK（不新增接口依赖）；`tlsPort=0` 的 HTTP-only 设备走 `insecure` 状态提示。
 - 网络异常：断网、睡眠唤醒、路由器重启、AP 隔离、mDNS 丢包均应可恢复或给出人工入口；手动地址入口始终保留。
 - 稳定性：100 次连续断连-重连注入 0 崩溃、0 未关闭连接（对照 PC 基线 NFR-12）。
+- PC 摄像头硬件与系统：内置/USB UVC 摄像头；需 Windows 10 22H2 / Windows 11 相机隐私权限（设置 → 隐私和安全性 → 相机 → 允许桌面应用访问相机）；不依赖厂商私有 SDK；Windows 防火墙首次启动需用户允许专用网络入站。
+- PC 摄像头节点端口：HTTP 8080–8099、HTTPS 8443–8462，按序取空闲端口；与 Android 相机端端口范围一致但二者通常不在同一主机，若主机已有服务占用则顺延并在界面显示实际端口。
 
 ### 11.4 数据保留
 
@@ -709,9 +909,11 @@ interface ConnectionLog {
 | --- | --- | --- |
 | 实时探测样本 | 内存环形缓冲 | 每设备 1800 点（2 s × 1 h）；重启不恢复 |
 | 分钟级降采样 | SQLite | 每设备 1440 点（24 h），按 1 min 聚合均值/最大值 |
-| 连接日志 | 内存 + 本地日志文件 | 每设备 5000 条或 24 h 滚动（先到为准） |
+| 连接日志 | 内存 + 本地日志文件 | 每设备 5000 条或 24 h 滚动（先到为准）；含 `CAMERA` 类别 |
 | 事件缓存 | 沿用一期 | 不因本期改变 |
-| 确定性常量 | Rust/TS 共享配置 | 统一常量：`POLL_MS=2000`、`PROBE_TIMEOUT_MS=1500`、`JITTER_RTT_MS=150`、`OFFLINE_MS=15000`、`OFFLINE_MISS=5`、`RECONNECT_MAX_ATTEMPTS=10`、`STALE_PROBE_MS=30000`、`HEARTBEAT_WARN_MS=60000`、`HEARTBEAT_ERROR_MS=180000`、`BACKOFF_BASE_MS=500`、`BACKOFF_MAX_MS=8000` |
+| PC 摄像头画面 | 仅内存帧缓存（主/子码流各 1 帧） | 不落盘、不上传；关闭相机/停止节点即清空；P0 不保存快照文件 |
+| PC 摄像头节点授权 | Windows Credential Manager / 本机配置（令牌哈希） | 最多 5 个远端授权；停止节点不自动清除授权（用户可一键清除全部）；重启 Console 后节点默认关闭但授权保留 |
+| 确定性常量 | Rust/TS 共享配置 | 统一常量：`POLL_MS=2000`、`PROBE_TIMEOUT_MS=1500`、`JITTER_RTT_MS=150`、`OFFLINE_MS=15000`、`OFFLINE_MISS=5`、`RECONNECT_MAX_ATTEMPTS=10`、`STALE_PROBE_MS=30000`、`HEARTBEAT_WARN_MS=60000`、`HEARTBEAT_ERROR_MS=180000`、`BACKOFF_BASE_MS=500`、`BACKOFF_MAX_MS=8000`；PC 摄像头：`CAM_MAIN="640x480"`、`CAM_SUB="320x240"`、`CAM_FPS=10`、`CAM_PREVIEW_FPS=15`、`CAM_ZOOM_MIN=1.0`、`CAM_ZOOM_MAX=4.0`、`CAM_MAX_VIEWERS=5`、`CAM_PAIR_CODE_TTL_MS=300000`、`CAM_PAIR_CODE_MAX_FAILS=5`、`CAM_PAIR_CODE_COOLDOWN_MS=30000`、`CAM_RETRY_BUSY_MS=3000`、`PC_NODE_HTTP_RANGE=8080-8099`、`PC_NODE_HTTPS_RANGE=8443-8462` |
 
 ---
 
@@ -738,7 +940,17 @@ interface ConnectionLog {
 | TC-17 | 边界 | 已添加 5 台设备后尝试添加第 6 台 | 明确拒绝并提示上限；完成第 6 台之前已有 4 路视频，界面不创建第 5 路 |
 | TC-18 | 无障碍 | 仅键盘操作：1→J→Enter→Esc→/ 输入关键词 | 全流程可达；焦点可见；抽屉关闭后焦点回到原卡片 |
 | TC-19 | 兼容 | 1366×768、1024×768、1920×1080 与 200% 缩放 | 无横向滚动条、无遮挡、卡片重排正确 |
-| TC-20 | 功能 | Demo 在断网环境用 Chrome/Edge/Firefox/Safari 打开 | 无外链请求；数据波动、状态切换、日志筛选、详情弹窗均可用 |
+| TC-20 | 兼容 | Demo 在断网环境用 Chrome、Edge 打开（主要验收）；Firefox/Safari 列为加分走查项 | Chrome/Edge 无外链请求且全部交互可用；Firefox/Safari 若有差异记录问题单，不阻塞本期验收 |
+| TC-21 | 功能 | 在 PC 摄像头页点击「开启摄像头」并授权 Windows 相机权限 | 1.5 s 内出现本机预览；状态显示分辨率/帧率/码率；设备卡出现「本机 · PC 摄像头」并在线；日志含 `E_CAM_*` 采集开始记录 |
+| TC-22 | 异常 | 在 Windows 设置中关闭桌面应用相机权限后开启摄像头 | 预览区显示「需要相机权限」与打开设置指引；日志 `E_CAM_PERMISSION_DENIED`；不崩溃，设备卡工况 `camera_unavailable` |
+| TC-23 | 异常 | 用相机/会议软件独占摄像头后开启；关闭占用软件后重试 | 首次提示「摄像头被占用」与重试；关闭占用软件后重试成功；日志 `E_CAM_BUSY` |
+| TC-24 | 异常 | 采集过程中拔出 USB 摄像头，再重新插入 | 拔出后停止推流、设备卡离线并提示 `E_CAM_DISCONNECTED`；重插后自动重新打开并回在线；0 崩溃 |
+| TC-25 | 功能 | 启动 PC 摄像头节点，用安卓已发布 APK 扫描端口/局域网发现并输入配对码 | 安卓端发现设备并显示正确名称/指纹；配对成功（首个为 Owner）；安卓端实时画面出现首帧 ≤ 2 s；快照兜底正常；未修改安卓端任何代码 |
+| TC-26 | 功能 | 用另一台 PC Console（或现有 PC 观看链路）通过 mDNS 或手动 `https://IP:端口` + 配对码接入 PC 摄像头节点 | 指纹核对一致后配对成功，实时拉流与快照正常；PC 端设备详情显示主机地址、TLS 端口、指纹与状态字段 |
+| TC-27 | 功能 | 安卓观看端选择 2x/4x 变焦、1.0 下限、请求 9.0 越界； Owner 触发暂停；Member 触发暂停 | 变焦画面中心裁切变化且状态回写实际倍率，越界收敛并记 `E_CAM_ZOOM_CLAMPED`；Owner 暂停后主机本机横幅出现且需本机确认恢复；Member 收到 403 `owner_required` |
+| TC-28 | 安全 | 开启隐私遮罩；再尝试从安卓/PC 拉快照与实时流 | 主机预览纯黑提示；`/api/snapshot` 409 `masked`；实时流无真实画面；远程无法解除遮罩；本机解除后恢复 |
+| TC-29 | 边界 | 同时建立第 1–6 路远程观看；断开 1 路后再接 1 路 | 前 5 路正常；第 6 路收到 429 `too_many_viewers` 且主机日志 `E_CAM_VIEWER_LIMIT`；断开 1 路 1 s 内名额释放，第 7 次可接入 |
+| TC-30 | 安全/兼容 | 停止节点后检查端口/mDNS；重启 Console；导出诊断包 | 停止 1 s 内端口关闭、mDNS 注销、远程连接断开；重启 Console 节点默认关闭；诊断包含节点状态与 CAMERA 日志且敏感词扫描 0 命中、不含画面帧 |
 
 ---
 
@@ -754,22 +966,22 @@ interface ConnectionLog {
 ### 13.2 Demo 验收
 
 - 单文件 `.html`，无任何外部 CDN、字体、脚本、图片链接；离线双击可打开。
-- 包含：核心监控数据卡片（4 张 KPI）、连接状态指示器与设备卡、实时曲线（Canvas）、状态机与重连进度、模拟日志列表与筛选、设备详情弹窗/抽屉、演示控制（模拟断网/高延迟/恢复）。
-- 通过原生 JS 模拟数据波动与状态切换，状态变化有过渡动画，支持 `prefers-reduced-motion`。
+- 包含：核心监控数据卡片（4 张 KPI）、连接状态指示器与设备卡（含第 5 台「本机 · PC 摄像头」）、实时曲线（Canvas）、状态机与重连进度、模拟日志列表与筛选、设备详情弹窗/抽屉、**PC 摄像头视图（本机预览 + 可选真实摄像头授权 + 暂停/遮罩/变焦/镜像 + 节点服务启停 + 接入地址/指纹/配对码 + 安卓/PC 观看端模拟接入与断开 + 远程控制模拟 + 接入步骤）**、演示控制（模拟断网/高延迟/恢复全部/自动波动）。
+- 通过原生 JS 模拟数据波动与状态切换，状态变化有过渡动画，支持 `prefers-reduced-motion`；PC 摄像头优先尝试浏览器 `getUserMedia`（用户主动点击后授权），失败/无设备时自动回落到本地模拟画面并在界面标注「模拟画面」，不阻断评审。
 - 简体中文界面与中文代码注释；语义化标签与基本 ARIA。
 
 ### 13.3 交付物
 
 | 交付物 | 路径 |
 | --- | --- |
-| 三期 PC 端监控 PRD | `docs/16-PC端监控PRD.md` |
-| 单文件交互式 Demo | `docs/PRD-QuietSentry-PC-MONITOR-DEMO.html` |
+| 三期 PC 端监控 PRD（v1.1） | `docs/16-PC端监控PRD.md` |
+| 单文件交互式 Demo（含 PC 摄像头视图） | `docs/PRD-QuietSentry-PC-MONITOR-DEMO.html` |
 | 文档索引登记 | `docs/README.md` |
 
 ### 13.4 验证声明
 
-- 本任务为文档与原型 Demo 交付：已对 Demo 做离线打开、无外链、脚本语法与无头浏览器渲染自检（见任务处理结果）。
-- 真机联动、Windows 本地通知、性能与长稳指标属于后续实施任务（见「本次回写」派生子任务）的验收范围，本文档不声称已实测。
+- 本任务为文档与原型 Demo 交付：已对 Demo 做离线打开、无外链、脚本语法与 Chrome/Edge 无头浏览器渲染与交互自检（含 PC 摄像头视图、模拟接入/断开、遮罩/暂停/变焦）；真实摄像头授权路径在无头浏览器用假摄像头参数验证，真机硬件与 Windows 防火墙仅在后续实施任务验收。
+- 真机联动（含安卓真机接入）、Windows 本地通知、性能与长稳指标、跨浏览器（Firefox/Safari）走查属于后续实施任务的验收范围，本文档不声称已实测。
 
 ---
 
@@ -784,6 +996,13 @@ interface ConnectionLog {
 | Canvas 在高 DPI 与窗口缩放下的模糊 | 视觉质量 | `devicePixelRatio` 缩放 + 监听 resize 重算 | Demo 已验证 |
 | 日志/样本长期增长 | 存储与内存 | 内存环形缓冲 + 24 h 降采样 + 5000 条滚动 | 已定义 |
 | 是否需要 Android 端配合改动 | 工期 | P0 零 Android 改动；P1 推送通道须兼容旧 APK | 已确认 |
+| Windows 相机隐私权限默认可能拒绝桌面应用 | 本机摄像头打不开 | 启动前检查并给「打开 Windows 相机设置」直达引导；无法打开时保留模拟/说明，不崩溃 | 已定义（§6.6） |
+| 摄像头被会议软件等占用、USB 拔出、睡眠释放句柄 | 画面中断 | 明确的 `E_CAM_BUSY/E_CAM_DISCONNECTED` 状态与自动恢复策略；睡眠恢复后重新枚举 | 已定义（§6.6/§6.4） |
+| PC 摄像头节点在公共 Wi-Fi 被扫描/尝试配对 | 隐私泄露 | 默认关闭；配对码 5 分钟过期、一次性、失败 5 次冷却；HTTPS + 指纹 pin；远程不可解除遮罩/恢复采集；可一键停止节点并清空授权 | 已定义（§6.3/§5.7） |
+| PC 节点端口 8080–8099/8443–8462 被其它程序占用 | 节点启动失败 | 顺延取空闲端口并显示实际端口；全占用给 `E_CAM_PORT_BUSY`；不阻塞本机预览 | 待实施实测 |
+| 现有 `stream.rs` 旧端点/`streamStore.ts` 边界不一致（F-03） | PC 观看端接入或分帧失败 | 实施 PCM-FR-18/20 前先修复旧端点与边界常量并补单测（附录 B） | 待修复 |
+| 多摄像头映射为 front/back 与安卓 UI「前置/后置」文案不一致 | P1 多摄像头语义歧义 | P0 单摄像头 `canSwitch=false` 规避；P1 在接入引导中说明「摄像头 1/2」映射，必要时安卓端只增加显示文案（不破坏兼容） | 已定义（P1） |
+| PC 摄像头编码/多路观看 CPU 占用 | 笔记本发热/卡顿 | 复用同一采集帧，主/子码流缩放一次；本机预览限频 15 fps；远程总发送 CPU ≤ 25% 指标纳入 NFR 与测试 | 待实施实测 |
 
 ---
 
@@ -813,10 +1032,14 @@ interface ConnectionLog {
 - `docs/14-AI增强PRD.md`、`docs/15-AI值守实现说明.md`（二期 AI 值守）
 - `docs/13-AI监控GitHub调研.md`（调研文档写法参照）
 - `docs/evidence/t06349-brand/quietsentry-brand.json`、`console/src/styles.css`（设计 token）
-- `app/src/main/java/com/quietsentry/app/DeviceServer.kt`（端口、路由、鉴权头、`/api/status` 字段）
+- `app/src/main/java/com/quietsentry/app/DeviceServer.kt`（端口、路由、鉴权头、`/api/status` 21 字段、`/api/camera*`、MJPEG 边界 `quietsentry-frame`）
+- `app/src/main/java/com/quietsentry/app/DeviceHttp.kt`、`LiveStreamer.kt`、`LiveViewActivity.kt`、`DeviceListActivity.kt`、`MediaClient` 相关（安卓观看端现有行为与兼容约束）
+- `app/src/main/java/com/quietsentry/app/CameraControls.kt`（`front/back/external` 镜头键、变焦收敛与档位）
 - `app/src/main/java/com/quietsentry/app/GuardState.kt`、`PowerGuard.kt`（`heartbeatAt` 30 s 刷新、`stoppedReason` 枚举）
-- `app/src/main/java/com/quietsentry/app/LanDiscovery.kt`（`_quietsentry._tcp`）
+- `app/src/main/java/com/quietsentry/app/LanDiscovery.kt`（`_quietsentry._tcp` 与 TXT `name/fp/https`）
 - `console/src/crossStatus.ts`、`reconnectStore.ts`、`realDeviceStore.ts`、`App.tsx`（状态字典、错误码、退避公式、3 s 轮询现状）
+- `console/src-tauri/src/stream.rs`、`real_device.rs`、`discovery.rs`、`pairing.rs`、`cert_pin.rs`（现有观看链路与 F-03 证据）
+- `console/src/streamStore.ts`（`/api/live?quality=` 端点与边界常量 `qs-frame`，F-03 证据）
 
 ---
 
@@ -826,10 +1049,39 @@ interface ConnectionLog {
 | --- | --- |
 | 顶栏全局状态胶囊 | PCM-FR-01 |
 | 4 张 KPI 数据卡（在线设备/平均延迟/探测成功率/24 h 事件数） | PCM-FR-01 |
-| 设备卡（状态指示器、延迟/码率/电量、60 格 uptime 条、心跳年龄） | PCM-FR-02 |
+| 设备卡（状态指示器、延迟/码率/电量、60 格 uptime 条、心跳年龄；第 5 台「本机 · PC 摄像头」） | PCM-FR-02 / PCM-FR-22 |
 | 实时延迟/码率曲线（Canvas，阈值色带，当前值） | PCM-FR-03 |
 | 状态机条、重连倒计时面板与迁移时间线 | PCM-FR-04 |
-| 日志中心（级别/类别筛选、搜索、自动滚动暂停、单条详情） | PCM-FR-05 |
-| 设备详情抽屉（连接信息、全量状态字段、最近事件） | PCM-FR-06 |
+| 日志中心（级别/类别筛选、搜索、自动滚动暂停、单条详情；含 `CAMERA` 类别与本机摄像头设备） | PCM-FR-05 / PCM-FR-22 |
+| 设备详情抽屉（连接信息、全量状态字段、最近事件；PC 摄像头节点区块） | PCM-FR-06 / PCM-FR-22 |
 | 演示控制（模拟断网/高延迟/恢复全部/自动波动） | 仅用于验证 PCM-FR-04/07 的状态切换与日志流 |
 | 演示通知条（顶部 Toast，模拟本地通知） | PCM-FR-07 |
+| PC 摄像头视图：本机预览舞台、开/关摄像头、浏览器真实摄像头授权、暂停/本机确认恢复、隐私遮罩、镜像、数字变焦（1.0–4.0） | PCM-FR-18 / PCM-FR-21 |
+| PC 摄像头节点面板：服务启停、mDNS 名称、接入地址、TLS 指纹、6 位配对码与刷新 | PCM-FR-19 |
+| 模拟安卓端/PC 端接入与观看列表（平台、角色、延迟、码率、镜头/倍率、断开） | PCM-FR-20 |
+| 远程控制（观看端视角：变焦、暂停、快照、切镜头校验） | PCM-FR-21 |
+| 安卓/PC 接入步骤引导卡 | PCM-FR-20 |
+| 摄像头 `CAMERA` 日志与停止/暂停/遮罩/满额提示 | PCM-FR-22 |
+
+---
+
+## 附录 B：全面评审结论与 v1.1 修订记录
+
+> 评审范围：`docs/16-PC端监控PRD.md` v1.0、`docs/PRD-QuietSentry-PC-MONITOR-DEMO.html` v1.0，对照当前仓库代码（`DeviceServer.kt`、`CameraControls.kt`、`DeviceHttp.kt`、`LiveStreamer.kt`、`console/src-tauri/src/*`、`console/src/streamStore.ts`）与用户新增需求（PC 摄像头 + 安卓/PC 远程接入）。
+
+| 编号 | 级别 | 发现（证据） | 处置（v1.1） |
+| --- | --- | --- | --- |
+| F-01 | 高 | PRD §1.1/§5.2 声称 `/api/status` 22 字段，实际表只列 20 项；`DeviceServer.handleStatus` 实际返回 21 项且包含 T09023 新增的 `camera` 对象（`DeviceServer.kt`） | 本文档 §1.1/§5.2 修正为 21 字段并补 `camera` 行；状态字段口径以代码为准 |
+| F-02 | 高 | v1.0 未覆盖 T09023 的 `/api/camera`、`/api/camera/switch`、`/api/camera/zoom` 与安卓观看端镜头/变倍能力 | §5.1/§5.2/§5.7/§7.2 增加镜头与变焦契约；PC 摄像头 P0 支持 `/api/camera` 与 `/api/camera/zoom`，P1 多摄像头切换 |
+| F-03 | 高 | `console/src-tauri/src/stream.rs::build_mjpeg_endpoint` 及单测仍生成 `/api/stream/{main|sub}.mjpeg`（Android `DeviceServer` 无此路由，运行期 `live_curl_command` 实际走 `/api/live?quality=`）；`console/src/streamStore.ts` 路径正确但 boundary 写 `qs-frame`，而 Android 服务端与 Rust `MjpegBoundaryParser` 都要求 `quietsentry-frame` | PRD §4.3/§5.1/§14 明确唯一端点与边界；作为 PCM-FR-18/20 前置修复项（建议单独建单修复 `stream.rs` 死代码/单测与 `streamStore.ts` 边界常量） |
+| F-04 | 中 | §5.1 `/api/pair` 错误码列举不全，遗漏 `bad_json`、`missing_code`、`invalid_invite`；配对响应含 `serverPublicKey`、`expiresAt` 未完整说明 | §5.1 补齐 `pair` 响应字段与错误码；§5.7.1 定义 PC 节点同口径配对 |
+| F-05 | 中 | §0/§4.1「不引入任何新的服务端组件 / 无服务端组件」与新增 PC 摄像头节点（本机局域网服务）冲突 | 改写为「不引入云端服务端组件」；架构图/职责表明确 `pc_camera_server` 为 Console 内置本机可关服务 |
+| F-06 | 中 | Demo 使用的原因码 `E_DISCOVERED/E_PAIRED/E_PROBE_OK/E_HEARTBEAT_OK/E_LOW_FREQ/E_MISSED_SYNC/E_MANUAL_RETRY/E_STATE_SYNC/E_STREAM/E_AUTO_DEMO` 未登记在 PRD §5.6；`time_limit` 在 Demo 用 `E_COND_STOPPED` 而 PRD 无对应码 | §5.6 新增 `E_COND_TIME_LIMIT` 与「补充登记的正式原因码」清单；Demo `time_limit` 文案对齐 |
+| F-07 | 低 | §10.1 写「最新日志（8 行）」，Demo v1.0 只渲染 5 条 | Demo 改为 8 条（与 PRD 一致），并保留无日志空态 |
+| F-08 | 中 | v1.0 §13.4 仅声明 Chrome headless 自检，但 TC-20 要求 Chrome/Edge/Firefox/Safari 全通过，存在过度声明 | 收紧 TC-20 为 Chrome/Edge 主要验收，Firefox/Safari 列加分走查；§13.4 如实说明验证范围 |
+| F-09 | 中 | 用户新增需求「PC 摄像头监控 + 安卓/PC 接入 PC 摄像头远程监控」在 PRD 与 Demo 中均缺失 | 新增 §5.7 对外契约、§6.6 异常处理、§7.2 PCM-FR-18~22、§10 UI、§11 NFR、§12 TC-21~30、附录 A 映射；Demo 新增「PC 摄像头」视图与第 5 台设备卡 |
+| F-10 | 低 | 设备容量口径「最多 5 台」未说明本机 PC 摄像头是否占名额与是否占并发探测 | §7.1 PCM-FR-10 明确：含本机 PC 摄像头共 5 台；本机走本机通道不占 4 台远端并发探测名额 |
+| F-11 | 低 | 「PC 端不采集画面内容」的旧表述与 PC 摄像头采集冲突 | §6.3 改为「监控数值样本不采集画面内容；PC 摄像头画面仅本机内存处理，不落盘、不上传」 |
+| F-12 | 低 | PC 摄像头节点与远端观看端双向权限边界（暂停恢复、遮罩、配对码）未定义，易出现远程越权 | §5.7.1/§5.7.3 定义远程与本机权限矩阵，并写入 NFR-PCM-S7~S10 与 TC-27~30 |
+
+**评审结论**：v1.0 的连接监控主线（状态机、阈值、退避、日志、Demo 交互）整体自洽、可实施；主要问题集中在接口事实漂移（F-01~F-04）、文档边界冲突（F-05/F-11）与新增 PC 摄像头需求缺口（F-09/F-12）。v1.1 已全部在 PRD 与 Demo 中处置；其中 F-03 属既有 Console 代码缺陷，需在实施阶段先行修复，不在本次文档任务中改代码。
