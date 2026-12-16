@@ -21,12 +21,12 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import androidx.camera.core.CameraSelector
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
@@ -45,9 +45,14 @@ import java.util.Locale
 class MainActivity : AppCompatActivity() {
 
     private lateinit var previewView: PreviewView
+    private lateinit var previewSwitch: ImageButton
     private lateinit var statusText: TextView
     private lateinit var bannerPermission: TextView
     private lateinit var recentEvent: TextView
+
+    /** 本地预览当前镜头朝向（T09023）：启动/进入值守默认后置，切到前置后再点切回 */
+    private var previewLensFacing: Int = CameraControls.BACK
+    private var cameraProvider: ProcessCameraProvider? = null
 
     private val requiredPermissions = buildList {
         add(Manifest.permission.CAMERA)
@@ -156,6 +161,9 @@ class MainActivity : AppCompatActivity() {
         }
         setContentView(R.layout.activity_main)
         previewView = findViewById(R.id.preview_view)
+        previewSwitch = findViewById(R.id.preview_switch)
+        previewSwitch.setOnClickListener { switchPreviewLens() }
+        previewSwitch.visibility = View.GONE
         statusText = findViewById(R.id.status_text)
         primaryButton = findViewById(R.id.primary_button)
         bannerPermission = findViewById(R.id.banner_permission)
@@ -341,6 +349,9 @@ class MainActivity : AppCompatActivity() {
     private fun suppressPreview() {
         previewView.visibility = View.GONE
         previewSuppressed = true
+        // 值守由服务独占相机且默认后置；界面重新接管预览时也从后置重新开始（T09023）
+        previewLensFacing = CameraControls.BACK
+        previewSwitch.visibility = View.GONE
         statusText.text = if (GuardState.isPaused(this)) {
             getString(R.string.state_paused)
         } else {
@@ -638,27 +649,87 @@ class MainActivity : AppCompatActivity() {
         val future = ProcessCameraProvider.getInstance(this)
         future.addListener({
             val provider = future.get()
+            cameraProvider = provider
             bindPreview(provider)
         }, ContextCompat.getMainExecutor(this))
     }
 
-    private fun bindPreview(provider: ProcessCameraProvider) {
+    /**
+     * 绑定本地预览（T09023）：按当前镜头朝向从 CameraX 可用镜头里精确选一颗，
+     * 默认优先后置（无后置机型自动落到前置），不再写死 DEFAULT_BACK_CAMERA。
+     * 返回是否绑定成功，供切换镜头时做失败回退。
+     */
+    private fun bindPreview(provider: ProcessCameraProvider): Boolean {
+        val cameras = CameraCapabilities.cameras(this, provider.availableCameraInfos)
+        val target = CameraCapabilities.pick(cameras, previewLensFacing)
+        if (target == null) {
+            cameraBusy = true
+            refreshBanner()
+            statusText.text = getString(R.string.camera_missing)
+            previewSwitch.visibility = View.GONE
+            return false
+        }
+        // 实际绑定结果写回朝向：请求的镜头不可用时 pick 已回退到 primary 规则选出的镜头
+        previewLensFacing = target.facing
         val preview = Preview.Builder().build().also {
             it.surfaceProvider = previewView.surfaceProvider
         }
-        try {
+        return try {
             provider.unbindAll()
-            provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview)
+            provider.bindToLifecycle(this, CameraCapabilities.selector(target), preview)
             // 绑定成功说明占用已释放，横幅立即收起，不等下一轮 ticker
             if (cameraBusy) {
                 cameraBusy = false
                 refreshBanner()
             }
+            updatePreviewSwitch(cameras)
+            true
         } catch (e: Exception) {
             // 旧设备可能没有后置主摄，或镜头被其他应用占用，失败要让用户看到原因
             cameraBusy = true
             refreshBanner()
             statusText.text = getString(R.string.camera_open_failed, e.message ?: "")
+            previewSwitch.visibility = View.GONE
+            false
         }
+    }
+
+    /**
+     * 本地预览切换前后置（T09023）：后置↔前置交替；只有一颗镜头或无预览时隐藏入口。
+     * 复用同一个 PreviewView 直接重绑，不插黑屏遮罩，切换后状态栏给出“已切换到前置/后置镜头”反馈。
+     */
+    private fun switchPreviewLens() {
+        if (CaptureService.isRunning || previewSuppressed) return
+        val provider = cameraProvider ?: return
+        val cameras = CameraCapabilities.cameras(this, provider.availableCameraInfos)
+        val available = cameras.map { CameraControls.lensKey(it.facing) }.distinct()
+        val nextKey = CameraControls.nextLens(CameraControls.lensKey(previewLensFacing), available) ?: return
+        val nextFacing = CameraControls.parseLens(nextKey) ?: return
+        val previous = previewLensFacing
+        previewLensFacing = nextFacing
+        if (!bindPreview(provider)) {
+            // 目标镜头绑定失败时回退到原镜头，避免预览停在错误状态
+            previewLensFacing = previous
+            bindPreview(provider)
+            return
+        }
+        statusText.text = getString(
+            if (previewLensFacing == CameraControls.FRONT) R.string.lens_front else R.string.lens_back
+        )
+    }
+
+    /** 切换按钮只在“有另一颗镜头可切”且预览可见时出现，无障碍描述随目标镜头变化 */
+    private fun updatePreviewSwitch(cameras: List<CameraCapabilities.Primary>) {
+        val available = cameras.map { CameraControls.lensKey(it.facing) }.distinct()
+        val next = CameraControls.nextLens(CameraControls.lensKey(previewLensFacing), available)
+        if (next == null || previewSuppressed) {
+            previewSwitch.visibility = View.GONE
+            return
+        }
+        previewSwitch.visibility = View.VISIBLE
+        previewSwitch.contentDescription = getString(
+            if (next == CameraControls.LENS_FRONT) R.string.camera_switch_to_front
+            else R.string.camera_switch_to_back
+        )
     }
 }

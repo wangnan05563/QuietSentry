@@ -15,6 +15,13 @@
     <string name="capture_remote_torch">手电已打开 · 10 秒后自动关闭</string>
     <!-- PRD §10.5 能力降级：没有后置镜头时如实说明当前用的是前置 -->
     <string name="capture_running_front">值守中 · 本机无后置镜头，正在使用前置镜头</string>
+    <!-- T09023：远程主动切到前置镜头时不能说成“本机无后置”，避免误导用户以为后置坏了 -->
+    <string name="capture_running_front_switched">值守中 · 正在使用前置镜头</string>
+    <string name="capture_remote_switch">观看端已切换到%1$s镜头</string>
+    <string name="camera_lens_back">后置</string>
+    <string name="camera_lens_front">前置</string>
+    <string name="camera_switch_to_back">切换到后置摄像头</string>
+    <string name="camera_switch_to_front">切换到前置摄像头</string>
     <string name="camera_busy">相机被其他应用占用，等待释放…</string>
     <string name="camera_retrying">相机暂不可用，正在重试（%1$d/%2$d）</string>
     <string name="camera_missing_title">静哨 · 无法进入值守</string>
@@ -517,6 +524,11 @@
     <string name="live_pause_done">相机端已暂停采集</string>
     <string name="live_pause_overlay">已暂停采集，需在相机端重新开始值守</string>
     <string name="live_pause_failed">暂停请求失败：设备可能离线或已停止值守</string>
+    <!-- T09023：远程镜头切换与倍率控件 -->
+    <string name="live_zoom_desc">选择变焦倍率</string>
+    <string name="live_zoom_current">当前倍率 %1$s</string>
+    <string name="live_camera_switch_failed">切换摄像头失败：设备离线、未值守或无权操作</string>
+    <string name="live_zoom_failed">调整倍率失败：设备离线、未值守或当前镜头不支持变焦</string>
     <string name="pause_remote_title">静哨 · 已被观看端暂停</string>
     <string name="pause_remote_notice">采集已由观看端远程暂停，需在本机重新开始值守</string>
 

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 圆形图标按钮底（T09023）：参照参考图深灰圆底 + 白色图标；按下时略提亮作为触觉反馈 -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_pressed="true">
+        <shape android:shape="oval">
+            <solid android:color="@color/qs_control_scrim_pressed" />
+        </shape>
+    </item>
+    <item android:state_enabled="false">
+        <shape android:shape="oval">
+            <solid android:color="@color/qs_control_scrim_disabled" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="oval">
+            <solid android:color="@color/qs_control_scrim" />
+        </shape>
+    </item>
+</selector>

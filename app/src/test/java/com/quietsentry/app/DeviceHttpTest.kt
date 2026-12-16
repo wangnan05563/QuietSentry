@@ -8,6 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.net.ServerSocket
 import java.net.Socket
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 
 /**
@@ -99,12 +100,105 @@ class DeviceHttpTest {
         assertFalse(DeviceHttp.leave("127.0.0.1", closedPort, "tok"))
     }
 
+    @Test
+    fun `切换镜头向服务端发送目标镜头`() {
+        val captured = AtomicReference("")
+        val port = serveOnceCapture(200, ByteArray(0), captured)
+
+        val result = DeviceHttp.switchLens("127.0.0.1", port, "tok", "front")
+
+        assertTrue(result.ok)
+        val request = captured.get()
+        assertTrue(request.startsWith("POST /api/camera/switch"))
+        assertTrue(request.contains("\"lens\":\"front\""))
+        assertTrue(request.contains("X-Auth-Token: tok", ignoreCase = true))
+    }
+
+    @Test
+    fun `切换镜头失败回落到 http 状态码`() {
+        val port = serveOnce(400, "{\"error\":\"lens_unavailable\"}".toByteArray())
+
+        val result = DeviceHttp.switchLens("127.0.0.1", port, "tok", "front")
+
+        assertFalse(result.ok)
+        assertEquals("http_400", result.error)
+    }
+
+    @Test
+    fun `变焦向服务端发送倍率数值`() {
+        val captured = AtomicReference("")
+        val port = serveOnceCapture(200, ByteArray(0), captured)
+
+        val result = DeviceHttp.zoom("127.0.0.1", port, "tok", 2.5f)
+
+        assertTrue(result.ok)
+        val request = captured.get()
+        assertTrue(request.startsWith("POST /api/camera/zoom"))
+        assertTrue(request.contains("\"ratio\":2.5"))
+    }
+
+    @Test
+    fun `非法倍率不发网络请求`() {
+        val closedPort = ServerSocket(0).use { it.localPort }
+
+        val nan = DeviceHttp.zoom("127.0.0.1", closedPort, "tok", Float.NaN)
+        val zero = DeviceHttp.zoom("127.0.0.1", closedPort, "tok", 0f)
+
+        assertFalse(nan.ok)
+        assertEquals("bad_zoom", nan.error)
+        assertFalse(zero.ok)
+        assertEquals("bad_zoom", zero.error)
+    }
+
     /** 只应答一次的极简 HTTP 服务；读掉请求体再回包，避免客户端写半截被重置 */
     private fun serveOnce(status: Int, body: ByteArray, headers: Map<String, String> = emptyMap()): Int {
         val server = ServerSocket(0)
         thread(isDaemon = true, name = "http-stub") {
             runCatching {
                 server.accept().use { client -> reply(client, status, body, headers) }
+            }
+            server.close()
+        }
+        return server.localPort
+    }
+
+    /** 捕获完整请求报文（请求行 + 头 + 体）后应答一次，用于断言路径/方法与 JSON 体 */
+    private fun serveOnceCapture(status: Int, body: ByteArray, captured: AtomicReference<String>): Int {
+        val server = ServerSocket(0)
+        thread(isDaemon = true, name = "http-stub-capture") {
+            runCatching {
+                server.accept().use { client ->
+                    val input = client.getInputStream()
+                    val buffer = ByteArray(4096)
+                    val text = StringBuilder()
+                    // 请求头与请求体可能分两次到达：先读到空行，再按 Content-Length 补齐请求体
+                    var headerEnd = -1
+                    while (headerEnd < 0) {
+                        val read = input.read(buffer)
+                        if (read <= 0) break
+                        text.append(String(buffer, 0, read, Charsets.UTF_8))
+                        headerEnd = text.indexOf("\r\n\r\n")
+                    }
+                    if (headerEnd >= 0) {
+                        val head = text.substring(0, headerEnd)
+                        val contentLength = Regex("(?i)content-length:\\s*(\\d+)")
+                            .find(head)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                        var missing = contentLength - (text.length - headerEnd - 4)
+                        while (missing > 0) {
+                            val read = input.read(buffer, 0, minOf(missing, buffer.size))
+                            if (read <= 0) break
+                            text.append(String(buffer, 0, read, Charsets.UTF_8))
+                            missing -= read
+                        }
+                    }
+                    captured.set(text.toString())
+                    val head = "HTTP/1.1 $status Test\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n"
+                    client.getOutputStream().apply {
+                        write(head.toByteArray(Charsets.US_ASCII))
+                        write(body)
+                        flush()
+                    }
+                }
             }
             server.close()
         }

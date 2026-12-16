@@ -12,11 +12,15 @@ import android.os.Looper
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import android.util.TypedValue
+import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.ImageButton
 import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -45,6 +49,17 @@ class LiveViewActivity : AppCompatActivity() {
     private lateinit var sirenButton: Button
     private lateinit var torchButton: Button
     private lateinit var personBoxes: PersonBoxOverlay
+
+    // 远程镜头控件（T09023）：圆形切换图标、倍率图标、当前倍率徽标与展开的倍率胶囊
+    private lateinit var cameraControls: View
+    private lateinit var cameraSwitchButton: ImageButton
+    private lateinit var zoomToggleButton: ImageButton
+    private lateinit var zoomValueBadge: TextView
+    private lateinit var zoomBar: LinearLayout
+    private var remoteCamera: DeviceHttp.CameraState? = null
+    private var zoomBarExpanded = false
+    private var cameraActionInFlight = false
+    private val cameraRefreshRetry = Runnable { refreshCameraState() }
 
     private lateinit var device: DeviceRegistry.Device
     private lateinit var streamer: LiveStreamer
@@ -84,6 +99,8 @@ class LiveViewActivity : AppCompatActivity() {
             // 网络请求必须离开主线程；结果只用于更新提示，失败静默保持上一次状态
             Thread {
                 val status = runCatching { DeviceHttp.status(host, port, token) }.getOrNull()
+                // 镜头/倍率能力随相机重绑和观看端操作变化，跟状态轮询同频刷新（T09023）
+                val camera = runCatching { DeviceHttp.camera(host, port, token) }.getOrNull()
                 if (status != null && status.throttled != deviceThrottled) {
                     onUi {
                         deviceThrottled = status.throttled
@@ -93,6 +110,9 @@ class LiveViewActivity : AppCompatActivity() {
                             statusText.setText(R.string.live_status_throttled)
                         }
                     }
+                }
+                if (camera != null) onUi {
+                    if (!cameraActionInFlight && !pauseCommitted) applyCameraState(camera)
                 }
             }.start()
             uiHandler.postDelayed(this, STATUS_POLL_MS)
@@ -160,6 +180,14 @@ class LiveViewActivity : AppCompatActivity() {
             if (activeDeterrent == DETERRENT_TORCH) requestDeterrentStop(DETERRENT_TORCH)
             else confirmDeterrent(siren = false)
         }
+        // 远程镜头控件（T09023）：切换图标按硬件可用镜头切换，倍率图标展开/收起倍率胶囊
+        cameraControls = findViewById(R.id.live_camera_controls)
+        cameraSwitchButton = findViewById(R.id.live_camera_switch)
+        zoomToggleButton = findViewById(R.id.live_zoom_toggle)
+        zoomValueBadge = findViewById(R.id.live_zoom_value)
+        zoomBar = findViewById(R.id.live_zoom_bar)
+        cameraSwitchButton.setOnClickListener { switchRemoteCamera() }
+        zoomToggleButton.setOnClickListener { toggleZoomBar() }
 
         // 对讲必须“按住说话”：默认不常开麦克风（PRD FR-16），因此用触摸事件而不是点击
         talkButton = findViewById(R.id.live_talk)
@@ -231,7 +259,10 @@ class LiveViewActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         // 设备不存在时 onCreate 已经 finish，但 onStart 仍会被调用一次，这里必须避免碰未初始化的字段
-        if (::streamer.isInitialized) streamer.start(quality)
+        if (::streamer.isInitialized) {
+            streamer.start(quality)
+            refreshCameraState()
+        }
     }
 
     override fun onStop() {
@@ -246,6 +277,7 @@ class LiveViewActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         uiHandler.removeCallbacks(statusPoll)
+        uiHandler.removeCallbacks(cameraRefreshRetry)
         stopTalk()
         if (::streamer.isInitialized) streamer.release()
         super.onDestroy()
@@ -278,6 +310,8 @@ class LiveViewActivity : AppCompatActivity() {
             counterText.text = ""
             statusText.text = getString(R.string.live_pause_overlay)
             findViewById<View>(R.id.live_actions).visibility = View.GONE
+            // 已暂停采集时镜头切换/变焦都作用不到相机上，与动作列一起收起（T09023）
+            cameraControls.visibility = View.GONE
             return
         }
         // 断流状态清掉残留框：框只对正在播的流有意义；切换过渡期画面还在，框随画面保留
@@ -406,6 +440,7 @@ class LiveViewActivity : AppCompatActivity() {
                     // 暂停后对讲/警笛/手电都无法作用在已停采集的相机上，继续显示只会
                     // 压住居中提示；隐藏整列动作，把画面中央让给“需在相机端恢复”。
                     findViewById<View>(R.id.live_actions).visibility = View.GONE
+                    cameraControls.visibility = View.GONE
                     statusText.text = getString(R.string.live_pause_overlay)
                     findViewById<Button>(R.id.live_pause).isEnabled = false
                 }
@@ -541,6 +576,163 @@ class LiveViewActivity : AppCompatActivity() {
         }.start()
     }
 
+    /** 异步拉取设备镜头/变焦能力（T09023）：失败静默保留上一次状态，不打扰观看 */
+    private fun refreshCameraState() {
+        val host = device.host
+        val port = device.port
+        val token = device.token
+        Thread {
+            val state = runCatching { DeviceHttp.camera(host, port, token) }.getOrNull() ?: return@Thread
+            onUi {
+                if (!cameraActionInFlight && !pauseCommitted) applyCameraState(state)
+            }
+        }.start()
+    }
+
+    /**
+     * 按服务端能力动态渲染控件（T09023）：
+     * - 双摄机型显示摄像头切换图标，单摄机型隐藏；
+     * - 支持变焦显示倍率图标 + 当前倍率徽标 + 胶囊档位，不支持变焦则整组隐藏（不留禁用占位）。
+     * 每次渲染都保留用户当前展开/收起胶囊的状态，不被 15 秒状态轮询意外收起。
+     */
+    private fun applyCameraState(state: DeviceHttp.CameraState) {
+        remoteCamera = state
+        val usable = state.running
+        val canSwitch = usable && state.canSwitch
+        cameraSwitchButton.visibility = if (canSwitch) View.VISIBLE else View.GONE
+        if (canSwitch) {
+            val next = CameraControls.nextLens(state.lens, state.lenses)
+            cameraSwitchButton.contentDescription = getString(
+                if (next == CameraControls.LENS_FRONT) R.string.camera_switch_to_front
+                else R.string.camera_switch_to_back
+            )
+            cameraSwitchButton.isEnabled = !cameraActionInFlight
+        }
+        val zoomSupported = usable && state.zoomSupported
+        zoomToggleButton.visibility = if (zoomSupported) View.VISIBLE else View.GONE
+        zoomValueBadge.visibility = if (zoomSupported) View.VISIBLE else View.GONE
+        if (!zoomSupported) {
+            zoomBar.visibility = View.GONE
+            zoomBarExpanded = false
+            zoomValueBadge.text = ""
+            return
+        }
+        val steps = zoomStepsFor(state)
+        val current = CameraControls.formatZoom(state.zoom, selected = true)
+        zoomValueBadge.text = current
+        zoomValueBadge.contentDescription = getString(R.string.live_zoom_current, current)
+        zoomToggleButton.isEnabled = !cameraActionInFlight
+        renderZoomBar(steps, state.zoom)
+        zoomBar.visibility = if (zoomBarExpanded) View.VISIBLE else View.GONE
+    }
+
+    /** 档位优先用服务端按硬件生成的列表；旧版本服务端缺失时用同一套纯逻辑补算，口径一致 */
+    private fun zoomStepsFor(state: DeviceHttp.CameraState): List<Float> =
+        state.zoomSteps.ifEmpty { CameraControls.zoomSteps(state.zoomMin, state.zoomMax) }
+
+    /**
+     * 渲染倍率胶囊：每个档位都是 48dp 圆形点击区，选中项用圆形高亮底（对照参考图 1x），
+     * 文案规则为“选中带 x、未选中不带 x、0.x 省略前导 0”，与参考图 `.6 1x 2 3 10` 一致。
+     */
+    private fun renderZoomBar(steps: List<Float>, zoom: Float) {
+        zoomBar.removeAllViews()
+        if (steps.isEmpty()) return
+        val active = CameraControls.nearestStep(steps, zoom)
+        val size = resources.getDimensionPixelSize(R.dimen.qs_size_button)
+        val textPx = resources.getDimension(R.dimen.qs_text_status)
+        steps.forEach { step ->
+            val selected = active != null && kotlin.math.abs(active - step) < 0.01f
+            val item = TextView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(size, size)
+                gravity = Gravity.CENTER
+                setTextSize(TypedValue.COMPLEX_UNIT_PX, textPx)
+                setTextColor(getColor(R.color.qs_text))
+                background = ContextCompat.getDrawable(this@LiveViewActivity, R.drawable.live_zoom_item_bg)
+                isSelected = selected
+                text = CameraControls.formatZoom(step, selected = selected)
+                contentDescription = getString(
+                    R.string.live_zoom_current,
+                    CameraControls.formatZoom(step, selected = true)
+                )
+                setOnClickListener { selectRemoteZoom(step) }
+            }
+            zoomBar.addView(item)
+        }
+    }
+
+    /** 倍率图标：展开/收起倍率胶囊；展开时顺手刷新一次，拿其他观看端改过的最新倍率 */
+    private fun toggleZoomBar() {
+        val state = remoteCamera ?: return
+        if (!state.running || !state.zoomSupported) return
+        zoomBarExpanded = !zoomBarExpanded
+        applyCameraState(state)
+        if (zoomBarExpanded) refreshCameraState()
+    }
+
+    /**
+     * 远程变焦（T09023）：先即时高亮目标档位再发请求（倍率需即时生效），
+     * 失败回滚到原状态并提示；成功后以服务端返回/能力刷新校准。
+     */
+    private fun selectRemoteZoom(ratio: Float) {
+        val state = remoteCamera ?: return
+        if (!state.running || !state.zoomSupported || cameraActionInFlight) return
+        if (kotlin.math.abs(state.zoom - ratio) < 0.01f) return
+        cameraActionInFlight = true
+        val previous = state
+        applyCameraState(state.copy(zoom = ratio))
+        val host = device.host
+        val port = device.port
+        val token = device.token
+        Thread {
+            val result = runCatching { DeviceHttp.zoom(host, port, token, ratio) }
+                .getOrDefault(DeviceHttp.ControlResult(false, "unreachable"))
+            onUi {
+                cameraActionInFlight = false
+                if (result.ok) {
+                    refreshCameraState()
+                } else {
+                    applyCameraState(previous)
+                    toast(getString(R.string.live_zoom_failed))
+                }
+            }
+        }.start()
+    }
+
+    /**
+     * 远程切换前后置（T09023）：目标镜头取当前镜头的另一端，服务端立即受理后异步重绑相机，
+     * 因此接口返回后先立即刷新一次，再延时补刷一次拿到新镜头的真实变焦硬件范围。
+     */
+    private fun switchRemoteCamera() {
+        val state = remoteCamera ?: return
+        if (!state.running || cameraActionInFlight) return
+        val target = CameraControls.nextLens(state.lens, state.lenses) ?: return
+        cameraActionInFlight = true
+        cameraSwitchButton.isEnabled = false
+        zoomToggleButton.isEnabled = false
+        val host = device.host
+        val port = device.port
+        val token = device.token
+        Thread {
+            val result = runCatching { DeviceHttp.switchLens(host, port, token, target) }
+                .getOrDefault(DeviceHttp.ControlResult(false, "unreachable"))
+            onUi {
+                cameraActionInFlight = false
+                cameraSwitchButton.isEnabled = true
+                zoomToggleButton.isEnabled = true
+                if (result.ok) {
+                    toast(getString(if (target == CameraControls.LENS_FRONT) R.string.lens_front else R.string.lens_back))
+                    refreshCameraState()
+                    uiHandler.removeCallbacks(cameraRefreshRetry)
+                    uiHandler.postDelayed(cameraRefreshRetry, CAMERA_REFRESH_DELAY_MS)
+                    uiHandler.postDelayed(cameraRefreshRetry, CAMERA_REFRESH_DELAY_MS * 2)
+                } else {
+                    toast(getString(R.string.live_camera_switch_failed))
+                    refreshCameraState()
+                }
+            }
+        }.start()
+    }
+
     /** PRD 4.3：令牌失效不再留在画面页反复重试，弹一次说明并给出扫码出路 */
     private fun promptRepair() {
         if (isFinishing || isDestroyed) return
@@ -591,5 +783,7 @@ class LiveViewActivity : AppCompatActivity() {
         private const val FALLBACK_THROTTLE_MS = 10_000L
         // 降载状态轮询间隔：降载由温度/电量决定，变化缓慢，15 秒足够且几乎不产生流量
         private const val STATUS_POLL_MS = 15_000L
+        // 切换镜头后服务端异步重绑相机，补刷变焦能力的延时（新相机打开后 ZoomState 才就绪）
+        private const val CAMERA_REFRESH_DELAY_MS = 650L
     }
 }

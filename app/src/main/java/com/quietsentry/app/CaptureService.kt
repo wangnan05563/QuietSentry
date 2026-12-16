@@ -19,8 +19,10 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import androidx.camera.core.Camera
+import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
+import androidx.camera.core.ZoomState
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.video.FileOutputOptions
 import androidx.camera.video.PendingRecording
@@ -34,6 +36,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.LifecycleService
+import androidx.lifecycle.LiveData
+import androidx.lifecycle.Observer
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -84,6 +88,16 @@ class CaptureService : LifecycleService() {
 
     /** 远程手电（PRD FR-16）需要 CameraControl；只在绑定期间有效，销毁后必须清空 */
     private var boundCamera: Camera? = null
+
+    /** 远程切换镜头（T09023）的目标朝向；null 表示按默认规则优先后置（无后置则前置） */
+    private var preferredLensFacing: Int? = null
+
+    /** 当前实际绑定成功的镜头朝向：切换请求与已绑定镜头一致时无需重绑 */
+    private var boundLensFacing: Int = CameraSelector.LENS_FACING_BACK
+
+    /** 相机 ZoomState 观察者：解绑前必须摘掉，否则旧镜头的回调会覆盖新镜头的倍率能力 */
+    private var zoomLiveData: LiveData<ZoomState>? = null
+    private var zoomObserver: Observer<ZoomState>? = null
 
     /**
      * 相机可用性监听（PRD §10.5 能力降级）：相机是独占资源，被其他应用抢走时
@@ -218,6 +232,10 @@ class CaptureService : LifecycleService() {
         isRunning = true
         // 档位只在“开始这次值守”时确定；下面相机被抢占后的重绑不能把中途修改提前带进来
         guardQuality = RecordingQuality.selected(this)
+        // T09023：每次开始值守都回到默认后置镜头，并清掉上一轮远程切换/变焦留下的运行态
+        preferredLensFacing = null
+        boundLensFacing = CameraSelector.LENS_FACING_BACK
+        CameraRuntime.reset()
         // 标记仍是“值守中”说明上次是被杀或设备重启：这就是被杀检测的证据，先记账再继续采集
         if (GuardState.isActive(this)) {
             val count = GuardState.crashCount(this) + 1
@@ -277,11 +295,15 @@ class CaptureService : LifecycleService() {
         val active = recording
         recording = null
         active?.stop()
-        val primary = CameraCapabilities.primary(this, cameraProvider.availableCameraInfos)
+        // 重绑前摘掉旧镜头的 ZoomState 观察者：它的迟到回调不能覆盖新镜头的能力
+        detachZoomObserver()
+        val cameras = CameraCapabilities.cameras(this, cameraProvider.availableCameraInfos)
+        val primary = CameraCapabilities.pick(cameras, preferredLensFacing)
         if (primary == null) {
             reportCameraMissing()
             return
         }
+        val lenses = cameras.map { CameraControls.lensKey(it.facing) }.distinct()
         watchCamera(primary.id)
         val recorderBuilder = CameraCapabilities.recorder(primary, guardQuality)
         if (recorderBuilder == null) {
@@ -304,19 +326,27 @@ class CaptureService : LifecycleService() {
             .also { it.setAnalyzer(analysisExecutor, buildFrameAnalyzer(detector, detection)) }
         try {
             cameraProvider.unbindAll()
-            boundCamera = cameraProvider.bindToLifecycle(
+            // 解绑后旧 Camera 已失效：先清空，重绑失败进入重试期间远程切换才会走完整重绑而不是误判“已是目标镜头”
+            boundCamera = null
+            val camera = cameraProvider.bindToLifecycle(
                 cameraOwner,
                 CameraCapabilities.selector(primary),
                 capture,
                 analysis
             )
+            boundCamera = camera
+            boundLensFacing = primary.facing
+            // 以实际绑定结果为目标偏好：请求的镜头不可用时统一回退到 primary 规则选出的镜头
+            preferredLensFacing = primary.facing
+            observeZoomState(camera, generation, primary.facing, lenses)
             bindTorchSwitch()
             bindRetries = 0
             rebinding = false
             // 绑定成功前的解绑/重试都会产生可用性回调，记下时刻让回调按“自身噪音”忽略
             lastBindAtMs = System.currentTimeMillis()
-            // 只有前置镜头的设备要把降级结果说出来，否则用户会以为“后置坏了”
-            updateNotification(getString(startedCaption(primary)))
+            // 只有前置镜头的设备要把降级结果说出来，否则用户会以为“后置坏了”；
+            // 远程主动切到前置时用另一句文案，避免误报“本机无后置镜头”
+            updateNotification(getString(startedCaption(primary, lenses)))
             if (!recordOnly && soundDetector == null) startSoundDetector()
             startNextSegment(generation)
             // 相机绑定成功后才值得对外提供服务：否则观看端只能拿到一个“在线但永远无画面”的设备
@@ -333,6 +363,7 @@ class CaptureService : LifecycleService() {
         notifier.showGuardNote(getString(R.string.camera_missing_title), getString(R.string.camera_missing))
         running = false
         isRunning = false
+        CameraRuntime.reset()
         markGuardActive(false)
     }
 
@@ -346,14 +377,50 @@ class CaptureService : LifecycleService() {
         notifier.showGuardNote(getString(R.string.camera_missing_title), message)
         running = false
         isRunning = false
+        CameraRuntime.reset()
         markGuardActive(false)
     }
 
-    /** 通知标题：连续记录与前置镜头的降级结果都要能一眼看出，避免用户误判“后置坏了” */
-    private fun startedCaption(primary: CameraCapabilities.Primary): Int = when {
+    /** 通知标题：连续记录与前置镜头要说清是“本机无后置”还是“远程主动切换” */
+    private fun startedCaption(primary: CameraCapabilities.Primary, lenses: List<String>): Int = when {
         recordOnly -> R.string.capture_recording
-        primary.facing == CameraCharacteristics.LENS_FACING_FRONT -> R.string.capture_running_front
+        primary.facing == CameraCharacteristics.LENS_FACING_FRONT &&
+            CameraControls.LENS_BACK !in lenses -> R.string.capture_running_front
+        primary.facing == CameraCharacteristics.LENS_FACING_FRONT -> R.string.capture_running_front_switched
         else -> R.string.capture_running
+    }
+
+    /**
+     * 观察当前相机的 ZoomState（T09023）：硬件支持的最小/最大倍率与当前倍率都以此为准，
+     * 远程观看端据此动态生成倍率档位，不支持变焦时不显示倍率控件。
+     * 回调必须校验相机实例与绑定代次，防止切换镜头后旧相机的迟到回调污染运行态。
+     */
+    private fun observeZoomState(camera: Camera, generation: Int, facing: Int, lenses: List<String>) {
+        val lens = CameraControls.lensKey(facing)
+        CameraRuntime.onBound(lens, lenses)
+        val live = camera.cameraInfo.zoomState
+        // 绑定成功瞬间可能已有快照；没有时等 CameraX 打开相机后的首次回调补全
+        live.value?.let { state ->
+            if (boundCamera === camera && generation == bindGeneration) {
+                CameraRuntime.onZoomState(lens, lenses, state.zoomRatio, state.minZoomRatio, state.maxZoomRatio)
+            }
+        }
+        val observer = Observer<ZoomState> { state ->
+            if (boundCamera !== camera || generation != bindGeneration) return@Observer
+            CameraRuntime.onZoomState(lens, lenses, state.zoomRatio, state.minZoomRatio, state.maxZoomRatio)
+        }
+        zoomLiveData = live
+        zoomObserver = observer
+        live.observe(cameraOwner, observer)
+    }
+
+    /** 解绑/销毁前摘掉 ZoomState 观察者，避免持有旧镜头引用与迟到回调 */
+    private fun detachZoomObserver() {
+        val live = zoomLiveData
+        val observer = zoomObserver
+        zoomLiveData = null
+        zoomObserver = null
+        if (live != null && observer != null) runCatching { live.removeObserver(observer) }
     }
 
     /** 运动检测器：复用同一路相机流，分辨率为档位决定，低端机降到 VGA 不影响成片 */
@@ -443,6 +510,34 @@ class CaptureService : LifecycleService() {
     }
 
     /**
+     * 远程切换镜头（T09023）：走与相机被抢占恢复相同的重绑流程，
+     * 保持录像分片、人形检测与直播帧源不断链。目标朝向已绑定时只同步运行态，不重复重绑。
+     */
+    private fun switchLensInternal(facing: Int) {
+        if (!running || stopping) return
+        if (boundCamera != null && boundLensFacing == facing) {
+            CameraRuntime.setLens(CameraControls.lensKey(facing))
+            return
+        }
+        preferredLensFacing = facing
+        bindCamera()
+    }
+
+    /** 远程变焦（T09023）：CameraX 会按硬件范围夹取；实际倍率以随后的 ZoomState 回调校准 */
+    private fun applyRemoteZoom(ratio: Float) {
+        if (!running || stopping) return
+        val camera = boundCamera ?: return
+        val state = camera.cameraInfo.zoomState.value
+        val target = CameraControls.clampZoom(
+            ratio,
+            state?.minZoomRatio ?: CameraRuntime.snapshot.zoomMin,
+            state?.maxZoomRatio ?: CameraRuntime.snapshot.zoomMax,
+        )
+        runCatching { camera.cameraControl.setZoomRatio(target) }
+        CameraRuntime.setZoom(target)
+    }
+
+    /**
      * 相机被抢占时先重试而不是立刻停止：用户常见的解锁、系统相机、扫码等抢占
      * 几秒内就会释放，直接停止值守会把偶发抢占变成一次“设备离线”。
      */
@@ -458,6 +553,7 @@ class CaptureService : LifecycleService() {
         updateNotification(getString(R.string.camera_open_failed, error?.message ?: ""))
         running = false
         isRunning = false
+        CameraRuntime.reset()
         // 相机打不开就不能算“值守中”，否则系统重建服务时会反复重试失败
         markGuardActive(false)
     }
@@ -601,10 +697,11 @@ class CaptureService : LifecycleService() {
         generation: Int,
     ) {
         // 分片可能因为相机异常提前结束，必须清掉残留计时，否则它会误停刚开起的下一片
-        segmentTimer.removeCallbacks(stopCurrentSegment)
         clearPendingMarker(pending)
-        // 换绑后迟到的旧片 Finalize 只做文件收尾，既不能挂事件也不能再开下一片
+        // 换绑后迟到的旧片 Finalize 只做文件收尾，既不能挂事件也不能再开下一片；
+        // 也不能清 segmentTimer——此时计时器上挂的是重绑后新分片的到点收片回调
         if (generation != bindGeneration) return
+        segmentTimer.removeCallbacks(stopCurrentSegment)
         recording = null
         if (event.hasError()) {
             onSegmentError(event)
@@ -814,7 +911,11 @@ class CaptureService : LifecycleService() {
         // 待机要真的释放相机：只解绑分析器不够，Preview/VideoCapture 仍会占着摄像头，
         // 系统隐私指示器不会熄灭，也违背“在线待机不占硬件”的定义。
         provider?.unbindAll()
+        boundCamera = null
+        detachZoomObserver()
         GuardRuntime.reset()
+        // 镜头/倍率运行态随停采清零：观看端此后拿到的只能是“不支持切换/变焦”，不会误控已释放的相机
+        CameraRuntime.reset()
         // 不关闭局域网监听：设备要在“在线·待机”下继续可发现、可配对，
         // 直播则因没有新帧自然断开（LanFrameHub 长时间无帧）
         // 停止即释放硬件编码器：不释放会一直占着编解码资源，下次值守重新建实例还可能失败
@@ -1071,6 +1172,8 @@ class CaptureService : LifecycleService() {
         // 否则下一次启动会拿到一个还占着音频设备或闪光灯的残留实例
         Deterrent.release()
         TalkPlayer.release()
+        detachZoomObserver()
+        CameraRuntime.reset()
         boundCamera = null
         soundDetector?.stop()
         soundDetector = null
@@ -1155,6 +1258,36 @@ class CaptureService : LifecycleService() {
 
         fun showRemoteActivity(text: String) {
             instance?.flashRemoteActivity(text)
+        }
+
+        /**
+         * 远程切换镜头（T09023）：接口线程调用，受理后立即返回，真正的重绑在主线程完成。
+         * 返回 false 表示服务未运行或目标镜头不在硬件可用列表（调用方据此返回 409/400）。
+         */
+        fun requestSwitchLens(target: String): Boolean {
+            val svc = instance ?: return false
+            if (!isRunning || svc.stopping) return false
+            val facing = CameraControls.parseLens(target) ?: return false
+            if (target !in CameraRuntime.snapshot.lenses) return false
+            // 先乐观更新运行态，接口可以立即回传新镜头；重绑完成后以实际绑定结果与 ZoomState 为准
+            CameraRuntime.setLens(target)
+            Handler(Looper.getMainLooper()).post { svc.switchLensInternal(facing) }
+            return true
+        }
+
+        /**
+         * 远程变焦（T09023）：只接受当前硬件支持的倍率，先夹到范围内再投递主线程。
+         * 返回 false 表示服务未运行或当前镜头不支持变焦。
+         */
+        fun requestZoom(ratio: Float): Boolean {
+            val svc = instance ?: return false
+            if (!isRunning || svc.stopping) return false
+            val snapshot = CameraRuntime.snapshot
+            if (!snapshot.zoomSupported) return false
+            val clamped = CameraControls.clampZoom(ratio, snapshot.zoomMin, snapshot.zoomMax)
+            CameraRuntime.setZoom(clamped)
+            Handler(Looper.getMainLooper()).post { svc.applyRemoteZoom(clamped) }
+            return true
         }
     }
 }

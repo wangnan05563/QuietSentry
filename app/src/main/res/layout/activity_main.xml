@@ -11,6 +11,22 @@
         android:layout_height="match_parent"
         android:contentDescription="@string/preview_desc" />
 
+    <!-- 本地预览摄像头切换（T09023）：无文字圆形图标按钮，样式参照参考图的深灰圆底 + 白色双箭头成环；
+         固定在预览右上区域，后台值守/远程暂停时隐藏，只有双摄机型才显示 -->
+    <ImageButton
+        android:id="@+id/preview_switch"
+        android:layout_width="@dimen/qs_size_button"
+        android:layout_height="@dimen/qs_size_button"
+        android:layout_gravity="top|end"
+        android:layout_marginTop="@dimen/qs_space_48"
+        android:layout_marginEnd="@dimen/qs_space_12"
+        android:background="@drawable/qs_control_circle_bg"
+        android:contentDescription="@string/camera_switch_to_front"
+        android:padding="@dimen/qs_space_12"
+        android:scaleType="fitCenter"
+        android:src="@drawable/ic_camera_switch"
+        android:visibility="gone" />
+
     <!-- PRD 3.3：权限缺失时顶部阻断色横幅，默认隐藏，授予后即收起。
          T04889：走 Widget.QuietSentry.ErrorBanner 样式（comp_banner_bg + qs_space_12），
          与 timeline 撤销条 / 实时页断流横幅同源；保留 PRD 3.3 单横幅原则（一个可点击 TextView，无多按钮） -->

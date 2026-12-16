@@ -32,10 +32,35 @@ object CameraCapabilities {
      * 会造成“能力探测是一颗、实际绑定是另一颗”。也避免 DEFAULT_BACK_CAMERA 在多后置设备上
      * 选到与 primary 不同的镜头。
      */
-    fun primary(context: Context, cameraInfos: List<CameraInfo>): Primary? {
-        if (cameraInfos.isEmpty()) return null
-        val manager = cameraManager(context) ?: return null
-        val cameras = cameraInfos.mapNotNull { info ->
+    fun primary(context: Context, cameraInfos: List<CameraInfo>): Primary? =
+        resolve(context, cameraInfos, null)
+
+    /**
+     * 在 CameraX 可用镜头里按朝向挑选目标镜头（T09023：本地预览切换前后置）。
+     * 指定朝向不可用（如无前置镜头）时回退到 [primary] 的优先后置规则，绝不返回不存在的镜头。
+     */
+    fun resolve(context: Context, cameraInfos: List<CameraInfo>, preferredFacing: Int?): Primary? =
+        pick(cameras(context, cameraInfos), preferredFacing)
+
+    /** 从已枚举的镜头里按朝向挑选：指定朝向优先，否则后置 > 前置 > 任意 */
+    fun pick(cameras: List<Primary>, preferredFacing: Int?): Primary? {
+        if (cameras.isEmpty()) return null
+        if (preferredFacing != null) {
+            cameras.firstOrNull { it.facing == preferredFacing }?.let { return it }
+        }
+        return cameras.firstOrNull { it.facing == CameraCharacteristics.LENS_FACING_BACK }
+            ?: cameras.firstOrNull { it.facing == CameraCharacteristics.LENS_FACING_FRONT }
+            ?: cameras.firstOrNull()
+    }
+
+    /**
+     * 枚举 CameraX 实际可绑定的镜头及其真实朝向。CameraX 的 cameraInfos 与 Camera2 id 一一映射，
+     * 切换/隐藏控件必须基于这份列表，而不是 CameraManager.cameraIdList（可能含 CameraX 不暴露的物理镜头）。
+     */
+    fun cameras(context: Context, cameraInfos: List<CameraInfo>): List<Primary> {
+        if (cameraInfos.isEmpty()) return emptyList()
+        val manager = cameraManager(context) ?: return emptyList()
+        return cameraInfos.mapNotNull { info ->
             runCatching {
                 val id = Camera2CameraInfo.from(info).cameraId
                 val chars = runCatching { manager.getCameraCharacteristics(id) }.getOrNull()
@@ -49,9 +74,6 @@ object CameraCapabilities {
                 )
             }.getOrNull()
         }
-        return cameras.firstOrNull { it.facing == CameraCharacteristics.LENS_FACING_BACK }
-            ?: cameras.firstOrNull { it.facing == CameraCharacteristics.LENS_FACING_FRONT }
-            ?: cameras.firstOrNull()
     }
 
     /**

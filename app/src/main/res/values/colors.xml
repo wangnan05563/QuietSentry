@@ -24,6 +24,13 @@
          曾补的 qs_color_* 设计令牌经全仓检索 0 引用，已于本提交移除，避免双套并存造成取色歧义。
          主色 = qs_accent #FF00BFA6（青色，值守场景不刺眼）；如需改用更深的 #FF0F766E 备选色，
          属独立设计决策，不在本次机械收敛范围内。 -->
+    <!-- 画面浮层镜头控件（T09023）：参照参考图的深灰圆形按钮/倍率胶囊与圆形高亮选中底；
+         用半透明深灰保证在明暗画面之上白色图标都清晰可辨 -->
+    <color name="qs_control_scrim">#CC2B2B2B</color>
+    <color name="qs_control_scrim_pressed">#E6454545</color>
+    <color name="qs_control_scrim_disabled">#662B2B2B</color>
+    <color name="qs_control_highlight">#FF5A5A5A</color>
+
     <!-- 布局内联色（T04778 / UI-02 精确匹配别名）：取值与历史硬编码完全一致，仅做 token 化、零视觉变更；
          语义归并（是否并入 qs_* 状态/文本语义令牌）留作设计评审，不在本次机械收敛范围。 -->
     <color name="qs_inline_text_87">#DDFFFFFF</color>

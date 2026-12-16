@@ -28,6 +28,8 @@ object AuditLog {
     const val EXPORT = "export"
     const val INTEGRATION = "integration"
     const val DETERRENT = "deterrent"
+    /** 远程镜头/变焦控制（T09023）：切前后置与调倍率都是会改变设备取景的远程动作 */
+    const val REMOTE_CAMERA = "remote_camera"
 
     data class Entry(val at: Long, val type: String, val detail: String)
 
@@ -113,6 +115,7 @@ object AuditLog {
         EXPORT -> "导出"
         INTEGRATION -> "第三方集成"
         DETERRENT -> "人工威慑"
+        REMOTE_CAMERA -> "远程镜头控制"
         else -> type
     }
 }

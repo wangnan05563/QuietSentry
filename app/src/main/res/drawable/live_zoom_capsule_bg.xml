@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 倍率胶囊外底（T09023）：参照参考图的深色半透明圆角胶囊，全圆角贴合内部圆形选中底 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <corners android:radius="@dimen/qs_radius_pill" />
+    <solid android:color="@color/qs_control_scrim" />
+</shape>

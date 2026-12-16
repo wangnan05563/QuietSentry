@@ -61,6 +61,69 @@
             android:textSize="@dimen/qs_text_status" />
     </LinearLayout>
 
+    <!-- 远程镜头控件（T09023）：左侧中部竖排两个圆形图标按钮——摄像头切换（上）与倍率选择（下），
+         样式对照参考图的深灰圆底 + 白色图标；倍率胶囊展开后横向展示按硬件能力动态生成的档位。
+         起始全部隐藏，由 Activity 按 /api/camera 返回的 canSwitch / zoomSupported 动态显示 -->
+    <LinearLayout
+        android:id="@+id/live_camera_controls"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="start|center_vertical"
+        android:gravity="center_horizontal"
+        android:orientation="vertical"
+        android:padding="@dimen/qs_space_8">
+
+        <ImageButton
+            android:id="@+id/live_camera_switch"
+            android:layout_width="@dimen/qs_size_button"
+            android:layout_height="@dimen/qs_size_button"
+            android:background="@drawable/qs_control_circle_bg"
+            android:contentDescription="@string/camera_switch_to_front"
+            android:padding="@dimen/qs_space_12"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_camera_switch"
+            android:visibility="gone" />
+
+        <ImageButton
+            android:id="@+id/live_zoom_toggle"
+            android:layout_width="@dimen/qs_size_button"
+            android:layout_height="@dimen/qs_size_button"
+            android:layout_marginTop="@dimen/qs_space_8"
+            android:background="@drawable/qs_control_circle_bg"
+            android:contentDescription="@string/live_zoom_desc"
+            android:padding="@dimen/qs_space_12"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_zoom"
+            android:visibility="gone" />
+
+        <!-- 当前倍率始终可见的徽标（如 1x），倍率胶囊收起时也能一眼读到当前倍率 -->
+        <TextView
+            android:id="@+id/live_zoom_value"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/qs_space_4"
+            android:background="@drawable/live_zoom_capsule_bg"
+            android:gravity="center"
+            android:paddingStart="@dimen/qs_space_8"
+            android:paddingEnd="@dimen/qs_space_8"
+            android:paddingTop="@dimen/qs_space_2"
+            android:paddingBottom="@dimen/qs_space_2"
+            android:textColor="@color/qs_text"
+            android:textSize="@dimen/qs_text_caption"
+            android:visibility="gone" />
+
+        <LinearLayout
+            android:id="@+id/live_zoom_bar"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/qs_space_8"
+            android:background="@drawable/live_zoom_capsule_bg"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:padding="@dimen/qs_space_2"
+            android:visibility="gone" />
+    </LinearLayout>
+
     <!-- 远程动作竖排（PRD 4.3）：对讲/警笛/手电是画面在演时的“插话”动作，
          放右侧不遮挡底部状态条；仍用文字按钮——项目不引图标库，文字比自带 emoji 图标更可预期 -->
         <!-- 画面在演时的「插话」动作（PRD 4.3）：次操作走 SecondaryButton（48dp 触控高度 + 青字描边）；

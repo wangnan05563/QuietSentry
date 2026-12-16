@@ -33,6 +33,8 @@
     <dimen name="qs_radius_card">20dp</dimen>
     <dimen name="qs_radius_medium">18dp</dimen>
     <dimen name="qs_radius_button">10dp</dimen>
+    <!-- 倍率胶囊全圆角（T09023）：高度 52dp（48dp 选项 + 上下 2dp 内边距）时形成完整胶囊 -->
+    <dimen name="qs_radius_pill">26dp</dimen>
 
     <!-- 按钮最小触控高度（UI-03 规范，T04780 补） -->
     <dimen name="qs_size_button">48dp</dimen>

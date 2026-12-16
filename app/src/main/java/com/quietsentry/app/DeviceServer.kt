@@ -316,6 +316,8 @@ class DeviceServer(
             "/api/clip" -> handleClip(req, out)
             "/api/snapshot" -> handleSnapshot(socket, req, out)
             "/api/live" -> handleLive(socket, req, out)
+            // 远程镜头与变焦能力（T09023）：观看端据此动态渲染切换/倍率控件
+            "/api/camera" -> handleCameraState(req, out)
             // 第三方集成（PRD FR-15）：仅集成开启时可访问，鉴权走 Basic 或配对令牌
             "/web" -> handleConsole(socket, req, out)
             "/api/integration" -> handleIntegrationState(socket, req, out)
@@ -337,6 +339,9 @@ class DeviceServer(
             // 触发态可中途停止（T04052）：权限口径与触发一致，Guest 不能也不能停
             "/api/siren/stop" -> handleSirenStop(req, out)
             "/api/torch/stop" -> handleTorchStop(req, out)
+            // 远程切换前后置镜头与变焦（T09023）：与对讲/手电同属远程控制，Guest 不可用
+            "/api/camera/switch" -> handleCameraSwitch(req, out)
+            "/api/camera/zoom" -> handleCameraZoom(req, out)
             "/api/integration/disable" -> handleIntegrationDisable(socket, req, out)
             else -> respond(out, 404, errorBody("not_found"))
         }
@@ -440,6 +445,8 @@ class DeviceServer(
             // 码率与集成开关都要能被自有观看端看到：用户需要判断“画面卡”是链路问题还是集成拉走了带宽
             .put("bitrateKbps", LanFrameHub.bitrateKbps)
             .put("integration", LanIntegration.isEnabled(context))
+            // 当前镜头/可切换性与变焦能力（T09023）：状态轮询一次就能拿到控件所需全部字段
+            .put("camera", cameraJson(CameraRuntime.snapshot))
             .put("serverTime", System.currentTimeMillis())
         respond(out, 200, body.toString())
     }
@@ -844,6 +851,78 @@ class DeviceServer(
         Deterrent.stopTorch()
         AuditLog.record(context, AuditLog.DETERRENT, "手电 远程停止 role=${grant.role.raw}")
         respond(out, 200, JSONObject().put("ok", true).toString())
+    }
+
+    /** 镜头与变焦能力快照（T09023）：设备未值守时也返回 200，界面据 running/canSwitch 隐藏控件 */
+    private fun cameraJson(state: CameraRuntime.Snapshot): JSONObject {
+        val steps = JSONArray()
+        state.zoomSteps.forEach { steps.put(CameraControls.roundZoomDouble(it)) }
+        return JSONObject()
+            .put("running", CaptureService.isRunning)
+            .put("lens", state.lens)
+            .put("lenses", JSONArray(state.lenses))
+            .put("canSwitch", state.canSwitch)
+            .put("zoom", CameraControls.roundZoomDouble(state.zoom))
+            .put("zoomMin", CameraControls.roundZoomDouble(state.zoomMin))
+            .put("zoomMax", CameraControls.roundZoomDouble(state.zoomMax))
+            .put("zoomSupported", state.zoomSupported)
+            .put("zoomSteps", steps)
+    }
+
+    private fun handleCameraState(req: Request, out: OutputStream) {
+        requireGrant(req, out) ?: return
+        respond(out, 200, cameraJson(CameraRuntime.snapshot).toString())
+    }
+
+    /**
+     * 远程切换前后置镜头（T09023）：只受理硬件真实存在的镜头；
+     * 切镜头由 CaptureService 异步重绑相机，接口立即返回，满足远程操作 <200ms 的响应要求。
+     */
+    private fun handleCameraSwitch(req: Request, out: OutputStream) {
+        val grant = requireGrant(req, out) ?: return
+        if (!CaptureService.isRunning) return respond(out, 409, errorBody("not_running"))
+        val body = runCatching { JSONObject(req.body) }.getOrNull()
+            ?: return respond(out, 400, errorBody("bad_json"))
+        val target = body.optString("lens").lowercase()
+        if (CameraControls.parseLens(target) == null) return respond(out, 400, errorBody("bad_lens"))
+        val snapshot = CameraRuntime.snapshot
+        if (target !in snapshot.lenses) return respond(out, 400, errorBody("lens_unavailable"))
+        // 幂等：已在目标镜头时不触发无谓重绑（重绑会中断当前 30 秒分片）
+        if (target == snapshot.lens) {
+            return respond(out, 200, JSONObject().put("ok", true).put("camera", cameraJson(snapshot)).toString())
+        }
+        if (!CaptureService.requestSwitchLens(target)) return respond(out, 409, errorBody("not_running"))
+        AuditLog.record(context, AuditLog.REMOTE_CAMERA, "远程切换镜头 $target role=${grant.role.raw}")
+        val label = context.getString(
+            if (target == CameraControls.LENS_FRONT) R.string.camera_lens_front else R.string.camera_lens_back
+        )
+        CaptureService.showRemoteActivity(context.getString(R.string.capture_remote_switch, label))
+        respond(out, 200, JSONObject().put("ok", true).put("camera", cameraJson(CameraRuntime.snapshot)).toString())
+    }
+
+    /** 远程变焦（T09023）：只接受当前镜头硬件支持的倍率范围，越界直接拒绝而不是静默截断 */
+    private fun handleCameraZoom(req: Request, out: OutputStream) {
+        val grant = requireGrant(req, out) ?: return
+        if (!CaptureService.isRunning) return respond(out, 409, errorBody("not_running"))
+        val body = runCatching { JSONObject(req.body) }.getOrNull()
+            ?: return respond(out, 400, errorBody("bad_json"))
+        val ratio = body.optDouble("ratio", Double.NaN)
+        val requested = ratio.toFloat()
+        if (ratio.isNaN() || !requested.isFinite() || requested <= 0f) {
+            return respond(out, 400, errorBody("bad_zoom"))
+        }
+        val snapshot = CameraRuntime.snapshot
+        if (!snapshot.zoomSupported) return respond(out, 400, errorBody("zoom_unavailable"))
+        if (requested < snapshot.zoomMin - CAMERA_ZOOM_TOLERANCE || requested > snapshot.zoomMax + CAMERA_ZOOM_TOLERANCE) {
+            return respond(out, 400, errorBody("zoom_out_of_range"))
+        }
+        if (!CaptureService.requestZoom(requested)) return respond(out, 409, errorBody("not_running"))
+        val applied = CameraRuntime.snapshot
+        AuditLog.record(
+            context, AuditLog.REMOTE_CAMERA,
+            "远程变焦 ${CameraControls.formatZoom(applied.zoom, true)} role=${grant.role.raw}"
+        )
+        respond(out, 200, JSONObject().put("ok", true).put("camera", cameraJson(applied)).toString())
     }
 
     /**
@@ -1337,6 +1416,9 @@ class DeviceServer(
 
         /** 人形框的新鲜窗口：推理按事件触发，3 秒外的框已不代表画面里的人（T04053） */
         private const val PERSON_BOX_FRESH_MS = 3_000L
+
+        /** 变焦范围比较容差：与 CameraControls 的浮点口径一致，避免边界倍率被误拒 */
+        private const val CAMERA_ZOOM_TOLERANCE = 0.01f
 
         private const val DEFAULT_EVENT_LIMIT = 50
         private const val MAX_EVENT_LIMIT = 200

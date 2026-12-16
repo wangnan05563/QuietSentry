@@ -50,6 +50,22 @@ object DeviceHttp {
     data class PairResult(val token: String, val role: String, val fingerprint: String)
 
     /**
+     * 相机端镜头与变焦能力（T09023）：观看端据此动态渲染摄像头切换与倍率控件。
+     * zoomSteps 由服务端按硬件 min/max 生成；字段缺失时回落到空列表/不支持，界面隐藏对应控件。
+     */
+    data class CameraState(
+        val running: Boolean,
+        val lens: String,
+        val lenses: List<String>,
+        val canSwitch: Boolean,
+        val zoom: Float,
+        val zoomMin: Float,
+        val zoomMax: Float,
+        val zoomSupported: Boolean,
+        val zoomSteps: List<Float>,
+    )
+
+    /**
      * 大屏事件侧栏的最小字段集（T04058）。远端片段回放能力尚未提供，
      * 侧栏只做时间线展示，所以不携带缩略图/片段路径，够区分类型与新旧即可。
      */
@@ -61,6 +77,43 @@ object DeviceHttp {
         val read: Boolean,
         val locked: Boolean,
     )
+
+    fun camera(host: String, port: Int, token: String): CameraState? {
+        val body = call(host, port, "/api/camera", token = token) ?: return null
+        val json = runCatching { JSONObject(body) }.getOrNull() ?: return null
+        val lensArray = json.optJSONArray("lenses")
+        val lenses = if (lensArray == null) emptyList() else (0 until lensArray.length()).mapNotNull { i ->
+            lensArray.optString(i).takeIf { it.isNotEmpty() }
+        }
+        val stepArray = json.optJSONArray("zoomSteps")
+        val steps = if (stepArray == null) emptyList() else (0 until stepArray.length()).map { i ->
+            stepArray.optDouble(i, 0.0).toFloat()
+        }.filter { it > 0f }
+        return CameraState(
+            running = json.optBoolean("running"),
+            lens = json.optString("lens"),
+            lenses = lenses,
+            canSwitch = json.optBoolean("canSwitch"),
+            zoom = json.optDouble("zoom", 1.0).toFloat(),
+            zoomMin = json.optDouble("zoomMin", 1.0).toFloat(),
+            zoomMax = json.optDouble("zoomMax", 1.0).toFloat(),
+            zoomSupported = json.optBoolean("zoomSupported"),
+            zoomSteps = steps,
+        )
+    }
+
+    /** 远程切换前后置镜头（T09023）：目标镜头不在设备能力列表时服务端返回 lens_unavailable */
+    fun switchLens(host: String, port: Int, token: String, lens: String): ControlResult {
+        val safe = lens.trim().lowercase().filter { it.isLetter() }
+        if (safe.isEmpty()) return ControlResult(false, "bad_lens")
+        return postJson(host, port, "/api/camera/switch", token, "{\"lens\":\"$safe\"}")
+    }
+
+    /** 远程变焦（T09023）：倍率原样发送，越界/不支持由服务端返回明确错误码 */
+    fun zoom(host: String, port: Int, token: String, ratio: Float): ControlResult {
+        if (!ratio.isFinite() || ratio <= 0f) return ControlResult(false, "bad_zoom")
+        return postJson(host, port, "/api/camera/zoom", token, "{\"ratio\":$ratio}")
+    }
 
     fun events(host: String, port: Int, token: String, limit: Int = 20): List<RemoteEvent>? {
         val body = call(host, port, "/api/events?limit=$limit", token = token) ?: return null
@@ -213,9 +266,15 @@ object DeviceHttp {
         return reply.code in 200..299
     }
 
-    private fun trigger(host: String, port: Int, path: String, token: String): ControlResult {
-        val reply = request(host, port, path, method = "POST", token = token)
-            ?: return ControlResult(false, "unreachable")
+    private fun trigger(host: String, port: Int, path: String, token: String): ControlResult =
+        postJson(host, port, path, token, null)
+
+    /** 带可选 JSON 请求体的控制类 POST：2xx 即成功，失败读取 error/retryAfterSec */
+    private fun postJson(host: String, port: Int, path: String, token: String, body: String?): ControlResult {
+        val reply = request(
+            host, port, path, method = "POST", token = token,
+            bytes = body?.toByteArray(Charsets.UTF_8)
+        ) ?: return ControlResult(false, "unreachable")
         if (reply.code in 200..299) return ControlResult(true)
         val json = runCatching { JSONObject(reply.body) }.getOrNull()
         return ControlResult(
