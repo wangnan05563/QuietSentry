@@ -5,6 +5,8 @@
  * 两端都不得再各自硬编码魔数。
  */
 
+/** 证书指纹规范长度（SHA-256 十六进制字符数，与 Rust cert_pin 校验一致）。 */
+export const CERT_FINGERPRINT_LENGTH = 64;
 export const POLL_MS = 2000;
 export const PROBE_TIMEOUT_MS = 1500;
 export const MAX_CONCURRENT_PROBES = 4;
