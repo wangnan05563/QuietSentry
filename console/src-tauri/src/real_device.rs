@@ -170,17 +170,43 @@ fn curl_command() -> Command {
     command
 }
 
+/// 基础参数不再含 `--insecure`：所有带令牌的请求必须由 `apply_pin` 显式附加
+/// `--pinnedpubkey`（真实 TLS 公钥 pin，NFR-PCM-S2）。没有 pin 就不发请求。
 fn base_curl_args() -> Vec<String> {
     vec![
         "--silent".to_string(),
         "--show-error".to_string(),
         "--fail-with-body".to_string(),
-        "--insecure".to_string(),
         "--connect-timeout".to_string(),
         "3".to_string(),
         "--max-time".to_string(),
         CURL_TIMEOUT_SECS.to_string(),
     ]
+}
+
+fn apply_pin(command: &mut Command, fingerprint: &str) -> Result<(), String> {
+    let pin = crate::cert_pin::pinned_pubkey_value(fingerprint)?;
+    command.arg("--pinnedpubkey").arg(pin);
+    Ok(())
+}
+
+fn pin_storage_id(host: &str, port: u16) -> String {
+    format!("pin-{}", credential_id(host, port))
+}
+
+fn store_device_pin(host: &str, port: u16, fingerprint: &str) -> Result<String, String> {
+    let normalized = crate::cert_pin::normalize_pin_fingerprint(fingerprint)?;
+    let id = pin_storage_id(host, port);
+    credentials::store_device_token(&id, &normalized)
+        .map_err(|error| format!("保存 TLS 证书 pin 失败：{error}"))?;
+    Ok(normalized)
+}
+
+fn stored_fingerprint(host: &str, port: u16) -> Result<String, String> {
+    let id = pin_storage_id(host, port);
+    let stored = credentials::read_device_token(&id)?
+        .ok_or_else(|| "该设备缺少已固定的 TLS 证书 pin，请重新配对后再连接".to_string())?;
+    crate::cert_pin::normalize_pin_fingerprint(&stored)
 }
 
 fn run_curl(mut command: Command, label: &str) -> Result<std::process::Output, String> {
@@ -258,9 +284,23 @@ fn fingerprint_matches(expected: &str, actual: &str) -> bool {
     expected_short == actual_short && expected_short.len() == 16
 }
 
-fn fetch_info(base: &str) -> Result<DeviceInfo, String> {
+/// 配对前引导读取 `/api/info`：该请求不携带任何令牌。
+/// 设备证书尚未 pin（pin 值正是从此接口的 tlsFingerprint 获得），
+/// 因此仅此一步允许 `--insecure`；拿到 tlsFingerprint 后所有带令牌请求都改用 `--pinnedpubkey`。
+fn fetch_info_bootstrap(base: &str) -> Result<DeviceInfo, String> {
     let mut command = curl_command();
     command.args(base_curl_args());
+    command.arg("--insecure");
+    command.arg(format!("{base}/api/info"));
+    let output = run_curl(command, "读取 /api/info")?;
+    parse_json::<DeviceInfo>(&output.stdout, "/api/info")
+}
+
+/// 已 pin 场景下读取 `/api/info`（不携带令牌，但仍校验证书 pin）。
+fn fetch_info_pinned(base: &str, fingerprint: &str) -> Result<DeviceInfo, String> {
+    let mut command = curl_command();
+    command.args(base_curl_args());
+    apply_pin(&mut command, fingerprint)?;
     command.arg(format!("{base}/api/info"));
     let output = run_curl(command, "读取 /api/info")?;
     parse_json::<DeviceInfo>(&output.stdout, "/api/info")
@@ -274,10 +314,17 @@ fn token_config(token: &str) -> Result<std::path::PathBuf, String> {
     Ok(path)
 }
 
-fn curl_with_token(base: &str, path: &str, token: &str, extra: &[String]) -> Result<Vec<u8>, String> {
+fn curl_with_token(
+    base: &str,
+    path: &str,
+    token: &str,
+    fingerprint: &str,
+    extra: &[String],
+) -> Result<Vec<u8>, String> {
     let config = token_config(token)?;
     let mut command = curl_command();
     command.args(base_curl_args());
+    apply_pin(&mut command, fingerprint)?;
     command.arg("--config").arg(&config);
     command.args(extra);
     command.arg(format!("{base}{path}"));
@@ -286,8 +333,8 @@ fn curl_with_token(base: &str, path: &str, token: &str, extra: &[String]) -> Res
     result.map(|output| output.stdout)
 }
 
-fn fetch_status(base: &str, token: &str) -> Result<DeviceStatus, String> {
-    let bytes = curl_with_token(base, "/api/status", token, &[])?;
+fn fetch_status(base: &str, token: &str, fingerprint: &str) -> Result<DeviceStatus, String> {
+    let bytes = curl_with_token(base, "/api/status", token, fingerprint, &[])?;
     parse_json::<DeviceStatus>(&bytes, "/api/status")
 }
 
@@ -296,7 +343,8 @@ fn pair_impl(host: String, port: u16, fingerprint: String, code: String) -> Resu
         return Err("配对码不能为空".to_string());
     }
     let base = base_url(&host, port)?;
-    let info = fetch_info(&base)?;
+    // 引导读取 /api/info 不携带令牌；拿到 tlsFingerprint 并核对后立刻建立真实证书 pin。
+    let info = fetch_info_bootstrap(&base)?;
     // Android 配对页把设备 id（75:D0:…）标成“设备指纹”，/api/info 的
     // tlsFingerprint 才是证书短指纹（E1:07:…）。两者都允许用户核对，
     // 但最终返回并保存的是证书指纹，避免把设备 id 当成 TLS pin。
@@ -315,6 +363,17 @@ fn pair_impl(host: String, port: u16, fingerprint: String, code: String) -> Resu
         ));
     }
 
+    // 指纹核对通过后才建立 pin；设备返回的 tlsFingerprint 必须是完整 64 位 SHA-256，
+    // 否则无法构造 --pinnedpubkey，直接中止（不退回 --insecure，也不发送配对码）。
+    let pin_source = if info.tls_fingerprint.trim().is_empty() {
+        fingerprint.clone()
+    } else {
+        info.tls_fingerprint.clone()
+    };
+    let pin = crate::cert_pin::normalize_pin_fingerprint(&pin_source).map_err(|error| {
+        format!("{error}；已中止配对，未向设备发送配对码")
+    })?;
+
     let public_key = public_key_base64()?;
     let body = json!({
         "publicKey": public_key,
@@ -322,6 +381,7 @@ fn pair_impl(host: String, port: u16, fingerprint: String, code: String) -> Resu
     });
     let mut command = curl_command();
     command.args(base_curl_args());
+    apply_pin(&mut command, &pin)?;
     command.arg("-H").arg("content-type: application/json");
     // 不把请求体从 stdin 喂给 curl：stdin 模式会退化为 chunked，
     // Android 侧只按 Content-Length 读取，容易出现“设备已配对但响应体为空”。
@@ -342,7 +402,8 @@ fn pair_impl(host: String, port: u16, fingerprint: String, code: String) -> Resu
     let credential_id = credential_id(&normalize_host(&host)?, port);
     credentials::store_device_token(&credential_id, &token)
         .map_err(|error| format!("配对成功但写入 Windows Credential Manager 失败：{error}"))?;
-    let status = fetch_status(&base, &token).unwrap_or_default();
+    store_device_pin(&normalize_host(&host)?, port, &pin)?;
+    let status = fetch_status(&base, &token, &pin).unwrap_or_default();
 
     Ok(PairResult {
         credential_id,
@@ -356,11 +417,7 @@ fn pair_impl(host: String, port: u16, fingerprint: String, code: String) -> Resu
         app_version: info.app_version,
         host: normalize_host(&host)?,
         port,
-        fingerprint: if info.tls_fingerprint.is_empty() {
-            fingerprint
-        } else {
-            info.tls_fingerprint
-        },
+        fingerprint: pin,
         role,
         status,
     })
@@ -375,14 +432,16 @@ fn stored_token(host: &str, port: u16) -> Result<String, String> {
 fn status_impl(host: String, port: u16) -> Result<DeviceStatus, String> {
     let base = base_url(&host, port)?;
     let token = stored_token(&host, port)?;
-    fetch_status(&base, &token)
+    let fingerprint = stored_fingerprint(&host, port)?;
+    fetch_status(&base, &token, &fingerprint)
 }
 
 fn frame_impl(host: String, port: u16) -> Result<FrameResult, String> {
     let base = base_url(&host, port)?;
     let token = stored_token(&host, port)?;
-    let status = fetch_status(&base, &token)?;
-    let bytes = curl_with_token(&base, "/api/snapshot", &token, &[])?;
+    let fingerprint = stored_fingerprint(&host, port)?;
+    let status = fetch_status(&base, &token, &fingerprint)?;
+    let bytes = curl_with_token(&base, "/api/snapshot", &token, &fingerprint, &[])?;
     if bytes.first() == Some(&b'{') {
         let value = String::from_utf8_lossy(&bytes);
         return Err(format!("设备未返回 JPEG：{}", truncate(&value, 200)));
@@ -401,13 +460,14 @@ fn frame_impl(host: String, port: u16) -> Result<FrameResult, String> {
 fn events_impl(host: String, port: u16, limit: u16, since: Option<i64>) -> Result<Value, String> {
     let base = base_url(&host, port)?;
     let token = stored_token(&host, port)?;
+    let fingerprint = stored_fingerprint(&host, port)?;
     // since 走设备端的时间游标（occurredAt 毫秒），只追加新事件；
     // 不传或 <=0 时退化为“最近 N 条”，用于首次填充。
     let mut path = format!("/api/events?limit={}", limit.clamp(1, 50));
     if let Some(since) = since.filter(|value| *value > 0) {
         path.push_str(&format!("&since={since}"));
     }
-    let bytes = curl_with_token(&base, &path, &token, &[])?;
+    let bytes = curl_with_token(&base, &path, &token, &fingerprint, &[])?;
     parse_json::<Value>(&bytes, "/api/events")
 }
 
@@ -420,7 +480,8 @@ fn thumbnail_impl(host: String, port: u16, event_id: i64) -> Result<String, Stri
     const MAX_THUMBNAIL_BYTES: usize = 4 * 1024 * 1024;
     let base = base_url(&host, port)?;
     let token = stored_token(&host, port)?;
-    let bytes = curl_with_token(&base, &format!("/api/thumbnail?id={event_id}"), &token, &[])?;
+    let fingerprint = stored_fingerprint(&host, port)?;
+    let bytes = curl_with_token(&base, &format!("/api/thumbnail?id={event_id}"), &token, &fingerprint, &[])?;
     if bytes.is_empty() {
         return Err("设备返回空缩略图（该事件可能没有截图）".to_string());
     }
@@ -476,6 +537,7 @@ fn clip_impl(host: String, port: u16, event_id: i64, part: String) -> Result<Cli
     let part = normalize_clip_part(&part)?;
     let base = base_url(&host, port)?;
     let token = stored_token(&host, port)?;
+    let fingerprint = stored_fingerprint(&host, port)?;
     let dir = clip_cache_dir();
     fs::create_dir_all(&dir).map_err(|error| format!("创建片段缓存目录失败：{error}"))?;
 
@@ -488,12 +550,12 @@ fn clip_impl(host: String, port: u16, event_id: i64, part: String) -> Result<Cli
     command.args([
         "--silent",
         "--show-error",
-        "--insecure",
         "--connect-timeout",
         "3",
         "--max-time",
         "120",
     ]);
+    apply_pin(&mut command, &fingerprint)?;
     command.arg("--config").arg(&config);
     command.arg("--output").arg(&body_path);
     command.arg("--dump-header").arg(&header_path);
@@ -577,11 +639,14 @@ fn cleanup_clips_impl(paths: Vec<String>) -> Result<usize, String> {
 }
 
 fn remove_impl(host: String, port: u16) -> Result<bool, String> {
-    let id = credential_id(&normalize_host(&host)?, port);
-    credentials::remove_device_token(&id)
+    let normalized = normalize_host(&host)?;
+    let id = credential_id(&normalized, port);
+    let removed = credentials::remove_device_token(&id)?;
+    let _ = credentials::remove_device_token(&pin_storage_id(&normalized, port))?;
+    Ok(removed)
 }
 
-/// MJPEG 拉流用的 curl 命令：复用配对令牌与自签证书策略。
+/// MJPEG 拉流用的 curl 命令：复用配对令牌与真实证书 pin。
 /// 基础参数带 `--max-time 10`（单次请求防挂死），长连接必须就地覆盖为 0，
 /// 否则每 10 秒就会被 curl 主动断开、退避重连永远拿不到连续帧。
 pub(crate) fn live_curl_command(
@@ -597,9 +662,11 @@ pub(crate) fn live_curl_command(
     };
     let base = base_url(host, port)?;
     let token = stored_token(host, port)?;
+    let fingerprint = stored_fingerprint(host, port)?;
     let config = token_config(&token)?;
     let mut command = curl_command();
     command.args(base_curl_args());
+    apply_pin(&mut command, &fingerprint)?;
     command.arg("--no-buffer");
     command.arg("--max-time").arg("0");
     command.arg("--config").arg(&config);
@@ -673,7 +740,7 @@ pub async fn real_device_remove(host: String, port: u16) -> Result<bool, String>
 pub async fn real_device_info(host: String, port: u16) -> Result<DeviceInfo, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let base = base_url(&host, port)?;
-        fetch_info(&base)
+        fetch_info_bootstrap(&base)
     })
     .await
     .map_err(|error| format!("读取设备信息异常：{error}"))?
