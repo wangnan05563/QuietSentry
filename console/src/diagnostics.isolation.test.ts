@@ -36,20 +36,21 @@ describe("diagnostics 画面隔离与脱敏（NFR-PCM-S10 / S4）", () => {
           "WARN GET /api/snapshot?token=leakMeNot&quality=main 200",
           "WARN pairCode=123456 已刷新",
         ],
-        samples: [{ t: 1_700_000_000_000, ok: true, rttMs: 12 }],
+        samples: [{ ts: 1_700_000_000_000, ok: true, rttMs: 12 }],
       },
       "markdown",
-    );
+    ).content;
     expect(bundle).not.toContain("leakMeNot");
     expect(bundle).not.toContain("123456");
     expect(bundle).toContain("已脱敏");
     expect(scanResidualSecrets(bundle)).toHaveLength(0);
 
     const json = JSON.parse(
-      exportDiagnosticBundle({ ...baseInput, logs: ["INFO E_PROBE_OK"], samples: [] }, "json"),
-    ) as { header: string; containsFrameData: boolean };
+      exportDiagnosticBundle({ ...baseInput, logs: ["INFO E_PROBE_OK"], samples: [] }, "json").content,
+    ) as { header: string; containsFrameData: boolean; schema: string };
     expect(json.header).toBe("已脱敏");
     expect(json.containsFrameData).toBe(false);
+    expect(json.schema).toBe("quietsentry-diagnostics/1");
   });
 
   it("日志里混入帧数据（data:image / JPEG base64）时导出被中止", () => {
