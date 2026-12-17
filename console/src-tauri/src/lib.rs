@@ -6,6 +6,7 @@ mod cert_pin;
 mod credentials;
 mod discovery;
 mod model;
+mod monitor;
 mod notifications;
 mod online_update;
 mod pairing;
@@ -78,6 +79,7 @@ pub fn run() {
             audit::audit_export,
             audit::audit_store_info,
             security::capability_audit,
+            monitor::monitor_config,
             credentials::credential_provision,
             credentials::credential_status,
             credentials::credential_remove,
