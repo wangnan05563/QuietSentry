@@ -1,3 +1,4 @@
+import { scanFrameLeak, scanQuerySecrets } from "./monitor/frameVault";
 import type { DeviceState } from "./types";
 
 export interface DiagnosticDevice {
@@ -21,7 +22,12 @@ export interface DiagnosticInput {
 }
 
 const SECRET_PATTERNS: Array<[RegExp, string]> = [
-  [/\b(pairing|pair|配对码|token|authorization|bearer|password|secret)\s*[:=]\s*\S+/gi, "$1=[已脱敏]"],
+  // NFR-PCM-S10：`?token=` / `&token=` / 配对码查询串先单独脱敏，保留其后参数（如 &quality=）。
+  [/([?&](?:token|access_token|pairing|pairingCode|pairCode)=)(?!\[已脱敏\])[^&#\s"']+/gi, "$1[已脱敏]"],
+  [
+    /(?<![A-Za-z0-9_])(pairing|pairingCode|pairCode|pair|access_token|token|authorization|bearer|password|secret|配对码)\s*[:=]\s*(?!\[已脱敏\])[^&#\s"']+/gi,
+    "$1=[已脱敏]",
+  ],
   [/\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/gi, "Bearer [已脱敏]"],
   [/\b[A-Fa-f0-9]{32,}\b/g, "[已脱敏摘要]"],
 ];
@@ -87,4 +93,62 @@ export function buildDiagnosticBundle(input: DiagnosticInput): string {
     "- 媒体文件、快照、录像、帧数据：未包含。",
     "- 账号密码、Cookie、浏览器存储：未包含。",
   ].join("\n");
+}
+
+/** 日志与导出二次扫描命中的敏感规则（NFR-PCM-S4 / NFR-PCM-S10）。 */
+export function scanResidualSecrets(text: string): string[] {
+  return [...scanQuerySecrets(text).map((hit) => hit.rule), ...scanFrameLeak(text).map((hit) => hit.rule)];
+}
+
+/** 导出前二次扫描命中即中止：不产出任何文件（NFR-PCM-S4「命中敏感模式即中止并提示」）。 */
+export class DiagnosticExportBlockedError extends Error {
+  readonly hits: string[];
+
+  constructor(hits: string[]) {
+    super(`诊断包导出被中止：脱敏后仍命中 ${hits.join(", ")}`);
+    this.name = "DiagnosticExportBlockedError";
+    this.hits = hits;
+  }
+}
+
+export interface DiagnosticExportInput extends DiagnosticInput {
+  /** 最近日志行（导出前逐行脱敏）。 */
+  logs?: string[];
+  /** 最近探测样本（仅数值，不含帧）。 */
+  samples?: Array<{ t: number; ok: boolean; rttMs: number | null }>;
+}
+
+/**
+ * 导出诊断包（Markdown 或同名 JSON）：先脱敏，再二次扫描；
+ * 命中帧数据或敏感串一律抛 `DiagnosticExportBlockedError`，不产出内容。
+ */
+export function exportDiagnosticBundle(input: DiagnosticExportInput, format: "markdown" | "json" = "markdown"): string {
+  const markdown = buildDiagnosticBundle(input);
+  const logs = (input.logs ?? []).map((line) => redactText(line));
+  const samples = input.samples ?? [];
+  const logSection = logs.length ? `\n\n## 最近日志（已脱敏）\n${logs.map((line) => `- ${line}`).join("\n")}` : "";
+  const sampleSection = samples.length
+    ? `\n\n## 最近探测样本\n${samples
+        .map((sample) => `- t=${sample.t} ok=${sample.ok} rttMs=${sample.rttMs === null ? "null" : sample.rttMs}`)
+        .join("\n")}`
+    : "";
+  const body = `${markdown}${logSection}${sampleSection}`;
+
+  const hits = scanResidualSecrets(body);
+  if (hits.length > 0) throw new DiagnosticExportBlockedError(hits);
+
+  if (format === "json") {
+    return JSON.stringify(
+      {
+        header: "已脱敏",
+        bundle: body,
+        logs,
+        samples,
+        containsFrameData: false,
+      },
+      null,
+      2,
+    );
+  }
+  return body;
 }
