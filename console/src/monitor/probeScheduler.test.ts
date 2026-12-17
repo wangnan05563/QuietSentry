@@ -89,7 +89,7 @@ describe("2s 状态轮询调度（NFR-PCM-01）", () => {
     scheduler.start();
     await vi.advanceTimersByTimeAsync(0);
     expect(probe).toHaveBeenCalledTimes(1);
-    expect(probe.mock.calls[0][0]).toBe("d1");
+    expect(probe.mock.calls[0]?.[0]).toBe("d1");
     scheduler.stop();
     await vi.advanceTimersByTimeAsync(10000);
     expect(probe).toHaveBeenCalledTimes(1);
