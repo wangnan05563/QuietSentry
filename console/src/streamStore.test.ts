@@ -20,4 +20,10 @@ describe("主/子/自动码流", () => {
       "https://192.168.1.10:8443/api/live?quality=auto",
     );
   });
+
+  it("边界与设备端一致为 quietsentry-frame（不是 qs-frame，也不带多余横线）", () => {
+    const endpoint = buildMjpegEndpoint("192.168.1.10", 8443, "main");
+    expect(endpoint.contentType).toBe("multipart/x-mixed-replace; boundary=quietsentry-frame");
+    expect(endpoint.url).toBe("https://192.168.1.10:8443/api/live?quality=main");
+  });
 });

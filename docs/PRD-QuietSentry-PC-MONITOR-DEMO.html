@@ -548,6 +548,9 @@
     .cam-pair-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 12px; padding: 12px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--line); }
     .cam-pair-row .btn { flex: 0 0 auto; white-space: nowrap; }
     .pair-code { margin-top: 4px; font: 700 28px/1.1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: .14em; color: var(--accent); font-variant-numeric: tabular-nums; }
+    .cam-qr { display: flex; flex-direction: column; align-items: center; gap: 4px; flex: 0 0 auto; }
+    .cam-qr canvas { width: 96px; height: 96px; border-radius: 8px; border: 1px solid var(--line); background: #fff; }
+    .cam-qr-payload { margin-top: 8px; display: block; font: 500 11px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--muted); word-break: break-all; }
     .cam-node-actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0 8px; }
     .viewer-list { display: grid; gap: 8px; }
     .viewer-row { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--line); min-height: 52px; }
@@ -841,8 +844,13 @@
                   <div class="pair-code" id="camPairCode">482 913</div>
                   <span class="hint" id="camPairExpiry">剩余 4:59</span>
                 </div>
+                <div class="cam-qr">
+                  <canvas id="camQrCanvas" width="132" height="132" aria-label="扫码配对二维码（示意）"></canvas>
+                  <span class="hint">扫码配对（示意）</span>
+                </div>
                 <button class="btn" type="button" id="camRefreshCode">刷新配对码</button>
               </div>
+              <code class="cam-qr-payload" id="camQrPayload" aria-label="二维码内容"></code>
               <div class="cam-node-actions">
                 <button class="btn" type="button" id="camToggleNode">停止节点</button>
                 <button class="btn" type="button" id="camSimAndroid">模拟安卓端接入</button>
@@ -868,12 +876,14 @@
               </div>
               <div class="remote-actions">
                 <button class="btn" type="button" id="camRemoteZoom">远程变焦 2.0×</button>
+                <button class="btn" type="button" id="camRemoteZoomLow">远程变焦 0.5×（越界）</button>
+                <button class="btn" type="button" id="camRemoteZoomOut">远程变焦 9.0×（越界）</button>
                 <button class="btn" type="button" id="camRemotePause">远程暂停</button>
                 <button class="btn" type="button" id="camRemoteSnapshot">远程快照</button>
                 <button class="btn" type="button" id="camRemoteSwitch">切换镜头（P0 拒绝）</button>
               </div>
               <ul class="remote-log" id="camRemoteLog" aria-label="远程控制响应记录"></ul>
-              <p class="hint">远程只能变焦 / 暂停；恢复采集、解除遮罩、启停节点仅本机可操作（PRD §5.7.3）。</p>
+              <p class="hint">远程只能变焦 / 暂停；恢复采集、解除遮罩、启停节点仅本机可操作（PRD §5.7.3）。变焦越界（&lt;1.0 或 &gt;4.0）与安卓同口径返回 <code>400 zoom_out_of_range</code>，不收敛。</p>
             </div>
           </div>
 
@@ -882,8 +892,9 @@
               <div class="panel-head"><h2>安卓观看端接入</h2><span class="hint">已安装的安卓 APK 零改动</span></div>
               <ol class="steps">
                 <li>手机与电脑连接同一 Wi-Fi（或同一 VPN 网段，见 PCM-FR-13）。</li>
-                <li>打开安卓 QuietSentry → 设备列表，自动发现「<span id="camMdnsName">QuietSentry-7C1E5A</span>」，或手动输入 <code id="camUrlAndroid">https://192.168.1.100:8443</code>。</li>
-                <li>核对证书指纹 <code id="camFpAndroid">7C:1E:5A:90:B2:44</code>，输入本页 6 位配对码。</li>
+                <li>打开安卓 QuietSentry → 设备列表，自动发现「<span id="camMdnsName">QuietSentry-7C1E5A</span>」，或<b>扫描本页二维码</b>，或手动输入 <code id="camUrlAndroid">https://192.168.1.100:8443</code>。</li>
+                <li>扫码路径：安卓先按二维码里的 <code>port</code> 请求 <code>/api/info</code> 并强校验 <code>fp == info.id</code>（配对身份指纹），再按 <code>info.tlsPort</code> 注册 TLS 证书 pin（<code id="camFpAndroid">TLS 证书指纹</code>）。</li>
+                <li>输入本页 6 位配对码；首次配对失败时安卓会自动带 <code>recoveryCode</code> 重试一次，节点返回 <code>403 invalid_recovery</code> 且不清空既有授权。</li>
                 <li>进入实时观看：可切码流 / 快照 / 数字变焦；远程暂停后需回电脑本机确认恢复。</li>
               </ol>
             </div>
@@ -1044,7 +1055,7 @@
       E_COND_HEAT_STOP: "设备因过热停止值守。请降温并保持充电，然后在设备端恢复。",
       E_COND_LOW_BATTERY_STOP: "设备因电量过低停止值守。请接电后在设备端恢复。",
       E_COND_PAUSED: "设备已被 Owner 暂停采集，恢复需在设备端本机确认。",
-      E_COND_MASKED: "设备处于隐私遮罩状态，画面不会推送到 Console。",
+      E_COND_MASKED: "设备处于隐私遮罩状态，输出画面已整幅涂黑（黑帧），链路探测仍正常。",
       E_STORAGE_LOW: "设备存储将满，旧事件可能被淘汰。请在设备端清理或导出重要片段。",
       E_RECOVERED: "连接已恢复。可查看「错过事件摘要」了解离线期间新增的事件。",
       E_PROBE_OK: "状态探测恢复正常。",
@@ -1065,15 +1076,18 @@
       E_CAM_NODE_STARTED: "本机摄像头节点已启动，已注册 mDNS 与 HTTPS 监听，等待观看端配对。",
       E_CAM_PAUSED: "PC 摄像头已被远程观看端暂停，恢复需在本机确认。",
       E_CAM_RESUMED: "摄像头采集已在本机确认恢复。",
-      E_CAM_MASKED: "隐私遮罩已开启，不采集也不输出真实画面。",
-      E_CAM_UNMASKED: "隐私遮罩已在本机解除，恢复采集。",
+      E_CAM_MASKED: "隐私遮罩已开启：相机仍采集，但本机与远程输出帧整幅涂黑（黑帧），/api/live 不断流、/api/snapshot 返回 200 黑帧 + X-Masked: 1，状态 masked=true。",
+      E_CAM_UNMASKED: "隐私遮罩已在本机解除，恢复真实画面输出。",
       E_CAM_OFF: "本机摄像头已关闭，节点仍可被配对但无画面。",
-      E_CAM_ZOOM: "摄像头变焦倍率已更新并同步到所有观看端。",
+      E_CAM_ZOOM: "摄像头变焦倍率已更新并同步到所有观看端（200 {ok:true, camera:{…}}）。",
+      E_CAM_ZOOM_REJECTED: "远程变焦请求被拒（400 zoom_out_of_range / bad_zoom），倍率保持不变；越界不收敛，与安卓同口径。",
+      E_CAM_PAIR_REJECTED: "配对被拒（invalid_code / missing_code / invalid_recovery / invalid_invite / limit_reached），既有授权保持不变。",
+      E_CAM_PAIR_LOCKED: "同一配对码连续失败 5 次进入 30 秒冷却：返回 403 pair_locked + retryAfterSec，冷却期内一律拒绝。",
       E_CAM_VIEWER_JOIN: "观看端已通过配对令牌接入，计入 5 路并发上限。",
       E_CAM_VIEWER_LEAVE: "观看端已断开，观看名额已释放。",
       E_CAM_VIEWER_LIMIT: "远程观看已满（5/5），新的观看端会收到 429 too_many_viewers。",
       E_CAM_LENS_SWITCH: "P0 单摄像头不提供镜头切换，服务端返回 400 lens_unavailable。",
-      E_CAM_SNAPSHOT: "观看端请求快照 /api/snapshot，返回 JPEG 与 X-Timestamp。"
+      E_CAM_SNAPSHOT: "观看端请求快照：200 返回 JPEG + X-Timestamp（遮罩期间为黑帧 + X-Masked: 1）；暂停 409 paused；无帧 404 no_snapshot。"
     };
 
     /* 内联 SVG 图标（16 px 描边风格） */
@@ -1453,7 +1467,7 @@
       if (dev.kind === "pc") {
         if (dev.state === "offline") return "本机节点服务已停止，远程观看不可用";
         if (dev.paused) return "由远程观看端暂停，恢复需在本机确认";
-        if (dev.masked) return "隐私遮罩已开启，不采集也不输出画面";
+        if (pcCamera.masked) return "隐私遮罩已开启，输出整幅黑帧（不输出真实画面）";
         if (!pcCamera.cameraOn) return "摄像头已关闭，本机预览与远程画面暂停";
         return "本机节点运行中 · " + pcActiveViewers().length + "/" + CONFIG.camMaxViewers + " 路远程观看 · 变焦 " + pcCamera.zoom.toFixed(1) + "×";
       }
@@ -1463,7 +1477,7 @@
         return "连续 " + dev.misses + " 次探测失败" + (dev.attempts ? " · 第 " + dev.attempts + " 次重试中" : "");
       }
       if (dev.state === "paused") return "由 Owner 在设备端暂停，恢复需本机确认";
-      if (dev.state === "masked") return "设备端已遮罩，画面不会被拉取";
+      if (dev.state === "masked") return "设备端已遮罩，输出整幅黑帧";
       if (dev.state === "online" && dev.quality === "jitter") {
         if (dev.misses > 0) return "最近 1 次探测超时（1500 ms），暂保持在线观察";
         return dev.rtt > CONFIG.jitterRttMs ? "延迟 " + Math.round(dev.rtt) + " ms 偏高，画面可能卡顿" : "码率低于近期中位数，画面可能变糊";
@@ -1663,7 +1677,7 @@
         var condState = pcCamera.paused ? "paused" : "masked";
         if (dev.state !== condState) {
           transition(dev, condState, pcCamera.paused ? "E_CAM_PAUSED" : "E_CAM_MASKED", "INFO",
-            pcCamera.paused ? "PC 摄像头被远程观看端暂停，恢复需在本机确认" : "本机开启隐私遮罩，不采集也不输出真实画面");
+            pcCamera.paused ? "PC 摄像头被远程观看端暂停，恢复需在本机确认" : "本机开启隐私遮罩，仍采集但输出整幅黑帧（不断流）");
         }
         dev.misses = 0; dev.attempts = 0; dev.firstFailTick = null; dev.lowFreq = false; dev.retryAt = 0; dev.quality = "good";
         pushSample(dev, null, null);
@@ -2320,7 +2334,7 @@
           '<p class="hint">退避序列 0.5s → 1s → 2s → 4s → 8s（封顶）；自动重试满 10 次后转为每 30 秒低频恢复探测，不放弃后台恢复。</p>';
       } else if (dev.state === "paused" || dev.state === "masked") {
         rc.innerHTML = '<div class="retry-line"><span>当前阶段：<strong>' + (dev.state === "paused" ? "已暂停" : "隐私遮罩") +
-          '</strong></span></div><p class="hint">' + (dev.state === "paused" ? "设备已被 Owner 暂停采集，不判定为离线；恢复需在设备端本机确认。" : "设备端已开启隐私遮罩，画面不会被拉取，链路探测仍正常。") + "</p>";
+          '</strong></span></div><p class="hint">' + (dev.state === "paused" ? "设备已被 Owner 暂停采集，不判定为离线；恢复需在设备端本机确认。" : "设备端已开启隐私遮罩，输出整幅黑帧，链路探测仍正常。") + "</p>";
       } else {
         var recovered = dev.lastRecoveredAt
           ? "最近一次恢复：" + fmtHMS(dev.lastRecoveredAt) + "（中断 " + dev.lastOfflineSec + " 秒）"
@@ -2441,8 +2455,44 @@
     function pcNow() { return Date.now(); }
     function pcCodeLeftMs() { return Math.max(0, pcCamera.pairCodeExpiresAt - pcNow()); }
     function pcUrl() { return "https://192.168.1.100:" + CONFIG.camHttpsPort; }
-    function pcMdnsName() { return "QuietSentry-7C1E5A"; }
-    function pcFingerprint() { return "7C:1E:5A:90:B2:44"; }
+    /* 三类标识必须区分（PRD §1.4 / §5.7.1）：配对身份指纹 = /api/info.id = mDNS TXT fp = 二维码 fp；TLS 证书指纹 = tlsFingerprint，客户端按 host:port pin */
+    var PC_IDENTITY_FP = "7C:1E:5A:90:B2:44";
+    var PC_TLS_FP = "A4:9F:2C:71:D8:05:6B:E3:1D:52:8C:44:9E:17:87:B0:6A:33:F8:2D:91:0C:57:4B:E2:79:AA:35:60:11:8D:C4:27";
+    function pcIdentityFp() { return PC_IDENTITY_FP; }
+    function pcFingerprint() { return PC_TLS_FP; }
+    function pcMdnsName() { return "QuietSentry-" + PC_IDENTITY_FP.replace(/:/g, "").slice(0, 6); }
+    function pcPairPayload() {
+      return "quietsentry://pair?host=192.168.1.100&port=" + CONFIG.camHttpPort + "&code=" + (pcCamera.pairCode || "") + "&fp=" + PC_IDENTITY_FP;
+    }
+    /* 示意二维码：按 payload 生成稳定的点阵 + 三个定位角，仅用于评审界面形态，不可扫码 */
+    function pcDrawQr() {
+      var c = $("#camQrCanvas");
+      if (!c || !c.getContext) return;
+      var ctx = c.getContext("2d");
+      var n = 25, cell = c.width / n;
+      ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, c.width, c.height);
+      ctx.fillStyle = "#111111";
+      function finder(cx, cy) {
+        for (var y = 0; y < 7; y++) for (var x = 0; x < 7; x++) {
+          var edge = x === 0 || x === 6 || y === 0 || y === 6;
+          var core = x >= 2 && x <= 4 && y >= 2 && y <= 4;
+          if (edge || core) ctx.fillRect((cx + x) * cell, (cy + y) * cell, cell, cell);
+        }
+      }
+      finder(0, 0); finder(n - 7, 0); finder(0, n - 7);
+      var s = pcPairPayload(), h = 2166136261;
+      for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = (h * 16777619) >>> 0; }
+      var y2 = 8;
+      for (var row = 0; row < n; row++) {
+        for (var col = 0; col < n; col++) {
+          if (col < 8 && row < 8) continue;
+          if (col >= n - 8 && row < 8) continue;
+          if (col < 8 && row >= n - 8) continue;
+          h ^= (h << 13); h >>>= 0; h ^= (h >>> 17); h ^= (h << 5); h >>>= 0;
+          if ((h & 1) === 1 && col !== 6 && row !== 6) ctx.fillRect(col * cell, row * cell, cell, cell);
+        }
+      }
+    }
 
     /* 模拟摄像头画面：深色房间 + 缓慢移动的人影轮廓 + 时间戳，Canvas 2D 绘制 */
     function drawPcSimFrame(ts) {
@@ -2675,40 +2725,53 @@
       var dev = deviceById("d0");
       pcCamera.masked = !pcCamera.masked;
       if (pcCamera.masked) {
-        addLog(dev, "INFO", "CAMERA", "E_CAM_MASKED", "本机开启隐私遮罩：停止采集，不输出真实画面；/api/snapshot 返回 409 masked");
-        bootToast({ title: "隐私遮罩已开启", text: "预览区与远程画面均为黑屏提示，解除仅可在本机操作" }, "warn");
+        addLog(dev, "INFO", "CAMERA", "E_CAM_MASKED", "本机开启隐私遮罩：相机保持采集，所有输出帧整幅涂黑（黑帧）；/api/status masked=true、/api/live 不断流、/api/snapshot 返回 200 黑帧 + X-Masked: 1");
+        bootToast({ title: "隐私遮罩已开启", text: "本机与远程画面均为整幅黑帧（仍采集、不断流），解除仅可在本机操作" }, "warn");
       } else {
-        addLog(dev, "INFO", "CAMERA", "E_CAM_UNMASKED", "本机解除隐私遮罩，恢复采集与画面输出");
-        bootToast({ title: "已解除隐私遮罩", text: "恢复采集与远程画面输出" }, "ok");
+        addLog(dev, "INFO", "CAMERA", "E_CAM_UNMASKED", "本机解除隐私遮罩，恢复真实画面输出");
+        bootToast({ title: "已解除隐私遮罩", text: "恢复真实画面输出" }, "ok");
       }
       renderAll();
     }
+    /* 数字变焦：与安卓 DeviceServer.handleCameraZoom 同口径——非数值/≤0 → 400 bad_zoom；超出 1.0–4.0 → 400 zoom_out_of_range，不收敛、不改倍率 */
     function pcSetZoom(ratio, source) {
       var dev = deviceById("d0");
-      var requested = Number(ratio);
-      var clamped = clamp(isFinite(requested) ? requested : 1, CONFIG.camZoomMin, CONFIG.camZoomMax);
-      clamped = Math.round(clamped * 2) / 2;
-      var wasClamped = Math.abs(clamped - requested) > 0.001;
-      pcCamera.zoom = clamped;
-      pcCamera.viewers.forEach(function (v) { v.zoom = clamped; });
-      addLog(dev, "INFO", "CAMERA", "E_CAM_ZOOM", source + "设置数字变焦 " + clamped.toFixed(1) + "×" + (wasClamped ? "（请求 " + requested + "× 越界，已收敛到 1.0–4.0）" : ""));
+      var raw = ratio;
+      var requested = (raw === "" || raw === null || raw === undefined) ? NaN : Number(raw);
+      if (!isFinite(requested) || requested <= 0) return { ok: false, status: 400, error: "bad_zoom", raw: raw };
+      if (requested < CONFIG.camZoomMin || requested > CONFIG.camZoomMax) return { ok: false, status: 400, error: "zoom_out_of_range", raw: raw };
+      var applied = Math.round(requested * 100) / 100;
+      pcCamera.zoom = applied;
+      pcCamera.viewers.forEach(function (v) { v.zoom = applied; });
+      addLog(dev, "INFO", "CAMERA", "E_CAM_ZOOM", source + "设置数字变焦 " + applied.toFixed(1) + "×（200 {ok:true, camera:{zoom:" + applied.toFixed(1) + "}}，所有观看端同步）");
       var slider = $("#camZoom");
-      if (slider) slider.value = String(clamped);
+      if (slider) slider.value = String(Math.round(applied * 2) / 2);
       renderAll();
+      return { ok: true, zoom: applied };
     }
-    function pcRemoteZoom() {
+    function pcRemoteZoomRatio(ratio) {
       var dev = deviceById("d0");
-      if (!pcCamera.nodeRunning) { pcAddRemoteLog(false, "POST /api/camera/zoom → 无响应（节点未启动）"); bootToast({ title: "节点未启动", text: "请先启动节点" }, "warn"); renderAll(); return; }
-      if (!pcCamera.cameraOn || pcCamera.paused || pcCamera.masked) {
-        pcAddRemoteLog(false, "POST /api/camera/zoom → 409 not_running（摄像头未采集）");
-        bootToast({ title: "变焦未执行", text: "摄像头未采集（已关闭 / 暂停 / 遮罩）" }, "warn");
+      if (!pcCamera.nodeRunning) { pcAddRemoteLog(false, "POST /api/camera/zoom {\"ratio\":" + ratio + "} → 无响应（节点未启动）"); bootToast({ title: "节点未启动", text: "请先启动节点" }, "warn"); renderAll(); return; }
+      if (!pcCamera.cameraOn || pcCamera.paused) {
+        pcAddRemoteLog(false, "POST /api/camera/zoom {\"ratio\":" + ratio + "} → 409 not_running（摄像头未采集）");
+        bootToast({ title: "变焦未执行", text: "摄像头未采集（已关闭 / 已暂停）" }, "warn");
         renderAll();
         return;
       }
-      pcSetZoom(2.0, "观看端 POST /api/camera/zoom");
-      pcAddRemoteLog(true, "POST /api/camera/zoom {\"ratio\":2.0} → 200 {ok:true, zoom:2.0}");
-      bootToast({ title: "远程变焦已生效", text: "所有观看端与主机预览同步为 2.0×" }, "ok");
+      var res = pcSetZoom(ratio, "观看端 POST /api/camera/zoom");
+      if (!res.ok) {
+        addLog(dev, "WARN", "CAMERA", "E_CAM_ZOOM_REJECTED", "观看端 POST /api/camera/zoom {\"ratio\":" + ratio + "} → " + res.status + " " + res.error + "（允许 " + CONFIG.camZoomMin.toFixed(1) + "–" + CONFIG.camZoomMax.toFixed(1) + "，不收敛；当前倍率保持 " + pcCamera.zoom.toFixed(1) + "×）");
+        pcAddRemoteLog(false, "POST /api/camera/zoom {\"ratio\":" + ratio + "} → " + res.status + " " + res.error);
+        bootToast({ title: "远程变焦被拒", text: res.error === "zoom_out_of_range" ? "请求 " + ratio + "× 超出 1.0–4.0，返回 400 zoom_out_of_range，倍率保持 " + pcCamera.zoom.toFixed(1) + "×" : "非法倍率，返回 400 bad_zoom" }, "warn");
+        renderAll();
+        return;
+      }
+      pcAddRemoteLog(true, "POST /api/camera/zoom {\"ratio\":" + ratio + "} → 200 {ok:true, camera:{zoom:" + res.zoom.toFixed(1) + "}}");
+      bootToast({ title: "远程变焦已生效", text: "所有观看端与主机预览同步为 " + res.zoom.toFixed(1) + "×" }, "ok");
     }
+    function pcRemoteZoom() { pcRemoteZoomRatio(2.0); }
+    function pcRemoteZoomLow() { pcRemoteZoomRatio(0.5); }
+    function pcRemoteZoomOut() { pcRemoteZoomRatio(9.0); }
     function pcRemotePause() {
       var dev = deviceById("d0");
       if (!pcCamera.nodeRunning) { pcAddRemoteLog(false, "POST /api/pause → 无响应（节点未启动）"); bootToast({ title: "节点未启动", text: "请先启动节点" }, "warn"); renderAll(); return; }
@@ -2722,9 +2785,14 @@
     function pcRemoteSnapshot() {
       var dev = deviceById("d0");
       if (!pcCamera.nodeRunning) { pcAddRemoteLog(false, "GET /api/snapshot → 无响应（节点未启动）"); renderAll(); return; }
-      if (pcCamera.masked) { addLog(dev, "WARN", "CAMERA", "E_CAM_SNAPSHOT", "观看端请求快照被拒：409 masked（隐私遮罩中）"); pcAddRemoteLog(false, "GET /api/snapshot → 409 masked"); bootToast({ title: "快照被拒绝", text: "隐私遮罩中，不输出真实画面" }, "warn"); renderAll(); return; }
       if (pcCamera.paused) { pcAddRemoteLog(false, "GET /api/snapshot → 409 paused"); bootToast({ title: "快照被拒绝", text: "摄像头已暂停，恢复需本机确认" }, "warn"); renderAll(); return; }
       if (!pcCamera.cameraOn) { pcAddRemoteLog(false, "GET /api/snapshot → 404 no_snapshot"); bootToast({ title: "快照失败", text: "摄像头已关闭，无缓存帧" }, "warn"); renderAll(); return; }
+      if (pcCamera.masked) {
+        addLog(dev, "INFO", "CAMERA", "E_CAM_SNAPSHOT", "观看端 GET /api/snapshot → 200 黑帧 JPEG（遮罩中，X-Masked: 1，X-Timestamp=" + pcNow() + "）");
+        pcAddRemoteLog(true, "GET /api/snapshot → 200 image/jpeg（黑帧，X-Masked: 1）");
+        bootToast({ title: "返回黑帧快照", text: "遮罩期间不断流：200 整幅黑帧 + X-Masked: 1" }, "ok");
+        renderAll(); return;
+      }
       addLog(dev, "INFO", "CAMERA", "E_CAM_SNAPSHOT", "观看端 GET /api/snapshot → 200 JPEG（X-Timestamp=" + pcNow() + "，仅内存回传，不落盘）");
       pcAddRemoteLog(true, "GET /api/snapshot → 200 image/jpeg（X-Timestamp 已返回）");
       bootToast({ title: "远程快照成功（模拟）", text: "返回 JPEG 与 X-Timestamp，不写入本机磁盘" }, "ok");
@@ -2733,6 +2801,12 @@
     function pcRemoteSwitch() {
       var dev = deviceById("d0");
       if (!pcCamera.nodeRunning) { pcAddRemoteLog(false, "POST /api/camera/switch → 无响应（节点未启动）"); renderAll(); return; }
+      if (!pcCamera.cameraOn || pcCamera.paused) {
+        addLog(dev, "WARN", "CAMERA", "E_CAM_LENS_SWITCH", "观看端 POST /api/camera/switch → 409 not_running（摄像头未采集）");
+        pcAddRemoteLog(false, "POST /api/camera/switch → 409 not_running");
+        bootToast({ title: "切换未执行", text: "摄像头未采集（已关闭 / 已暂停）" }, "warn");
+        renderAll(); return;
+      }
       addLog(dev, "INFO", "CAMERA", "E_CAM_LENS_SWITCH", "观看端 POST /api/camera/switch → 400 lens_unavailable（P0 单摄像头 canSwitch=false，P1 多摄像头支持）");
       pcAddRemoteLog(false, "POST /api/camera/switch → 400 lens_unavailable（P0 单摄像头）");
       bootToast({ title: "已拒绝切换镜头", text: "P0 仅单摄像头（lens=front，canSwitch=false），返回 400 lens_unavailable" }, "warn");
@@ -2744,7 +2818,8 @@
       var dev = deviceById("d0");
       var video = $("#camVideo"), canvas = $("#camSimCanvas");
       var blank = $("#camBlank"), banner = $("#camBanner"), bannerText = $("#camBannerText"), bannerAction = $("#camBannerAction");
-      var live = pcCamera.cameraOn && !pcCamera.paused && !pcCamera.masked && !pcCamera.unavailableReason;
+      // 遮罩期间仍采集（输出整幅黑帧），只有关闭/不可用/暂停才算无画面
+      var live = pcCamera.cameraOn && !pcCamera.paused && !pcCamera.unavailableReason;
 
       // 真实画面 / 模拟画面切换
       if (!pcCamera.simulated && pcCamera.realStream) {
@@ -2786,7 +2861,7 @@
         bannerAction.hidden = false; bannerAction.textContent = "本机确认恢复"; bannerAction.dataset.action = "resume";
       } else if (pcCamera.masked) {
         banner.hidden = false; banner.classList.add("masked");
-        bannerText.textContent = "隐私遮罩已开启：不采集也不输出真实画面，解除仅可在本机操作";
+        bannerText.textContent = "隐私遮罩已开启：仍采集但整幅画面涂黑后输出（/api/live 不断流，/api/snapshot 200 黑帧 + X-Masked: 1），解除仅可在本机操作";
         bannerAction.hidden = false; bannerAction.textContent = "解除遮罩"; bannerAction.dataset.action = "unmask";
       } else {
         banner.hidden = true;
@@ -2799,9 +2874,9 @@
       simBadge.className = "badge tone-" + (pcCamera.simulated ? "muted" : "accent");
       simBadge.textContent = pcCamera.simulated ? "模拟画面" : "真实摄像头";
       $("#camStageHint").textContent = (pcCamera.simulated ? "模拟源" : "浏览器 getUserMedia") + " · 本机通道 · 变焦 " + pcCamera.zoom.toFixed(1) + "×" + (pcCamera.mirror ? " · 镜像" : "");
-      $("#camOverlayState").textContent = live ? (pcCamera.nodeRunning ? "● 采集中 · 主码流 " + CONFIG.camMain : "● 本机预览中 · 远程节点已停止") : (pcCamera.masked ? "■ 隐私遮罩中" : (pcCamera.paused ? "Ⅱ 已暂停 · 待本机确认" : "○ 无画面"));
+      $("#camOverlayState").textContent = live ? (pcCamera.masked ? "■ 隐私遮罩中 · 输出整幅黑帧" : (pcCamera.nodeRunning ? "● 采集中 · 主码流 " + CONFIG.camMain : "● 本机预览中 · 远程节点已停止")) : (pcCamera.paused ? "Ⅱ 已暂停 · 待本机确认" : "○ 无画面");
       $("#camOverlayMeta").textContent = pcCamera.resolution + " · " + (live ? pcCamera.fps : 0) + " fps · " + (dev.bitrateKbps ? (dev.bitrateKbps / 1000).toFixed(1) + " Mbps" : "0 Mbps");
-      $("#camOverlayHint").textContent = pcCamera.simulated ? "模拟画面由本地 Canvas 绘制，无任何外部图片或视频请求" : "真实摄像头画面仅本机与配对观看端可见，不落盘、不上传";
+      $("#camOverlayHint").textContent = pcCamera.masked ? "遮罩语义与安卓一致：整幅涂黑但不断流；/api/status masked=true、/api/snapshot 返回 200 黑帧 + X-Masked: 1" : (pcCamera.simulated ? "模拟画面由本地 Canvas 绘制，无任何外部图片或视频请求" : "真实摄像头画面仅本机与配对观看端可见，不落盘、不上传");
 
       // 控件状态
       $("#camToggleOn").textContent = pcCamera.cameraOn ? "关闭摄像头" : "开启摄像头";
@@ -2818,7 +2893,7 @@
       mirrorBtn.textContent = pcCamera.mirror ? "关闭镜像" : "镜像预览";
       $("#camToggleReal").textContent = pcCamera.simulated ? "启用真实摄像头" : "切回模拟画面";
       $("#camToggleReal").disabled = !pcCamera.cameraOn;
-      $("#camZoom").disabled = !pcCamera.cameraOn || pcCamera.paused || pcCamera.masked;
+      $("#camZoom").disabled = !pcCamera.cameraOn || pcCamera.paused;
       $("#camZoom").value = String(pcCamera.zoom);
       $("#camZoomValue").textContent = pcCamera.zoom.toFixed(1) + "×";
       var realHint = $("#camRealHint");
@@ -2837,9 +2912,10 @@
       nodeBadge.textContent = pcCamera.nodeRunning ? "节点运行中" : "节点已停止";
       var nodeItems = [
         ["接入地址（HTTPS）", pcUrl()],
-        ["mDNS 服务", pcMdnsName() + " · _quietsentry._tcp"],
-        ["TLS 证书指纹", pcFingerprint()],
-        ["端口范围", "HTTP " + CONFIG.camHttpPort + "（TXT https=" + CONFIG.camHttpsPort + "）"],
+        ["mDNS 服务", pcMdnsName() + " · _quietsentry._tcp（port=" + CONFIG.camHttpPort + " · TXT fp=" + pcIdentityFp() + " · https=" + CONFIG.camHttpsPort + "）"],
+        ["配对身份指纹（id / fp）", pcIdentityFp()],
+        ["TLS 证书指纹（tlsFingerprint）", pcFingerprint()],
+        ["端口（已持久化）", "HTTP " + CONFIG.camHttpPort + " · HTTPS " + CONFIG.camHttpsPort],
         ["授权 / 观看", pcCamera.grants + " / 5 授权 · " + pcActiveViewers().length + " / " + CONFIG.camMaxViewers + " 观看"],
         ["码流 / 变焦", "主 " + CONFIG.camMain + " · 子 " + CONFIG.camSub + " · " + pcCamera.zoom.toFixed(1) + "×"]
       ];
@@ -2848,6 +2924,12 @@
       }).join("");
       $("#camPairCode").textContent = pcPairCodeDisplay();
       var left = pcCodeLeftMs();
+      var qrPayload = $("#camQrPayload");
+      if (qrPayload) {
+        var payloadText = pcPairPayload();
+        qrPayload.textContent = left > 0 ? payloadText : "配对码已过期，请点击刷新后重新扫码";
+        if (qrPayload.dataset.sig !== payloadText + "|" + left) { qrPayload.dataset.sig = payloadText + "|" + left; pcDrawQr(); }
+      }
       $("#camPairExpiry").textContent = left > 0 ? ("剩余 " + Math.floor(left / 60000) + ":" + pad2(Math.floor((left % 60000) / 1000))) : "已过期，请点击刷新";
       $("#camPairCode").style.opacity = left > 0 ? "1" : "0.45";
       var toggleNodeBtn = $("#camToggleNode");
@@ -2901,8 +2983,8 @@
       $("#camUrlAndroid").textContent = pcUrl();
       $("#camFpAndroid").textContent = pcFingerprint();
 
-      // 模拟画面动画启停
-      if (activeView === "camera" && pcCamera.simulated && pcCamera.cameraOn && !pcCamera.paused && !pcCamera.masked) startPcSimLoop();
+      // 模拟画面动画启停：遮罩期间仍在采集（整幅黑帧），动画继续跑，仅暂停/关闭时停
+      if (activeView === "camera" && pcCamera.simulated && pcCamera.cameraOn && !pcCamera.paused) startPcSimLoop();
       else { stopPcSimLoop(); if (activeView === "camera" && pcCamera.simulated && pcCamera.cameraOn) drawPcSimFrame(0); }
     }
 
@@ -3225,13 +3307,15 @@
         $("#camSimAndroid").addEventListener("click", function () { joinViewer("android"); });
         $("#camSimPc").addEventListener("click", function () { joinViewer("pc"); });
         $("#camCopyAddr").addEventListener("click", function () {
-          copyText(pcUrl() + "\nmDNS: " + pcMdnsName() + " (_quietsentry._tcp)\nTLS 指纹: " + pcFingerprint(), "已复制接入地址（不含配对码与令牌）");
+          copyText(pcUrl() + "\nmDNS: " + pcMdnsName() + " (_quietsentry._tcp)\n配对身份指纹(id/fp): " + pcIdentityFp() + "\nTLS 证书指纹(tlsFingerprint): " + pcFingerprint() + "\n扫码链接: " + pcPairPayload(), "已复制接入信息（不含令牌）");
         });
         $("#camViewerList").addEventListener("click", function (ev) {
           var btn = ev.target.closest("button[data-leave]");
           if (btn) leaveViewer(btn.dataset.leave);
         });
         $("#camRemoteZoom").addEventListener("click", pcRemoteZoom);
+        $("#camRemoteZoomLow").addEventListener("click", pcRemoteZoomLow);
+        $("#camRemoteZoomOut").addEventListener("click", pcRemoteZoomOut);
         $("#camRemotePause").addEventListener("click", pcRemotePause);
         $("#camRemoteSnapshot").addEventListener("click", pcRemoteSnapshot);
         $("#camRemoteSwitch").addEventListener("click", pcRemoteSwitch);

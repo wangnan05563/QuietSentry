@@ -21,7 +21,9 @@ pub struct MjpegEndpoint {
     pub stream: String,
 }
 
-/// QuietSentry Android 端主/子码流端点；只有 HTTPS 端口可生成可播放地址。
+/// QuietSentry Android 端主/子/自动码流端点；只有 HTTPS 端口可生成可播放地址。
+/// 设备端实际路由是 `/api/live?quality=main|sub|auto`；`/api/stream/*.mjpeg` 并不存在（F-03）。
+/// Content-Type 的 boundary 与设备端 `DeviceServer.BOUNDARY` 一致：`quietsentry-frame`。
 pub fn build_mjpeg_endpoint(host: &str, port: u16, stream: &str) -> Result<MjpegEndpoint, String> {
     let host = host.trim();
     if host.is_empty() {
@@ -34,12 +36,12 @@ pub fn build_mjpeg_endpoint(host: &str, port: u16, stream: &str) -> Result<Mjpeg
         return Err("HTTP-only 端口不提供 MJPEG 流".into());
     }
     let stream = match stream {
-        "main" | "sub" => stream,
-        _ => return Err("码流只能是 main 或 sub".into()),
+        "main" | "sub" | "auto" => stream,
+        _ => return Err("码流只能是 main、sub 或 auto".into()),
     };
     Ok(MjpegEndpoint {
-        url: format!("https://{host}:{port}/api/stream/{stream}.mjpeg"),
-        content_type: "multipart/x-mixed-replace; boundary=--qs-frame".into(),
+        url: format!("https://{host}:{port}/api/live?quality={stream}"),
+        content_type: format!("multipart/x-mixed-replace; boundary={REAL_DEVICE_BOUNDARY}"),
         transport: "HTTPS".into(),
         stream: stream.into(),
     })
@@ -436,11 +438,26 @@ mod tests {
     #[test]
     fn builds_https_main_and_sub_endpoints() {
         let main = build_mjpeg_endpoint("192.168.1.20", 8443, "main").unwrap();
-        assert_eq!(main.url, "https://192.168.1.20:8443/api/stream/main.mjpeg");
+        assert_eq!(main.url, "https://192.168.1.20:8443/api/live?quality=main");
         assert_eq!(main.transport, "HTTPS");
+        assert_eq!(main.content_type, "multipart/x-mixed-replace; boundary=quietsentry-frame");
         let sub = build_mjpeg_endpoint("front-door.local", 9443, "sub").unwrap();
-        assert_eq!(sub.url, "https://front-door.local:9443/api/stream/sub.mjpeg");
+        assert_eq!(sub.url, "https://front-door.local:9443/api/live?quality=sub");
         assert!(sub.content_type.contains("x-mixed-replace"));
+        let auto = build_mjpeg_endpoint("192.168.1.20", 8443, "auto").unwrap();
+        assert_eq!(auto.url, "https://192.168.1.20:8443/api/live?quality=auto");
+    }
+
+    /// F-03 回归：不得再生成设备端不存在的 `/api/stream/*.mjpeg`，边界不得再写成 `--qs-frame`
+    #[test]
+    fn endpoint_never_uses_dead_stream_route_or_double_dash_boundary() {
+        for stream in ["main", "sub", "auto"] {
+            let endpoint = build_mjpeg_endpoint("192.168.1.20", 8443, stream).unwrap();
+            assert!(!endpoint.url.contains("/api/stream/"));
+            assert!(endpoint.url.starts_with("https://192.168.1.20:8443/api/live?quality="));
+            assert!(!endpoint.content_type.contains("qs-frame"));
+            assert!(endpoint.content_type.ends_with("boundary=quietsentry-frame"));
+        }
     }
 
     #[test]
@@ -455,16 +472,16 @@ mod tests {
 
     #[test]
     fn parses_two_jpeg_frames_across_chunk_boundaries() {
-        let mut parser = MjpegBoundaryParser::new("qs-frame");
+        let mut parser = MjpegBoundaryParser::new(REAL_DEVICE_BOUNDARY);
         let frame1 = [0xFF, 0xD8, 1, 2, 3, 0xFF, 0xD9];
         let frame2 = [0xFF, 0xD8, 9, 8, 0xFF, 0xD9];
         let mut bytes = Vec::new();
         for frame in [&frame1[..], &frame2[..]] {
-            bytes.extend_from_slice(b"--qs-frame\r\nContent-Type: image/jpeg\r\n\r\n");
+            bytes.extend_from_slice(b"--quietsentry-frame\r\nContent-Type: image/jpeg\r\n\r\n");
             bytes.extend_from_slice(frame);
             bytes.extend_from_slice(b"\r\n");
         }
-        bytes.extend_from_slice(b"--qs-frame\r\n");
+        bytes.extend_from_slice(b"--quietsentry-frame\r\n");
         let mut collected = Vec::new();
         for chunk in bytes.chunks(7) {
             collected.extend(parser.push(chunk));
@@ -476,8 +493,8 @@ mod tests {
 
     #[test]
     fn ignores_parts_without_jpeg_markers() {
-        let mut parser = MjpegBoundaryParser::new("qs-frame");
-        let bytes = b"--qs-frame\r\nContent-Type: text/plain\r\n\r\nno image\r\n--qs-frame\r\n";
+        let mut parser = MjpegBoundaryParser::new(REAL_DEVICE_BOUNDARY);
+        let bytes = b"--quietsentry-frame\r\nContent-Type: text/plain\r\n\r\nno image\r\n--quietsentry-frame\r\n";
         assert!(parser.push(bytes).is_empty());
     }
 

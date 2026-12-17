@@ -35,7 +35,8 @@ export interface MjpegEndpoint {
   stream: StreamKind;
 }
 
-const BOUNDARY = "qs-frame";
+/** 与 Android `DeviceServer.BOUNDARY`、Rust `REAL_DEVICE_BOUNDARY` 一致；分帧行为 `--quietsentry-frame`。 */
+const BOUNDARY = "quietsentry-frame";
 
 /**
  * 与 Rust 端一致的 HTTPS MJPEG 端点规则，浏览器预览不构造 http 地址。
@@ -51,7 +52,7 @@ export function buildMjpegEndpoint(host: string, port: number, stream: StreamKin
   }
   return {
     url: `https://${host}:${port}/api/live?quality=${stream}`,
-    contentType: `multipart/x-mixed-replace; boundary=--${BOUNDARY}`,
+    contentType: `multipart/x-mixed-replace; boundary=${BOUNDARY}`,
     transport: "HTTPS",
     stream,
   };
