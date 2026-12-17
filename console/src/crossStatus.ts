@@ -39,6 +39,27 @@ const ERROR_CATALOG: Record<string, ErrorDescriptor> = {
     recovery: "打开设备详情，输入新的配对码并核对证书指纹。",
     retryable: true,
   },
+  E_PERMISSION_DENIED: {
+    code: "E_PERMISSION_DENIED",
+    title: "权限不足（403 业务拒绝）",
+    action: "查看设备授权说明",
+    recovery: "该类 403（如 owner_required）不会使授权失效，也不停止自动重连；按提示联系 Owner 授权或改用有权限的操作。",
+    retryable: true,
+  },
+  E_TOO_MANY_REQUESTS: {
+    code: "E_TOO_MANY_REQUESTS",
+    title: "请求过于频繁（429）",
+    action: "稍后重试",
+    recovery: "设备端观看人数已达上限或触发限流；不触发停连，按退避节奏重试。",
+    retryable: true,
+  },
+  E_CONFLICT: {
+    code: "E_CONFLICT",
+    title: "设备忙（409）",
+    action: "稍后重试",
+    recovery: "设备端已有互斥操作（如配对冷却）；不触发停连，按退避节奏重试。",
+    retryable: true,
+  },
   E_PAIRING_REQUIRED: {
     code: "E_PAIRING_REQUIRED",
     title: "设备未配对",

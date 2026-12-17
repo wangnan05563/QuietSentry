@@ -15,17 +15,29 @@ pub enum DisconnectKind {
     Network,
     Timeout,
     AuthExpired,
+    Forbidden,
     Tls,
     Protocol,
 }
 
+/// HTTP 401/unauthorized → AuthExpired（停连、需重新配对）；
+/// HTTP 403/forbidden/owner_required → Forbidden（业务拒绝，不停连，沿用退避）。
 pub fn classify_disconnect(message: &str) -> DisconnectKind {
     let lower = message.to_ascii_lowercase();
-    if lower.contains("401") || lower.contains("403") || lower.contains("unauthorized") || lower.contains("forbidden") {
+    if lower.contains("401") || lower.contains("unauthorized") {
         DisconnectKind::AuthExpired
+    } else if lower.contains("403")
+        || lower.contains("forbidden")
+        || lower.contains("owner_required")
+        || lower.contains("permission_denied")
+        || lower.contains("member_not_allowed")
+    {
+        DisconnectKind::Forbidden
+    } else if lower.contains("pinnedpubkey") || lower.contains("fingerprint mismatch") || lower.contains("certificate") {
+        DisconnectKind::Tls
     } else if lower.contains("timed out") || lower.contains("timeout") {
         DisconnectKind::Timeout
-    } else if lower.contains("tls") || lower.contains("certificate") || lower.contains("handshake") {
+    } else if lower.contains("tls") || lower.contains("handshake") {
         DisconnectKind::Tls
     } else if lower.contains("mjpeg") || lower.contains("boundary") || lower.contains("content-type") {
         DisconnectKind::Protocol
@@ -53,7 +65,7 @@ pub fn next_backoff(attempt: u32, kind: DisconnectKind) -> BackoffDecision {
         };
     }
     let exponent = attempt.min(4);
-    let delay_ms = (500u64).saturating_mul(1u64 << exponent);
+    let delay_ms = (500u64).saturating_mul(1u64 << exponent).min(8000);
     BackoffDecision {
         attempt,
         delay_ms,
@@ -61,6 +73,7 @@ pub fn next_backoff(attempt: u32, kind: DisconnectKind) -> BackoffDecision {
         reason: match kind {
             DisconnectKind::Timeout => "读超时，按指数退避重试".into(),
             DisconnectKind::Protocol => "MJPEG 分帧异常，按指数退避重试".into(),
+            DisconnectKind::Forbidden => "业务拒绝（403，如 owner_required），不触发停连，按指数退避继续探测".into(),
             _ => "网络中断，按指数退避重试".into(),
         },
     }
@@ -88,6 +101,17 @@ mod tests {
         assert!(next_backoff(1, DisconnectKind::AuthExpired).give_up);
         assert!(next_backoff(1, DisconnectKind::Tls).give_up);
         assert!(!next_backoff(1, DisconnectKind::Timeout).give_up);
+    }
+
+    #[test]
+    fn splits_401_from_403_business_rejection() {
+        assert_eq!(classify_disconnect("HTTP 401 Unauthorized"), DisconnectKind::AuthExpired);
+        assert_eq!(classify_disconnect("HTTP 403 owner_required"), DisconnectKind::Forbidden);
+        assert!(next_backoff(0, DisconnectKind::AuthExpired).give_up);
+        let forbidden = next_backoff(2, DisconnectKind::Forbidden);
+        assert!(!forbidden.give_up);
+        assert_eq!(forbidden.delay_ms, 2000);
+        assert!(next_backoff(99, DisconnectKind::Network).delay_ms <= 8000);
     }
 
     #[test]
