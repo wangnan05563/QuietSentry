@@ -81,7 +81,7 @@ describe("2s 状态轮询调度（NFR-PCM-01）", () => {
   });
 
   it("停止后不再发起探测，移除设备后不再排队", async () => {
-    const probe = vi.fn(() => Promise.resolve());
+    const probe = vi.fn((_deviceId: string, _signal: AbortSignal) => Promise.resolve());
     const scheduler = createProbeScheduler({ probe });
     scheduler.add("d1");
     scheduler.add("d2");
