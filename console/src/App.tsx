@@ -87,6 +87,7 @@ import {
 import { downloadText } from "./downloadText";
 import { DevicesPage } from "./pages/DevicesPage";
 import { EventsPage } from "./pages/EventsPage";
+import { assertNoPlaintextSecrets, toPersistedDeviceRecord } from "./monitor/secretStorageGuard";
 import { MonitorPage, type MonitorLayout } from "./pages/MonitorPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { ACTION_COPY } from "./ui/actions";
@@ -143,22 +144,26 @@ function saveRealDevices(devices: Device[]) {
   try {
     const real = devices
       .filter((device) => device.real)
-      .map((device) => ({
-        id: device.id,
-        name: device.name,
-        host: device.host,
-        port: device.port,
-        role: device.role,
-        stream: device.stream,
-        authorizedCount: device.authorizedCount,
-        fingerprint: device.fingerprint,
-        thermal: device.thermal,
-        battery: device.battery,
-        real: true,
-      }));
-    localStorage.setItem(REAL_DEVICES_STORAGE_KEY, JSON.stringify(real));
+      .map((device) =>
+        toPersistedDeviceRecord({
+          id: device.id,
+          name: device.name,
+          host: device.host,
+          port: device.port,
+          role: device.role,
+          stream: device.stream,
+          authorizedCount: device.authorizedCount,
+          fingerprint: device.fingerprint,
+          thermal: device.thermal,
+          battery: device.battery,
+          real: true,
+        }),
+      );
+    const payload = JSON.stringify(real);
+    assertNoPlaintextSecrets("localStorage:real-devices", payload);
+    localStorage.setItem(REAL_DEVICES_STORAGE_KEY, payload);
   } catch {
-    // 存储不可用时保持内存态，不阻塞监控。
+    // 存储不可用或命中敏感信息边界时放弃落盘，保持内存态，不阻塞监控。
   }
 }
 
