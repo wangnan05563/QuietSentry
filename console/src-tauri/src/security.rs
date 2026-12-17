@@ -14,8 +14,14 @@ pub struct CapabilityAudit {
 fn forbidden_permission(permission: &str) -> bool {
     let value = permission.to_ascii_lowercase();
     value.contains("shell")
+        || value.contains("exec")
+        || value.contains("spawn")
         || value.starts_with("fs:")
         || value.contains("filesystem")
+        || value.starts_with("http:")
+        || value.contains("http_request")
+        || value.starts_with("socket:")
+        || value.contains("opener")
         || value.contains("credential-read")
         || value.contains("credential_read")
 }
