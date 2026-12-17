@@ -38,7 +38,16 @@ export function isLocalDirectHost(rawHost: string): boolean {
     .replace(/^\[|\]$/g, "");
   if (!host) return false;
   const hostname = host.split(":")[0];
-  if (hostname === "localhost" || hostname === "::1" || hostname === "0.0.0.0") return true;
+  if (hostname === "localhost" || hostname === "0.0.0.0") return true;
+  // IPv6 字面量含多个冒号，不能先按冒号截端口
+  if (host.includes(":")) {
+    const v6 = host.startsWith("[") ? host.slice(1, -1) : host;
+    if (v6 === "::1" || v6 === "::" || v6.startsWith("fc") || v6.startsWith("fd") || v6.startsWith("fe80:")) {
+      return true;
+    }
+    // 回退：host 可能是 IPv4:port，继续走下面的 IPv4 判断
+    if (hostname.includes(".") === false) return false;
+  }
   if (hostname.endsWith(".local") || hostname.endsWith(".lan") || hostname.endsWith(".internal")) return true;
   if (hostname.includes(":") && (hostname.startsWith("fc") || hostname.startsWith("fd") || hostname.startsWith("fe80:"))) return true;
   const v4 = parseIPv4(hostname);
