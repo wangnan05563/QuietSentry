@@ -11,6 +11,7 @@ import { testCloudModel } from "./ai/cloudTest";
 import { createWorkspaceOrchestrator, eventTimestamp, type WorkspaceEvent } from "./ai/workspaceData";
 import { compileScene } from "./ai/sceneCompiler";
 import { loadScenes, persistScenes, upsertScene } from "./ai/sceneStore";
+import { defaultAiStorage } from "./ai/persistence";
 import type { AiEvent, AiFeedback, FeedbackType, Observation, SceneRule } from "./ai/types";
 import { AiWorkspace } from "./ai/ui/AiWorkspace";
 
@@ -210,7 +211,6 @@ export default function App() {
   useEffect(() => {
     persistScenes(aiScenes);
   }, [aiScenes]);
-  const [aiFeedback, setAiFeedback] = useState<AiFeedback[]>([]);
   // 安装包版本来自 Tauri（构建时由 scripts/build-pc.ps1 用 version-patch 覆盖），
   // 不能写死 0.1.0：否则在线更新把每个 `0.1.0-YYYYMMDD.N` 都当成同版本。
   const [appVersion, setAppVersion] = useState("0.1.0");
@@ -356,6 +356,7 @@ export default function App() {
         machine: aiMachine,
         models: () => loadModels(),
         scenes: () => aiScenesRef.current,
+        storage: defaultAiStorage(),
         apiKey: async (model) => (await readModelKey(aiVault, model.id)) ?? undefined,
         onCloudConsentRequired: (info) => {
           setCloudConsent({ mode: "pipeline", info });
@@ -370,10 +371,14 @@ export default function App() {
         },
       }),
   );
+  // 观察与反馈均持久化到本地（T09065）：启动时由持久化恢复，变更时同步落盘。
+  const [aiFeedback, setAiFeedback] = useState<AiFeedback[]>(() => aiRuntime.feedbackItems());
   useEffect(() => {
     const unsubscribe = aiRuntime.subscribe(setAiObservations);
+    const unsubscribeFeedback = aiRuntime.subscribeFeedback(setAiFeedback);
     return () => {
       unsubscribe();
+      unsubscribeFeedback();
       aiRuntime.dispose();
     };
   }, [aiRuntime]);
@@ -1299,22 +1304,12 @@ export default function App() {
                 showToast(`已保存并启用场景：${scene.name}`);
               }}
               onFeedback={(observationId, sceneId, type, reason) => {
-                setAiFeedback((list) => [
-                  {
-                    id: `fb-${Date.now()}-${list.length + 1}`,
-                    observationId,
-                    sceneId,
-                    type,
-                    reason,
-                    createdAt: Date.now(),
-                  },
-                  ...list.filter((item) => item.observationId !== observationId),
-                ]);
+                aiRuntime.recordFeedback({ observationId, sceneId, type, reason });
                 pushAudit("AI 反馈", type);
                 showToast("反馈已记录；调参建议需在场景里确认后生效。");
               }}
               onUndoFeedback={(observationId) => {
-                setAiFeedback((list) => list.filter((item) => item.observationId !== observationId));
+                aiRuntime.undoFeedback(observationId);
                 pushAudit("AI 反馈撤销", observationId);
                 showToast("已撤销该条反馈，场景统计已同步更新。");
               }}
@@ -1496,41 +1491,39 @@ export default function App() {
       {modal?.kind === "auth" && (
         <AuthorizationDialog device={modal.device} onClose={() => setModal(null)} onRevoke={handleRevokeAuthorization} />
       )}
-      {modal?.kind === "event" && (
-        <EventDialog
-          event={modal.event}
-          device={devices.find((item) => item.id === modal.event.deviceId)}
-          feedback={aiFeedback.find((item) => item.observationId === `event-${modal.event.id}`)}
-          feedbackStats={feedbackStats(
-            aiFeedback,
-            aiFeedback.find((item) => item.observationId === `event-${modal.event.id}`)?.sceneId ?? "event",
-          )}
-          onClose={() => setModal(null)}
-          onToggleLock={() => toggleLock(modal.event)}
-          onFeedback={(type, reason) => {
-            const observationId = `event-${modal.event.id}`;
-            const sceneId = aiScenes.find((scene) => scene.enabled)?.sceneId ?? "event";
-            setAiFeedback((list) => [
-              {
-                id: `fb-${Date.now()}-${list.length + 1}`,
-                observationId,
-                sceneId,
-                type,
-                reason,
-                createdAt: Date.now(),
-              },
-              ...list.filter((item) => item.observationId !== observationId),
-            ]);
-            pushAudit("事件 AI 反馈", type);
-            showToast("反馈已记录；场景统计已更新。");
-          }}
-          onUndoFeedback={() => {
-            setAiFeedback((list) =>
-              list.filter((item) => item.observationId !== `event-${modal.event.id}`),
-            );
-            pushAudit("事件 AI 反馈撤销", `event-${modal.event.id}`);
-            showToast("已撤销反馈，场景统计已同步。");
-          }}
+      {modal?.kind === "event" &&
+        (() => {
+          const eventObservation = aiObservations.find((item) => item.eventId === String(modal.event.id));
+          const eventFeedback = eventObservation
+            ? aiFeedback.find((item) => item.observationId === eventObservation.id)
+            : undefined;
+          return (
+            <EventDialog
+              event={modal.event}
+              device={devices.find((item) => item.id === modal.event.deviceId)}
+              observationId={eventObservation?.id}
+              sceneId={eventObservation?.sceneId}
+              feedback={eventFeedback}
+              feedbackStats={feedbackStats(aiFeedback, eventObservation?.sceneId)}
+              onClose={() => setModal(null)}
+              onToggleLock={() => toggleLock(modal.event)}
+              onFeedback={(type, reason) => {
+                if (!eventObservation) return;
+                aiRuntime.recordFeedback({
+                  observationId: eventObservation.id,
+                  sceneId: eventObservation.sceneId,
+                  type,
+                  reason,
+                });
+                pushAudit("事件 AI 反馈", type);
+                showToast("反馈已记录；场景统计已更新。");
+              }}
+              onUndoFeedback={() => {
+                if (!eventObservation) return;
+                aiRuntime.undoFeedback(eventObservation.id);
+                pushAudit("事件 AI 反馈撤销", eventObservation.id);
+                showToast("已撤销反馈，场景统计已同步。");
+              }}
           onExport={() => {
             const device = devices.find((item) => item.id === modal.event.deviceId);
             if (!device || !roleCan(device.role, "export_events")) {
@@ -1552,8 +1545,9 @@ export default function App() {
             pushAudit(`导出事件 · ${modal.event.title}`);
             showToast("事件片段清单已导出。");
           }}
-        />
-      )}
+            />
+          );
+        })()}
       {cloudConsent && (
         <ModalFrame
           title={cloudConsent.mode === "test" ? "允许上传本次测试画面？" : "允许本次云上传？"}
@@ -2189,6 +2183,8 @@ function PauseDialog({ device, onClose, onConfirm }: { device: Device; onClose: 
 function EventDialog({
   event,
   device,
+  observationId,
+  sceneId,
   feedback,
   feedbackStats,
   onClose,
@@ -2199,6 +2195,9 @@ function EventDialog({
 }: {
   event: SecurityEvent;
   device?: Device;
+  /** 真实观察 ID（obs-*）；事件还没有 AI 观察时为空，此时不提供反馈。 */
+  observationId?: string;
+  sceneId?: string;
   feedback?: AiFeedback;
   feedbackStats?: FeedbackStats;
   onClose: () => void;
@@ -2333,14 +2332,20 @@ function EventDialog({
         )}
         <div className="event-feedback">
           <strong>AI 判断反馈</strong>
-          <FeedbackBar
-            observationId={`event-${event.id}`}
-            sceneId={feedback?.sceneId ?? "event"}
-            stats={feedbackStats}
-            existing={feedback}
-            onSubmit={onFeedback}
-            onUndo={onUndoFeedback}
-          />
+          {observationId ? (
+            <FeedbackBar
+              observationId={observationId}
+              sceneId={sceneId ?? "event"}
+              stats={feedbackStats}
+              existing={feedback}
+              onSubmit={onFeedback}
+              onUndo={onUndoFeedback}
+            />
+          ) : (
+            <p className="ai-muted" role="status">
+              该事件还没有 AI 观察；AI 值守生成判断后可直接关联真实观察并反馈。
+            </p>
+          )}
         </div>
         <div className="dialog-actions">
           <IconButton

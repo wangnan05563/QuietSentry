@@ -1,3 +1,5 @@
+import type { KeyValueStorage } from "./persistence";
+import { loadStoredFeedback, saveStoredFeedback } from "./persistence";
 import type { AiFeedback, FeedbackType } from "./types";
 
 export type FeedbackReason = "shadow" | "pet" | "screen" | "light" | "other";
@@ -69,12 +71,34 @@ export function feedbackStats(items: AiFeedback[], sceneId?: string): FeedbackSt
   };
 }
 
-/** 反馈存储：按观察与场景聚合，供场景统计与调参建议使用。 */
+/** 反馈存储：按观察与场景聚合，供场景统计与调参建议使用；同 observationId 只保留最新一条（重复更新覆盖）。 */
 export class FeedbackStore {
   private readonly items: AiFeedback[] = [];
   private nextId = 1;
+  private readonly storage?: KeyValueStorage;
 
-  constructor(private readonly now: () => number = Date.now) {}
+  constructor(
+    private readonly now: () => number = Date.now,
+    storage?: KeyValueStorage,
+  ) {
+    this.storage = storage;
+    if (storage) this.hydrate(loadStoredFeedback(storage));
+  }
+
+  private hydrate(items: AiFeedback[]): void {
+    for (const item of items) {
+      if (!item?.id || !item.observationId) continue;
+      if (this.items.some((existing) => existing.observationId === item.observationId)) continue;
+      this.items.push({ ...item });
+      const match = /^fb-(\d+)$/.exec(item.id);
+      if (match) this.nextId = Math.max(this.nextId, Number(match[1]) + 1);
+    }
+  }
+
+  private persist(): void {
+    if (!this.storage) return;
+    saveStoredFeedback(this.items, this.storage);
+  }
 
   add(input: {
     observationId: string;
@@ -83,6 +107,22 @@ export class FeedbackStore {
     reason?: FeedbackReason;
     note?: string;
   }): AiFeedback {
+    const at = this.now();
+    const existingIndex = this.items.findIndex((item) => item.observationId === input.observationId);
+    if (existingIndex >= 0) {
+      const existing = this.items[existingIndex];
+      const updated: AiFeedback = {
+        ...existing,
+        sceneId: input.sceneId,
+        type: input.type,
+        reason: input.reason,
+        note: input.note,
+        updatedAt: at,
+      };
+      this.items[existingIndex] = updated;
+      this.persist();
+      return updated;
+    }
     const feedback: AiFeedback = {
       id: `fb-${this.nextId++}`,
       observationId: input.observationId,
@@ -90,15 +130,20 @@ export class FeedbackStore {
       type: input.type,
       reason: input.reason,
       note: input.note,
-      createdAt: this.now(),
+      createdAt: at,
     };
     this.items.push(feedback);
+    this.persist();
     return feedback;
   }
 
   list(sceneId?: string): AiFeedback[] {
     if (!sceneId) return [...this.items];
     return this.items.filter((item) => item.sceneId === sceneId);
+  }
+
+  getByObservation(observationId: string): AiFeedback | undefined {
+    return this.items.find((item) => item.observationId === observationId);
   }
 
   stats(sceneId?: string): FeedbackStats {
@@ -116,11 +161,37 @@ export class FeedbackStore {
     };
   }
 
-  /** 撤销某次观察的反馈；同一观察只保留最新一条。 */
+  /** 撤销某次观察的反馈；同一观察只保留最新一条，撤销时全部移除并落盘。 */
   remove(observationId: string): AiFeedback | undefined {
     const index = this.items.findIndex((item) => item.observationId === observationId);
     if (index < 0) return undefined;
-    return this.items.splice(index, 1)[0];
+    const removed = this.items.splice(index, 1)[0];
+    for (let cursor = this.items.length - 1; cursor >= 0; cursor -= 1) {
+      if (this.items[cursor].observationId === observationId) this.items.splice(cursor, 1);
+    }
+    this.persist();
+    return removed;
+  }
+
+  /** 清理级联：事件/观察被删除或按保留期清理时同步移除对应反馈。 */
+  removeByObservationIds(observationIds: string[]): number {
+    if (!observationIds.length) return 0;
+    const ids = new Set(observationIds);
+    let removed = 0;
+    for (let cursor = this.items.length - 1; cursor >= 0; cursor -= 1) {
+      if (ids.has(this.items[cursor].observationId)) {
+        this.items.splice(cursor, 1);
+        removed += 1;
+      }
+    }
+    if (removed) this.persist();
+    return removed;
+  }
+
+  clear(): void {
+    this.items.length = 0;
+    this.nextId = 1;
+    this.persist();
   }
 
   /** 某场景误报最多的原因，用于 UI 提示。 */

@@ -160,6 +160,8 @@ export interface AiFeedback {
   reason?: string;
   note?: string;
   createdAt: number;
+  /** 重复更新同一条观察的反馈时刷新（T09065）。 */
+  updatedAt?: number;
 }
 
 export interface ChatMessage {

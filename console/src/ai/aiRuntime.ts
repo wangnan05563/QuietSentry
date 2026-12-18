@@ -1,13 +1,16 @@
 import { AiAuditLog } from "./auditLog";
 import { AlertPolicy } from "./alertPolicy";
 import { EventCollector } from "./eventCollector";
+import { FeedbackStore } from "./feedback";
+import type { FeedbackReason } from "./feedback";
 import { planFrames } from "./frameSelector";
 import { ModelGateway } from "./modelGateway";
 import { ObservationStore } from "./observationStore";
+import type { KeyValueStorage } from "./persistence";
 import { AiPipeline } from "./pipeline";
 import type { PipelineOutcome, QueuedEvent, ReviewEngineLike } from "./pipeline";
 import type { AiStateMachine } from "./stateMachine";
-import type { AiEvent, AiModel, Observation, SceneRule } from "./types";
+import type { AiEvent, AiFeedback, AiModel, FeedbackType, Observation, SceneRule } from "./types";
 import { VlmEngine } from "./vlmEngine";
 
 /** 云上传逐次授权的展示信息；不包含原始帧或密钥。 */
@@ -55,6 +58,8 @@ export interface AiRuntimeOptions {
   healthTimeoutMs?: number;
   /** 默认启动 1 秒 tick（超时检查与退避重试）；测试可关闭。 */
   autoTick?: boolean;
+  /** 观察与反馈的本地持久化存储（T09065）；缺省仅内存。 */
+  storage?: KeyValueStorage;
 }
 
 export interface AiSubmitResult {
@@ -80,10 +85,12 @@ const HEALTH_FAIL_REASONS = new Set([
 
 export class AiRuntime {
   readonly store: ObservationStore;
+  readonly feedback: FeedbackStore;
   readonly audit: AiAuditLog;
 
   private readonly pipeline: AiPipeline;
   private readonly listeners = new Set<(items: Observation[]) => void>();
+  private readonly feedbackListeners = new Set<(items: AiFeedback[]) => void>();
   private readonly unsubscribeMachine: () => void;
   private ticker?: ReturnType<typeof setInterval>;
   private healthAbort?: AbortController;
@@ -99,7 +106,8 @@ export class AiRuntime {
 
   constructor(private readonly options: AiRuntimeOptions) {
     const now = options.now ?? Date.now;
-    this.store = new ObservationStore(now);
+    this.store = new ObservationStore(now, options.storage);
+    this.feedback = new FeedbackStore(now, options.storage);
     this.audit = new AiAuditLog(now);
     const alerts = new AlertPolicy({ now });
     const engine: ReviewEngineLike =
@@ -160,6 +168,7 @@ export class AiRuntime {
     this.abortInFlight?.abort();
     this.unsubscribeMachine();
     this.listeners.clear();
+    this.feedbackListeners.clear();
   }
 
   /** 主动取消在途批次（暂停/关闭/长稳单轮超时用）；已提交未开始的事件保留在队列。 */
@@ -251,6 +260,76 @@ export class AiRuntime {
   private emit(): void {
     const items = this.observations();
     for (const listener of this.listeners) listener(items);
+  }
+
+  /** 订阅反馈列表（含重启 hydrate 的历史反馈）。 */
+  subscribeFeedback(listener: (items: AiFeedback[]) => void): () => void {
+    this.feedbackListeners.add(listener);
+    listener(this.feedbackItems());
+    return () => this.feedbackListeners.delete(listener);
+  }
+
+  feedbackItems(): AiFeedback[] {
+    return this.feedback.list();
+  }
+
+  private emitFeedback(): void {
+    const items = this.feedbackItems();
+    for (const listener of this.feedbackListeners) listener(items);
+  }
+
+  /** 记录/更新一条反馈（同 observationId 覆盖为最新，支持撤销后重评）。 */
+  recordFeedback(input: {
+    observationId: string;
+    sceneId: string;
+    type: FeedbackType;
+    reason?: FeedbackReason;
+    note?: string;
+  }): AiFeedback {
+    const stored = this.feedback.add(input);
+    this.emitFeedback();
+    return stored;
+  }
+
+  /** 撤销某条观察的反馈并落盘。 */
+  undoFeedback(observationId: string): boolean {
+    const removed = this.feedback.remove(observationId);
+    if (!removed) return false;
+    this.emitFeedback();
+    return true;
+  }
+
+  /** 事件删除时级联清理真实 observation 与对应反馈（T09065）。 */
+  removeEventData(eventId: string): { observations: number; feedback: number } {
+    const observation = this.store.removeByEvent(eventId);
+    const feedback = observation ? this.feedback.removeByObservationIds([observation.id]) : 0;
+    if (observation) {
+      this.emit();
+      if (feedback) this.emitFeedback();
+      this.audit.append({
+        actor: "system",
+        action: "ai.observe.prune",
+        result: "ok",
+        detail: `事件 ${eventId} 删除，级联清理观察 ${observation.id} 与反馈 ${feedback} 条`,
+      });
+    }
+    return { observations: observation ? 1 : 0, feedback };
+  }
+
+  /** 按保留期清理观察并级联清理反馈（T09065）。 */
+  pruneData(retainDays: number): { observations: number; feedback: number } {
+    const removed = this.store.pruneReturning(retainDays);
+    if (!removed.length) return { observations: 0, feedback: 0 };
+    const feedback = this.feedback.removeByObservationIds(removed.map((item) => item.id));
+    this.emit();
+    if (feedback) this.emitFeedback();
+    this.audit.append({
+      actor: "system",
+      action: "ai.observe.prune",
+      result: "ok",
+      detail: `按保留期 ${retainDays} 天清理观察 ${removed.length} 条，级联清理反馈 ${feedback} 条`,
+    });
+    return { observations: removed.length, feedback };
   }
 
   /** 真实健康检查：按本地优先顺序逐一 GET {baseUrl}/models；云模型带上已存密钥。 */
