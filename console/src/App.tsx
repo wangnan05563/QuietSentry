@@ -9,6 +9,13 @@ import { describeActiveModel, loadModels } from "./ai/modelConfig";
 import { describePrivacyMode } from "./ai/privacyStatus";
 import { loadBudgetConfig } from "./ai/budget";
 import {
+  HomeworkCompanion,
+  isHomeworkScene,
+  type HomeworkCompanionConfig,
+  type HomeworkCompanionSnapshot,
+  type HomeworkReminderResult,
+} from "./ai/homeworkCompanion";
+import {
   buildDailySummary,
   loadDailySummaryPrefs,
   loadDismissedSummaryDate,
@@ -460,6 +467,76 @@ export default function App() {
       aiRuntime.dispose();
     };
   }, [aiRuntime]);
+
+  // 作业陪伴统计与提醒（T09075）：只处理作业场景观察，统计在座/离桌；不识别内容、不录音。
+  const [homeworkCompanion] = useState(() => new HomeworkCompanion({ storage: defaultAiStorage() }));
+  const [homeworkSnapshot, setHomeworkSnapshot] = useState<HomeworkCompanionSnapshot>(() =>
+    homeworkCompanion.snapshot(),
+  );
+  useEffect(() => homeworkCompanion.subscribe(setHomeworkSnapshot), [homeworkCompanion]);
+  const homeworkSeenRef = useRef<Set<string>>(new Set());
+  const homeworkMountAtRef = useRef(Date.now());
+  const handleHomeworkReminder = useCallback(
+    (result: HomeworkReminderResult) => {
+      if (!result.emitted || !result.text) return;
+      const delivery = result.delivery === "voice" ? "语音提醒" : "仅推送";
+      showToast(`作业陪伴提醒（${delivery}）：${result.text}`);
+      pushAudit("作业陪伴提醒", delivery, result.text);
+    },
+    [showToast, pushAudit],
+  );
+  useEffect(() => {
+    for (const observation of aiObservations) {
+      if (homeworkSeenRef.current.has(observation.id)) continue;
+      homeworkSeenRef.current.add(observation.id);
+      // 仅处理本次启动后新产生的观察，避免把持久化的历史观察当成今日在座/离桌。
+      if (observation.createdAt < homeworkMountAtRef.current - 2000) continue;
+      const scene = aiScenes.find((item) => item.sceneId === observation.sceneId);
+      if (!isHomeworkScene(scene)) continue;
+      const result = homeworkCompanion.ingest(observation);
+      if (result.reminder) handleHomeworkReminder(result.reminder);
+    }
+  }, [aiObservations, aiScenes, homeworkCompanion, handleHomeworkReminder]);
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      handleHomeworkReminder(homeworkCompanion.tick());
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [homeworkCompanion, handleHomeworkReminder]);
+  const changeHomeworkConfig = useCallback(
+    (patch: Partial<HomeworkCompanionConfig>) => {
+      const next = homeworkCompanion.updateConfig(patch);
+      if (patch.voiceEnabled !== undefined) {
+        pushAudit("作业陪伴语音设置", next.voiceEnabled ? "开启" : "关闭");
+      }
+    },
+    [homeworkCompanion, pushAudit],
+  );
+  const toggleHomeworkPause = useCallback(
+    (paused: boolean) => {
+      if (paused) homeworkCompanion.pause();
+      else homeworkCompanion.resume();
+      pushAudit("作业陪伴暂停", paused ? "已暂停" : "已恢复");
+      showToast(paused ? "已暂停作业陪伴提醒。" : "已恢复作业陪伴提醒。");
+    },
+    [homeworkCompanion, pushAudit, showToast],
+  );
+  const remindHomework = useCallback(
+    (text?: string) => {
+      const result = homeworkCompanion.manualReminder(Date.now(), text);
+      if (result.emitted) handleHomeworkReminder(result);
+      else if (result.reason === "daily_limit") showToast("今日提醒已达 3 次上限。");
+      else if (result.reason === "paused") showToast("作业陪伴已暂停，暂不提醒。");
+      else if (result.reason === "disabled") showToast("作业陪伴未启用。");
+    },
+    [homeworkCompanion, handleHomeworkReminder, showToast],
+  );
+  const breakHomeworkReminder = useCallback(() => {
+    const result = homeworkCompanion.breakReminder(Date.now());
+    if (result.emitted) handleHomeworkReminder(result);
+    else if (result.reason === "daily_limit") showToast("今日提醒已达 3 次上限。");
+    else if (result.reason === "paused") showToast("作业陪伴已暂停，暂不提醒。");
+  }, [homeworkCompanion, handleHomeworkReminder, showToast]);
 
   // 设备离线暂停场景分析，恢复后只补最近 1 小时（T09074）。
   const offlineAiDevicesRef = useRef<Set<string>>(new Set());
@@ -1669,6 +1746,11 @@ export default function App() {
               onTestNotification={() => void testNotification()}
               aiAlertPrefs={aiAlertPrefs}
               onAiAlertPrefsChange={setAiAlertPrefs}
+              homeworkSnapshot={homeworkSnapshot}
+              onHomeworkConfigChange={changeHomeworkConfig}
+              onHomeworkPauseToggle={toggleHomeworkPause}
+              onHomeworkManualReminder={remindHomework}
+              onHomeworkBreakReminder={breakHomeworkReminder}
               onQuota={(value) => setPrefs((current) => ({ ...current, cacheQuotaGb: normalizeQuota(value) }))}
               onClearCache={() => {
                 setPrefs((current) => ({ ...current, cacheUsedGb: 1.2 }));

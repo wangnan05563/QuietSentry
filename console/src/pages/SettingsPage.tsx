@@ -5,6 +5,8 @@ import type { AiModel } from "../ai/types";
 import type { AiStateMachine } from "../ai/stateMachine";
 import { AiKeySettings } from "../ai/ui/AiKeySettings";
 import { AiAlertSettings } from "../ai/ui/AiAlertSettings";
+import { HomeworkCompanionPanel } from "../ai/ui/HomeworkCompanionPanel";
+import type { HomeworkCompanionConfig, HomeworkCompanionSnapshot } from "../ai/homeworkCompanion";
 import type { AiAlertPreferences } from "../ai/alerting";
 import type { PrivacySummary } from "../ai/privacyStatus";
 import type { AiAuditLog } from "../ai/auditLog";
@@ -40,6 +42,11 @@ export function SettingsPage({
   aiPrivacy,
   aiAudit,
   aiModelHealth,
+  homeworkSnapshot,
+  onHomeworkConfigChange,
+  onHomeworkPauseToggle,
+  onHomeworkManualReminder,
+  onHomeworkBreakReminder,
 }: {
   prefs: Preferences;
   auditCount: number;
@@ -61,6 +68,11 @@ export function SettingsPage({
   aiPrivacy?: PrivacySummary;
   aiAudit?: AiAuditLog;
   aiModelHealth?: ModelHealthTracker;
+  homeworkSnapshot?: HomeworkCompanionSnapshot;
+  onHomeworkConfigChange?: (patch: Partial<HomeworkCompanionConfig>) => void;
+  onHomeworkPauseToggle?: (paused: boolean) => void;
+  onHomeworkManualReminder?: (text?: string) => void;
+  onHomeworkBreakReminder?: () => void;
 }) {
   const quotaStatus = evaluateCacheQuota(prefs.cacheUsedGb, prefs.cacheQuotaGb, prefs.protectedGb ?? 0);
   const [perf, setPerf] = useState(() => buildPerformanceReport());
@@ -166,6 +178,15 @@ export function SettingsPage({
           modelHealth={aiModelHealth}
         />
         <AiAlertSettings prefs={aiAlertPrefs} role={prefs.role} onChange={onAiAlertPrefsChange} />
+        {homeworkSnapshot && onHomeworkConfigChange && onHomeworkPauseToggle && onHomeworkManualReminder && (
+          <HomeworkCompanionPanel
+            snapshot={homeworkSnapshot}
+            onConfigChange={onHomeworkConfigChange}
+            onPauseToggle={onHomeworkPauseToggle}
+            onManualReminder={onHomeworkManualReminder}
+            onBreakReminder={onHomeworkBreakReminder}
+          />
+        )}
         <AiKeySettings />
         <section className="panel settings-card" aria-labelledby="diagnosticsTitle">
           <h2 id="diagnosticsTitle">诊断与审计</h2>
