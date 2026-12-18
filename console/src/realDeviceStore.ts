@@ -14,17 +14,31 @@ export interface RealDeviceInfo {
   hasOwner: boolean;
 }
 
+export interface RealCameraCapabilities {
+  running: boolean;
+  lens: string;
+  lenses: string[];
+  canSwitch: boolean;
+  zoom: number;
+  zoomMin: number;
+  zoomMax: number;
+  zoomSupported: boolean;
+  zoomSteps: number[];
+}
+
 export interface RealDeviceStatus {
   mode: string;
   battery: number;
   charging: boolean;
   thermal: number;
   storageFreeMb: number;
+  version: string;
   watching: number;
   maxViewers: number;
   grants: number;
   live: boolean;
   frameCached: boolean;
+  lastEventAt: number;
   heartbeatAt: number;
   throttled: boolean;
   paused: boolean;
@@ -32,6 +46,7 @@ export interface RealDeviceStatus {
   bitrateKbps: number;
   integration: boolean;
   stoppedReason: string;
+  camera: RealCameraCapabilities;
   serverTime: number;
 }
 
@@ -73,6 +88,10 @@ export async function pairRealDevice(
 
 export async function readRealDeviceStatus(host: string, port: number): Promise<RealDeviceStatus> {
   return invoke<RealDeviceStatus>("real_device_status", { host, port });
+}
+
+export async function readRealDeviceCamera(host: string, port: number): Promise<RealCameraCapabilities> {
+  return invoke<RealCameraCapabilities>("real_device_camera", { host, port });
 }
 
 export async function readRealDeviceFrame(host: string, port: number): Promise<RealFrameResult> {

@@ -49,6 +49,21 @@ export interface Device {
   streamState?: "connecting" | "streaming" | "reconnecting" | "failed" | "stopped";
   streamFps?: number;
   streamReason?: string;
+  /** 设备 `/api/status.version` 与 `lastEventAt`（PRD §5.2 21 字段）。 */
+  version?: string;
+  lastEventAt?: number;
+  /** 设备 `/api/status.camera` 镜头与变焦能力（与 PC 摄像头同构）。 */
+  camera?: {
+    running: boolean;
+    lens: string;
+    lenses: string[];
+    canSwitch: boolean;
+    zoom: number;
+    zoomMin: number;
+    zoomMax: number;
+    zoomSupported: boolean;
+    zoomSteps: number[];
+  };
   /** 本机 PC 摄像头节点摘要（第 5 台「本机 · PC 摄像头」卡片）。 */
   pcCamera?: {
     nodeRunning: boolean;

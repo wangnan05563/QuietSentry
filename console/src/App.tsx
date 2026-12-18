@@ -932,6 +932,9 @@ export default function App() {
                     stoppedReason: status.stoppedReason,
                     thermal: status.thermal,
                     battery: status.battery,
+                    version: status.version,
+                    lastEventAt: status.lastEventAt,
+                    camera: status.camera,
                     state: status.paused
                       ? "paused"
                       : status.masked
@@ -1333,6 +1336,9 @@ export default function App() {
       stoppedReason: result.status.stoppedReason,
       thermal: result.status.thermal,
       battery: result.status.battery,
+      version: result.status.version,
+      lastEventAt: result.status.lastEventAt,
+      camera: result.status.camera,
     };
     // 同一 host:port 只保留一条：重复配对会共用同一份凭据，留着旧条目会变成"假在线"的僵尸设备。
     setDevices((current) => [

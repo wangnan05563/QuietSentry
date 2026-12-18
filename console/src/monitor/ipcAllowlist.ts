@@ -59,6 +59,7 @@ export const IPC_ALLOWLIST = [
   "real_device_info",
   "real_device_pair",
   "real_device_status",
+  "real_device_camera",
   "real_device_frame",
   "real_device_events",
   "real_device_thumbnail",

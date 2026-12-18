@@ -141,6 +141,7 @@ pub fn run() {
             reconnect::stream_backoff,
             transport::transport_policy,
             real_device::real_device_info,
+            real_device::real_device_camera,
             real_device::real_device_pair,
             real_device::real_device_status,
             real_device::real_device_frame,

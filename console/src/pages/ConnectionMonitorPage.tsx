@@ -913,6 +913,9 @@ export function ConnectionMonitorPage({ devices, events, logStore, pcCamera, onO
                 <div><dt>TLS 端口</dt><dd>{drawerDevice.real ? "8443（按设备发现）" : "—"}</dd></div>
                 <div><dt>证书指纹前 12 位</dt><dd>{drawerDevice.fingerprint ? drawerDevice.fingerprint.slice(0, 12) : "—"}</dd></div>
                 <div><dt>角色</dt><dd>{drawerDevice.role}</dd></div>
+                <div><dt>版本</dt><dd>{drawerDevice.version || (drawerDevice.pcCamera ? "Console 本机" : "—")}</dd></div>
+                <div><dt>镜头 / 变焦</dt><dd>{drawerDevice.camera ? `${drawerDevice.camera.lens || "—"} · ${drawerDevice.camera.zoom.toFixed(1)}×（${drawerDevice.camera.zoomMin.toFixed(1)}–${drawerDevice.camera.zoomMax.toFixed(1)}）` : drawerDevice.pcCamera ? "front · 1.0× 起" : "—"}</dd></div>
+                <div><dt>最近事件时间</dt><dd>{drawerDevice.lastEventAt ? new Date(drawerDevice.lastEventAt).toLocaleString("zh-CN", { hour12: false }) : "—"}</dd></div>
                 <div><dt>发现方式</dt><dd>{drawerDevice.real ? "已有记录 / 手动或 mDNS" : "本地演示"}</dd></div>
                 <div><dt>安全模式</dt><dd>{drawerDevice.securityMode === "https-pinned" ? "HTTPS + pin" : "HTTP-only"}</dd></div>
                 <div><dt>当前工况</dt><dd>{CONDITION_COPY[drawerTracker.status.condition].label}</dd></div>

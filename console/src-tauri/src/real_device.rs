@@ -37,6 +37,56 @@ pub struct DeviceInfo {
     pub has_owner: bool,
 }
 
+/// 镜头与变焦能力（PRD §5.2 `camera` 对象，兼容旧设备整段缺失）。
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct CameraCapabilities {
+    #[serde(default)]
+    pub running: bool,
+    #[serde(default)]
+    pub lens: String,
+    #[serde(default)]
+    pub lenses: Vec<String>,
+    #[serde(default)]
+    pub can_switch: bool,
+    #[serde(default = "default_zoom")]
+    pub zoom: f64,
+    #[serde(default = "default_zoom_min")]
+    pub zoom_min: f64,
+    #[serde(default = "default_zoom_max")]
+    pub zoom_max: f64,
+    #[serde(default)]
+    pub zoom_supported: bool,
+    #[serde(default)]
+    pub zoom_steps: Vec<f64>,
+}
+
+fn default_zoom() -> f64 {
+    1.0
+}
+fn default_zoom_min() -> f64 {
+    1.0
+}
+fn default_zoom_max() -> f64 {
+    4.0
+}
+
+impl Default for CameraCapabilities {
+    fn default() -> Self {
+        Self {
+            running: false,
+            lens: String::new(),
+            lenses: Vec::new(),
+            can_switch: false,
+            zoom: default_zoom(),
+            zoom_min: default_zoom_min(),
+            zoom_max: default_zoom_max(),
+            zoom_supported: false,
+            zoom_steps: Vec::new(),
+        }
+    }
+}
+
 #[derive(Debug, Serialize, Deserialize, Clone, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceStatus {
@@ -51,6 +101,8 @@ pub struct DeviceStatus {
     #[serde(default)]
     pub storage_free_mb: i64,
     #[serde(default)]
+    pub version: String,
+    #[serde(default)]
     pub watching: i32,
     #[serde(default)]
     pub max_viewers: i32,
@@ -60,6 +112,8 @@ pub struct DeviceStatus {
     pub live: bool,
     #[serde(default)]
     pub frame_cached: bool,
+    #[serde(default)]
+    pub last_event_at: i64,
     #[serde(default)]
     pub heartbeat_at: i64,
     #[serde(default)]
@@ -74,6 +128,8 @@ pub struct DeviceStatus {
     pub integration: bool,
     #[serde(default)]
     pub stopped_reason: String,
+    #[serde(default)]
+    pub camera: CameraCapabilities,
     #[serde(default)]
     pub server_time: i64,
 }
@@ -336,6 +392,33 @@ fn curl_with_token(
 fn fetch_status(base: &str, token: &str, fingerprint: &str) -> Result<DeviceStatus, String> {
     let bytes = curl_with_token(base, "/api/status", token, fingerprint, &[])?;
     parse_json::<DeviceStatus>(&bytes, "/api/status")
+}
+
+/// 读取 `/api/camera` 镜头与变焦能力（P1 镜头/变焦 UI 消费；令牌与证书 pin 全程校验）。
+pub(crate) fn fetch_camera(
+    base: &str,
+    token: &str,
+    fingerprint: &str,
+) -> Result<CameraCapabilities, String> {
+    let bytes = curl_with_token(base, "/api/camera", token, fingerprint, &[])?;
+    parse_json::<CameraCapabilities>(&bytes, "/api/camera")
+}
+
+fn camera_impl(host: String, port: u16) -> Result<CameraCapabilities, String> {
+    let base = base_url(&host, port)?;
+    let token = stored_token(&host, port)?;
+    let fingerprint = stored_fingerprint(&host, port)?;
+    fetch_camera(&base, &token, &fingerprint)
+}
+
+fn info_impl(host: String, port: u16) -> Result<DeviceInfo, String> {
+    let base = base_url(&host, port)?;
+    // 已配对设备严格校验证书 pin；首次探测（尚未保存 pin）才临时 --insecure 读取
+    // /api/info 以取得 tlsFingerprint，随后配对与带令牌请求全部改用 --pinnedpubkey。
+    match stored_fingerprint(&host, port) {
+        Ok(pin) => fetch_info_pinned(&base, &pin),
+        Err(_) => fetch_info_bootstrap(&base),
+    }
 }
 
 fn pair_impl(host: String, port: u16, fingerprint: String, code: String) -> Result<PairResult, String> {
@@ -743,12 +826,16 @@ pub async fn real_device_remove(host: String, port: u16) -> Result<bool, String>
 
 #[tauri::command]
 pub async fn real_device_info(host: String, port: u16) -> Result<DeviceInfo, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let base = base_url(&host, port)?;
-        fetch_info_bootstrap(&base)
-    })
-    .await
-    .map_err(|error| format!("读取设备信息异常：{error}"))?
+    tauri::async_runtime::spawn_blocking(move || info_impl(host, port))
+        .await
+        .map_err(|error| format!("读取设备信息异常：{error}"))?
+}
+
+#[tauri::command]
+pub async fn real_device_camera(host: String, port: u16) -> Result<CameraCapabilities, String> {
+    tauri::async_runtime::spawn_blocking(move || camera_impl(host, port))
+        .await
+        .map_err(|error| format!("读取镜头能力异常：{error}"))?
 }
 
 #[cfg(test)]
@@ -759,6 +846,72 @@ mod tests {
     fn thumbnail_rejects_invalid_event_id() {
         let err = thumbnail_impl("127.0.0.1".to_string(), 1, 0).unwrap_err();
         assert!(err.contains("事件 ID"));
+    }
+
+    #[test]
+    fn device_status_parses_legacy_18_field_response_with_defaults() {
+        // 旧设备响应没有 version / lastEventAt / camera，不得反序列化失败。
+        let legacy = br#"{
+            "mode":"guard","battery":88,"charging":true,"thermal":0,"storageFreeMb":4096,
+            "watching":1,"maxViewers":5,"grants":2,"live":true,"frameCached":false,
+            "heartbeatAt":1700000000000,"throttled":false,"paused":false,"masked":false,
+            "bitrateKbps":320,"integration":false,"stoppedReason":"none","serverTime":1700000000500
+        }"#;
+        let status = parse_json::<DeviceStatus>(legacy, "/api/status").expect("legacy status");
+        assert_eq!(status.mode, "guard");
+        assert_eq!(status.battery, 88);
+        assert!(status.version.is_empty());
+        assert_eq!(status.last_event_at, 0);
+        assert!(!status.camera.running);
+        assert_eq!(status.camera.zoom, 1.0);
+        assert_eq!(status.camera.zoom_min, 1.0);
+        assert_eq!(status.camera.zoom_max, 4.0);
+        assert!(status.camera.lenses.is_empty());
+    }
+
+    #[test]
+    fn device_status_parses_full_21_field_response_with_camera() {
+        let full = br#"{
+            "mode":"camera","battery":100,"charging":true,"thermal":0,"storageFreeMb":51200,
+            "version":"0.1.0","watching":2,"maxViewers":5,"grants":3,"live":true,"frameCached":true,
+            "lastEventAt":1700000000123,"heartbeatAt":1700000000200,"throttled":false,"paused":false,
+            "masked":false,"bitrateKbps":420,"integration":false,"stoppedReason":"none",
+            "camera":{"running":true,"lens":"front","lenses":["front"],"canSwitch":false,"zoom":1.5,
+                      "zoomMin":1.0,"zoomMax":4.0,"zoomSupported":true,"zoomSteps":[1,1.5,2,2.5,3,3.5,4]},
+            "serverTime":1700000000300
+        }"#;
+        let status = parse_json::<DeviceStatus>(full, "/api/status").expect("full status");
+        assert_eq!(status.version, "0.1.0");
+        assert_eq!(status.last_event_at, 1700000000123);
+        assert!(status.camera.running);
+        assert_eq!(status.camera.lens, "front");
+        assert_eq!(status.camera.lenses, vec!["front".to_string()]);
+        assert!(!status.camera.can_switch);
+        assert_eq!(status.camera.zoom, 1.5);
+        assert!(status.camera.zoom_supported);
+        assert_eq!(status.camera.zoom_steps, vec![1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0]);
+
+        // 序列化后字段名与 PRD 的 camelCase 契约一致，且正好 21 个字段。
+        let value = serde_json::to_value(&status).expect("serialize status");
+        let object = value.as_object().expect("status object");
+        assert_eq!(object.len(), 21, "DeviceStatus 必须输出 21 个字段");
+        for key in ["version", "lastEventAt", "camera"] {
+            assert!(object.contains_key(key), "缺少字段 {key}");
+        }
+    }
+
+    #[test]
+    fn camera_capabilities_parse_pc_node_payload_and_defaults() {
+        let pc = br#"{"running":true,"lens":"front","lenses":["front"],"canSwitch":false,
+            "zoom":2.0,"zoomMin":1.0,"zoomMax":4.0,"zoomSupported":true,"zoomSteps":[1,1.5,2,2.5,3,3.5,4]}"#;
+        let camera = parse_json::<CameraCapabilities>(pc, "/api/camera").expect("pc camera");
+        assert!(camera.running);
+        assert_eq!(camera.zoom, 2.0);
+        let partial = parse_json::<CameraCapabilities>(br#"{"running":true}"#, "/api/camera")
+            .expect("partial camera");
+        assert!(partial.running);
+        assert_eq!(partial.zoom, 1.0);
+        assert_eq!(partial.zoom_max, 4.0);
     }
     /// 手工联调入口：
     /// $env:QS_DEVICE_HOST="127.0.0.1"; $env:QS_DEVICE_PORT="18444";
