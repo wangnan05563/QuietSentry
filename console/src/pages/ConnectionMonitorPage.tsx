@@ -27,6 +27,13 @@ import {
   type MissedEventSummary,
 } from "../pcMonitor";
 import type { Device, SecurityEvent } from "../types";
+import {
+  hasTauriMonitorRuntime,
+  manualMonitorRetry,
+  onMonitorUpdate,
+  readMonitorStats,
+  type RuntimeStats,
+} from "../monitor/runtime";
 
 type SubView = "overview" | "monitor" | "logs";
 
@@ -279,11 +286,36 @@ export function ConnectionMonitorPage({ devices, events, logStore, onOpenEventCe
   const [expandedLog, setExpandedLog] = useState<ConnectionLog | null>(null);
   const [chartMetric, setChartMetric] = useState<"rttMs" | "bitrateKbps" | "heartbeatAgeMs">("rttMs");
   const [chartWindow, setChartWindow] = useState(60);
+  const [runtimeStats, setRuntimeStats] = useState<RuntimeStats | null>(null);
   const searchRef = useRef<HTMLInputElement | null>(null);
   const triggerRef = useRef<HTMLElement | null>(null);
   const logListRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => logStore.subscribe(() => setLogsVersion((value) => value + 1)), [logStore]);
+
+  useEffect(() => {
+    if (!hasTauriMonitorRuntime()) return undefined;
+    let cancelled = false;
+    let unlisten: (() => void) | null = null;
+    const refresh = () => {
+      void readMonitorStats()
+        .then((stats) => {
+          if (!cancelled) setRuntimeStats(stats);
+        })
+        .catch(() => undefined);
+    };
+    refresh();
+    const timer = window.setInterval(refresh, POLL_MS);
+    void onMonitorUpdate(refresh).then((fn) => {
+      if (cancelled) fn();
+      else unlisten = fn;
+    });
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      unlisten?.();
+    };
+  }, []);
   useEffect(() => {
     if (!notifierRef.current) {
       notifierRef.current = new LocalAlertNotifier((alert) => {
@@ -403,6 +435,9 @@ export function ConnectionMonitorPage({ devices, events, logStore, onOpenEventCe
 
   const retry = (device: Device, tracker: ConnectionProbeTracker) => {
     tracker.manualRetry(Date.now(), (entry) => logStore.add(entry));
+    if (hasTauriMonitorRuntime()) {
+      void manualMonitorRetry(String(device.id)).catch(() => undefined);
+    }
     onRetry?.(device);
     setNow(Date.now());
   };
@@ -444,6 +479,7 @@ export function ConnectionMonitorPage({ devices, events, logStore, onOpenEventCe
           <span className="pcm-capacity">
             设备 {managed.length}/{MAX_DEVICES} · 并发探测 {queue.active.length}/{Math.min(managed.length, 4)}
             {queue.overCapacity ? " · 已达设备上限" : ""}
+            {runtimeStats ? ` · Rust 运行时 ${runtimeStats.registered} 台 / ${runtimeStats.pollMs}ms${runtimeStats.degraded ? " / 降载" : ""}` : ""}
           </span>
           {typeof Notification !== "undefined" && Notification.permission !== "granted" && (
             <button type="button" className="btn secondary" onClick={() => void Notification.requestPermission()}>
