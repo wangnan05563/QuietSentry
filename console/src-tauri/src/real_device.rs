@@ -436,6 +436,11 @@ fn status_impl(host: String, port: u16) -> Result<DeviceStatus, String> {
     fetch_status(&base, &token, &fingerprint)
 }
 
+/// 供连接监控运行时后台线程复用的单次状态探测入口。
+pub(crate) fn probe_status_once(host: String, port: u16) -> Result<DeviceStatus, String> {
+    status_impl(host, port)
+}
+
 fn frame_impl(host: String, port: u16) -> Result<FrameResult, String> {
     let base = base_url(&host, port)?;
     let token = stored_token(&host, port)?;

@@ -3,6 +3,7 @@ mod audit;
 mod autostart;
 mod boot_metric;
 mod cert_pin;
+mod connection_monitor;
 mod credentials;
 mod discovery;
 mod model;
@@ -39,6 +40,7 @@ pub fn run() {
                 .map_err(|error| Box::<dyn std::error::Error>::from(error))?;
             app.manage(store);
             app.manage(stream::StreamRegistry::default());
+            app.manage(connection_monitor::MonitorRuntime::with_app(app.handle().clone()));
 
             let show = MenuItem::with_id(app, "show", "打开 QuietSentry", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
@@ -80,6 +82,15 @@ pub fn run() {
             audit::audit_store_info,
             security::capability_audit,
             monitor::monitor_config,
+            connection_monitor::connection_monitor_register,
+            connection_monitor::connection_monitor_unregister,
+            connection_monitor::connection_monitor_list,
+            connection_monitor::connection_monitor_samples,
+            connection_monitor::connection_monitor_logs,
+            connection_monitor::connection_monitor_clear_logs,
+            connection_monitor::connection_monitor_stats,
+            connection_monitor::connection_monitor_manual_retry,
+            connection_monitor::connection_monitor_report,
             credentials::credential_provision,
             credentials::credential_status,
             credentials::credential_remove,

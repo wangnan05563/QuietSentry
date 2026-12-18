@@ -22,8 +22,17 @@ export const IPC_ALLOWLIST = [
   "ai_key_read",
   "ai_key_remove",
   "verify_certificate_pin",
-  // 统一监控配置
+  // 统一监控配置与连接监控运行时
   "monitor_config",
+  "connection_monitor_register",
+  "connection_monitor_unregister",
+  "connection_monitor_list",
+  "connection_monitor_samples",
+  "connection_monitor_logs",
+  "connection_monitor_clear_logs",
+  "connection_monitor_stats",
+  "connection_monitor_manual_retry",
+  "connection_monitor_report",
   // 发现与地址
   "discover_devices",
   "probe_manual_target",

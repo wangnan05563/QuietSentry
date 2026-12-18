@@ -126,6 +126,7 @@ import { assertNoPlaintextSecrets, toPersistedDeviceRecord } from "./monitor/sec
 import { MonitorPage, type MonitorLayout } from "./pages/MonitorPage";
 import { ConnectionMonitorPage } from "./pages/ConnectionMonitorPage";
 import { ConnectionLogStore } from "./pcMonitor";
+import { syncMonitorDevices } from "./monitor/runtime";
 import { SettingsPage } from "./pages/SettingsPage";
 import { ACTION_COPY } from "./ui/actions";
 import { IconButton } from "./ui/IconButton";
@@ -678,6 +679,12 @@ export default function App() {
   useEffect(() => {
     saveRealDevices(devices);
   }, [devices]);
+
+  useEffect(() => {
+    // 将已配对真机同步为 Rust 连接监控运行时设备（2s 轮询/样本环/日志环）。
+    return syncMonitorDevices(devicesRef.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [realDeviceKey]);
 
   const devicesRef = useRef(devices);
   devicesRef.current = devices;
