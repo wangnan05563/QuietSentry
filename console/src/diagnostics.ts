@@ -1,4 +1,5 @@
 import { scanFrameLeak, scanQuerySecrets } from "./monitor/frameVault";
+import { assertLocalOnlyContent } from "./monitor/localBoundary";
 import type { DeviceState } from "./types";
 import type { LinkSample } from "./monitor/linkMetrics";
 
@@ -306,6 +307,8 @@ export interface DiagnosticExportResult {
 export function exportDiagnosticBundle(input: DiagnosticInput, format: "markdown" | "json" = "markdown"): DiagnosticExportResult {
   const logs = normalizeLogs(input.logs);
   const samples = normalizeSamples(input.samples);
+  // NFR-PCM-S1：本地产物只允许局域网/本机直连地址，发现公网 URL 立即中止导出。
+  assertLocalOnlyContent({ devices: input.devices, recentErrors: input.recentErrors, logs, samples, pcCamera: input.pcCamera });
   const content = format === "json" ? buildJson(input, logs, samples) : buildMarkdown(input, logs, samples);
   const residualHits = scanResidualSecrets(`diagnostics-${format}`, content);
   if (residualHits.length > 0) throw new DiagnosticExportBlockedError(residualHits);

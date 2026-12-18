@@ -16,6 +16,13 @@ import {
 } from "lucide-react";
 import { makeLog, type ConnectionLogStore } from "../pcMonitor";
 import {
+  cachePreviewFrame,
+  pcFrameVault,
+  performMonitorAction,
+  registerPcResource,
+  releasePcResources,
+} from "../monitor/runtimeBridge";
+import {
   clearPcCameraGrants,
   disablePcCamera,
   enablePcCamera,
@@ -184,7 +191,10 @@ export function PcCameraPage({ logStore, onAudit, onToast }: PcCameraPageProps) 
     void detectDevices();
     void refresh();
     void onPcCameraPreview((frame) => {
-      if (!cancelled) setPreview(frame);
+      if (cancelled) return;
+      // 预览帧只进入仅内存帧仓（≤4 帧），不落盘、不写日志。
+      cachePreviewFrame({ jpegBase64: frame.jpegBase64, width: frame.width, height: frame.height, capturedAt: Date.now() });
+      setPreview(frame);
     }).then((fn) => {
       if (cancelled) fn();
       else unlisten = fn;
@@ -197,9 +207,19 @@ export function PcCameraPage({ logStore, onAudit, onToast }: PcCameraPageProps) 
       cancelled = true;
       window.clearInterval(timer);
       unlisten?.();
-      // 关闭页面时释放本机相机与节点监听端口资源（PRD PCM-FR-18）。
-      void disablePcCamera().catch(() => undefined);
-      void stopPcCameraNode().catch(() => undefined);
+      // 关闭页面时按固定顺序（观看连接→相机句柄→监听端口→mDNS）在 1s 内释放资源（NFR-PCM-11）。
+      pcFrameVault.clear();
+      void releasePcResources("console_exit")
+        .then((report) => {
+          if (report.released.length === 0) {
+            void disablePcCamera().catch(() => undefined);
+            void stopPcCameraNode().catch(() => undefined);
+          }
+        })
+        .catch(() => {
+          void disablePcCamera().catch(() => undefined);
+          void stopPcCameraNode().catch(() => undefined);
+        });
     };
   }, [runtime, detectDevices, refresh]);
 
@@ -245,11 +265,22 @@ export function PcCameraPage({ logStore, onAudit, onToast }: PcCameraPageProps) 
     void runAction(
       cameraRunning ? "关闭摄像头" : "开启摄像头",
       async () => {
+        const permission = performMonitorAction("local", cameraRunning ? "pause" : "resume_capture", "toggleCamera");
+        if (!permission.allowed) throw new Error("E_AUTH_DENIED：当前操作仅本机可执行");
         if (cameraRunning) {
-          await disablePcCamera();
+          const report = await releasePcResources("camera_off");
           setPreview(null);
+          if (!report.withinDeadline) log("WARN", "E_CAM_RELEASE_TIMEOUT", `摄像头释放超出 1s 预算（${Math.round(report.elapsedMs)}ms）`);
         } else {
           const status = await enablePcCamera(selectedIndex);
+          registerPcResource({
+            kind: "camera",
+            id: "pc-camera",
+            close: async () => {
+              await disablePcCamera();
+              setPreview(null);
+            },
+          });
           setCamera(status);
           setSelectedIndex(status.deviceId ? cameras.find((item) => item.id === status.deviceId)?.index ?? selectedIndex : selectedIndex);
         }
@@ -262,11 +293,17 @@ export function PcCameraPage({ logStore, onAudit, onToast }: PcCameraPageProps) 
     void runAction(
       nodeRunning ? "停止节点" : "启动节点",
       async () => {
+        const permission = performMonitorAction("local", nodeRunning ? "stop_node" : "start_node", "toggleNode");
+        if (!permission.allowed) throw new Error("E_AUTH_DENIED：当前操作仅本机可执行");
         if (nodeRunning) {
-          await stopPcCameraNode();
-          log("INFO", "E_CAM_NODE_STOPPED", "PC 摄像头节点已停止，监听端口与 mDNS 已关闭");
+          const report = await releasePcResources("node_stop");
+          if (!report.withinDeadline) log("WARN", "E_CAM_RELEASE_TIMEOUT", `节点释放超出 1s 预算（${Math.round(report.elapsedMs)}ms）`);
+          log("INFO", "E_CAM_NODE_STOPPED", `PC 摄像头节点已停止（释放 ${report.released.length} 个资源，耗时 ${Math.round(report.elapsedMs)}ms）`);
         } else {
           const status = await startPcCameraNode();
+          for (const kind of ["httpListener", "httpsListener", "mdns"] as const) {
+            registerPcResource({ kind, id: `pc-node-${kind}`, close: async () => { await stopPcCameraNode(); } });
+          }
           setNode(status);
           log("INFO", "E_CAM_NODE_STARTED", `PC 摄像头节点已启动：HTTP ${status.httpPort} / HTTPS ${status.httpsPort}`);
         }

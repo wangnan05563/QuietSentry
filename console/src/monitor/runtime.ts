@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { assertAllowedIpcCommand } from "./ipcAllowlist";
+import { assertLocalDirectHost } from "./localBoundary";
 
 /** Tauri 运行时桥接：调用 Rust connection_monitor 命令并校验 IPC 白名单。 */
 
@@ -99,7 +100,8 @@ export async function registerMonitorDevice(
   port: number,
   local = false,
 ): Promise<void> {
-  await call("connection_monitor_register", { deviceId, host, port, local });
+  const safeHost = local && !host ? "127.0.0.1" : assertLocalDirectHost(host);
+  await call("connection_monitor_register", { deviceId, host: safeHost, port, local });
 }
 
 export async function unregisterMonitorDevice(deviceId: string): Promise<boolean> {
