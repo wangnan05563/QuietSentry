@@ -61,6 +61,7 @@
 | T07198 | [`evidence/t07198/report-connection-leak-2026-12-05.md`](evidence/t07198/report-connection-leak-2026-12-05.md) | 8443 连接泄漏与线程池耗尽修复 |
 | T06928 | [`evidence/t06928/report-accept-loop-2026-12-07.md`](evidence/t06928/report-accept-loop-2026-12-07.md) | accept 循环瞬态断连重试：200 次 RST + Wi-Fi 3/3 恢复 |
 | T06931 | [`evidence/t06931/report-quality-comparison-2026-12-07.md`](evidence/t06931/report-quality-comparison-2026-12-07.md) | 1080p/720p 值守 CPU、温度、存储 10 分钟对比 |
+| T09028 | [`evidence/t09028/report-blocker-2026-12-18.md`](evidence/t09028/report-blocker-2026-12-18.md) | 三期连接监控异常链路真机联调阻塞记录（无 Android 真机，待补验步骤） |
 | T09027 | [`evidence/t09027/report-review-2026-12-18.md`](evidence/t09027/report-review-2026-12-18.md)、[`img-demo-overview-chrome-2026-12-18.png`](evidence/t09027/img-demo-overview-chrome-2026-12-18.png)、[`img-demo-overview-edge-2026-12-18.png`](evidence/t09027/img-demo-overview-edge-2026-12-18.png) | 16 号 PRD 与单文件 Demo 内部评审及 Chrome/Edge 走查（四视图/日志/抽屉/模拟断网） |
 
 ## 6 文档维护规则
