@@ -1,8 +1,14 @@
-import { useEffect, useMemo, useState } from "react";
-import { CalendarPlus, FlaskConical, Save, Trash2, WandSparkles } from "lucide-react";
+import { useEffect, useMemo, useState, type MouseEvent } from "react";
+import { CalendarPlus, FlaskConical, History, Save, Shapes, Trash2, Undo2, WandSparkles } from "lucide-react";
 import { IconButton } from "../../ui/IconButton";
-import type { AiEvent, PrivacyPolicy, SceneRule, Severity } from "../types";
-import { compileScene, validateSceneRule } from "../sceneCompiler";
+import type { AiEvent, PrivacyPolicy, ScenePolygon, ScenePolygonPoint, SceneRule, Severity } from "../types";
+import {
+  compileScene,
+  confidenceForSensitivity,
+  sensitivityForConfidence,
+  validateSceneRule,
+} from "../sceneCompiler";
+import { listSceneVersions, rollbackScene } from "../sceneStore";
 import { dryRunScene } from "../dryRun";
 import type { DryRunResult } from "../dryRun";
 import { SCENE_TEMPLATES, buildSceneTemplate, type SceneTemplateId } from "../sceneTemplates";
@@ -45,6 +51,13 @@ export function SceneEditor({ devices, scene, scenes = [], events = [], onSelect
   const [error, setError] = useState<string | null>(null);
   const [dry, setDry] = useState<DryRunResult | null>(null);
   const [saved, setSaved] = useState(false);
+  const [polygonDrawing, setPolygonDrawing] = useState(false);
+  const [polygonPoints, setPolygonPoints] = useState<ScenePolygonPoint[]>([]);
+  const [versions, setVersions] = useState(() => (scene ? listSceneVersions(scene.sceneId) : []));
+
+  useEffect(() => {
+    setVersions(scene ? listSceneVersions(scene.sceneId) : []);
+  }, [scene, saved]);
 
   useEffect(() => {
     setDraft(scene ?? null);
@@ -127,6 +140,42 @@ export function SceneEditor({ devices, scene, scenes = [], events = [], onSelect
   const runDry = () => {
     if (!draft) return;
     setDry(dryRunScene({ scene: draft, events }));
+  };
+
+  const addPolygonPoint = (event: MouseEvent<SVGSVGElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const x = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
+    const y = Math.min(1, Math.max(0, (event.clientY - rect.top) / rect.height));
+    setPolygonPoints((current) => [...current, { x: Math.round(x * 1000) / 1000, y: Math.round(y * 1000) / 1000 }]);
+  };
+
+  const finishPolygon = () => {
+    if (!draft || polygonPoints.length < 3) return;
+    const polygons = draft.gate.polygons ?? [];
+    const nextPolygon: ScenePolygon = {
+      id: `poly-${Date.now()}-${polygons.length + 1}`,
+      name: `自定义区域 ${polygons.length + 1}`,
+      points: polygonPoints,
+    };
+    patch({ gate: { ...draft.gate, polygons: [...polygons, nextPolygon] } });
+    setPolygonPoints([]);
+    setPolygonDrawing(false);
+  };
+
+  const removePolygon = (id: string) => {
+    if (!draft) return;
+    patch({ gate: { ...draft.gate, polygons: (draft.gate.polygons ?? []).filter((item) => item.id !== id) } });
+  };
+
+  const rollbackTo = (version: number) => {
+    if (!draft) return;
+    const restored = rollbackScene(draft.sceneId, version, draft.version);
+    if (!restored) return;
+    onSave(restored);
+    setDraft(restored);
+    setSaved(true);
+    setDry(null);
   };
 
   const save = () => {
@@ -268,6 +317,91 @@ export function SceneEditor({ devices, scene, scenes = [], events = [], onSelect
                 />
               ))}
             </div>
+            <div className="ai-polygon-editor">
+              <div className="ai-row">
+                <IconButton
+                  icon={Shapes}
+                  label={polygonDrawing ? "取消绘制多边形" : "绘制多边形区域"}
+                  description="在预览画面上依次点击顶点，至少 3 点后完成；用于不规则关注区域"
+                  size="sm"
+                  tone="ghost"
+                  onClick={() => {
+                    setPolygonDrawing((current) => !current);
+                    setPolygonPoints([]);
+                  }}
+                />
+                <span className="ai-muted">多边形区域（{(draft.gate.polygons ?? []).length}）</span>
+              </div>
+              {polygonDrawing && (
+                <div className="ai-polygon-draw">
+                  <svg
+                    className="ai-poly-canvas"
+                    viewBox="0 0 100 100"
+                    preserveAspectRatio="none"
+                    role="img"
+                    aria-label="多边形绘制画布"
+                    onClick={addPolygonPoint}
+                  >
+                    <polygon
+                      points={polygonPoints.map((point) => `${point.x * 100},${point.y * 100}`).join(" ")}
+                      className="ai-poly-shape"
+                    />
+                    {polygonPoints.map((point, index) => (
+                      <circle key={index} cx={point.x * 100} cy={point.y * 100} r={1.8} className="ai-poly-point" />
+                    ))}
+                  </svg>
+                  <div className="ai-row">
+                    <span className="ai-muted">已点 {polygonPoints.length} 个顶点（{polygonPoints.map((p) => `${Math.round(p.x * 100)}%,${Math.round(p.y * 100)}%`).join(" ")}）</span>
+                    <IconButton
+                      icon={Undo2}
+                      label="撤销上一点"
+                      description="移除最后一个多边形顶点"
+                      size="xs"
+                      tone="ghost"
+                      disabled={!polygonPoints.length}
+                      onClick={() => setPolygonPoints((current) => current.slice(0, -1))}
+                    />
+                    <IconButton
+                      icon={Shapes}
+                      label="完成多边形"
+                      description="将当前顶点保存为关注区域"
+                      size="xs"
+                      tone="primary"
+                      disabled={polygonPoints.length < 3}
+                      onClick={finishPolygon}
+                    />
+                  </div>
+                </div>
+              )}
+              {(draft.gate.polygons ?? []).length > 0 && (
+                <svg className="ai-poly-preview" viewBox="0 0 100 100" preserveAspectRatio="none" aria-label="已保存多边形区域">
+                  {(draft.gate.polygons ?? []).map((polygon) => (
+                    <polygon
+                      key={polygon.id}
+                      points={polygon.points.map((point) => `${point.x * 100},${point.y * 100}`).join(" ")}
+                      className="ai-poly-shape"
+                    />
+                  ))}
+                </svg>
+              )}
+              <ul className="ai-poly-list" aria-label="多边形区域列表">
+                {(draft.gate.polygons ?? []).map((polygon) => (
+                  <li key={polygon.id}>
+                    <span>
+                      {polygon.name} · {polygon.points.length} 个顶点
+                    </span>
+                    <IconButton
+                      icon={Trash2}
+                      label={`删除 ${polygon.name}`}
+                      description="移除这个多边形关注区域"
+                      size="xs"
+                      tone="ghost"
+                      onClick={() => removePolygon(polygon.id)}
+                    />
+                  </li>
+                ))}
+              </ul>
+            </div>
           </div>
 
           <div className="ai-field">
@@ -377,22 +511,54 @@ export function SceneEditor({ devices, scene, scenes = [], events = [], onSelect
 
           <div className="ai-row">
             <label className="ai-field ai-field-inline">
-              <span>灵敏度（{draft.gate.minConfidence.toFixed(2)}）</span>
+              <span>
+                灵敏度（{draft.gate.sensitivity ?? sensitivityForConfidence(draft.gate.minConfidence)}/5）
+              </span>
               <input
                 type="range"
-                min={0.2}
-                max={0.9}
-                step={0.05}
-                value={draft.gate.minConfidence}
-                onChange={(event) => patch({ gate: { ...draft.gate, minConfidence: Number(event.target.value) } })}
+                min={1}
+                max={5}
+                step={1}
+                aria-label="灵敏度档位 1 到 5"
+                value={draft.gate.sensitivity ?? sensitivityForConfidence(draft.gate.minConfidence)}
+                onChange={(event) => {
+                  const level = Number(event.target.value);
+                  patch({
+                    gate: {
+                      ...draft.gate,
+                      sensitivity: level,
+                      minConfidence: confidenceForSensitivity(level),
+                    },
+                  });
+                }}
               />
+              <select
+                aria-label="灵敏度"
+                value={draft.gate.sensitivity ?? sensitivityForConfidence(draft.gate.minConfidence)}
+                onChange={(event) => {
+                  const level = Number(event.target.value);
+                  patch({
+                    gate: {
+                      ...draft.gate,
+                      sensitivity: level,
+                      minConfidence: confidenceForSensitivity(level),
+                    },
+                  });
+                }}
+              >
+                {[1, 2, 3, 4, 5].map((level) => (
+                  <option key={level} value={level}>
+                    {level} 档（置信度门槛 {confidenceForSensitivity(level)}）
+                  </option>
+                ))}
+              </select>
             </label>
             <label className="ai-field ai-field-inline">
-              <span>冷却（秒）</span>
+              <span>冷却（30–1800 秒）</span>
               <input
                 type="number"
-                min={0}
-                max={86400}
+                min={30}
+                max={1800}
                 value={draft.decision.cooldownSec}
                 onChange={(event) =>
                   patch({ decision: { ...draft.decision, cooldownSec: Number(event.target.value) } })
@@ -427,6 +593,16 @@ export function SceneEditor({ devices, scene, scenes = [], events = [], onSelect
                 </option>
               ))}
             </select>
+          </label>
+
+          <label className="ai-check">
+            <input
+              type="checkbox"
+              aria-label="仅充电时启用 AI"
+              checked={draft.chargeOnly ?? false}
+              onChange={(event) => patch({ chargeOnly: event.target.checked })}
+            />
+            <span>仅充电时启用 AI（使用电池时不读取画面）</span>
           </label>
 
           <div className="ai-field">
@@ -540,7 +716,7 @@ export function SceneEditor({ devices, scene, scenes = [], events = [], onSelect
 
           {dry && (
             <div className="ai-dry">
-              <strong>试运行结果</strong>
+              <strong>试运行结果（v{dry.sceneVersion}，与保存前规则同一版本）</strong>
               <span>
                 事件 {dry.totalEvents} 条 · 命中 {dry.matched} 条 · 预计告警 {dry.estimatedAlerts} 次
               </span>
@@ -549,6 +725,38 @@ export function SceneEditor({ devices, scene, scenes = [], events = [], onSelect
               ))}
             </div>
           )}
+
+          <div className="ai-version-history">
+            <div className="ai-row">
+              <History size={14} aria-hidden="true" />
+              <strong>版本历史（当前 v{draft.version}）</strong>
+              <span className="ai-muted">每次保存都会保留快照，可回滚到旧版本</span>
+            </div>
+            {versions.length > 0 ? (
+              <ul className="ai-version-list" aria-label="场景版本历史">
+                {versions
+                  .slice()
+                  .reverse()
+                  .map((item) => (
+                    <li key={`${item.sceneId}-v${item.version}`}>
+                      <span>
+                        v{item.version} · {new Date(item.savedAt).toLocaleString("zh-CN", { hour12: false })} · {item.name}
+                      </span>
+                      <IconButton
+                        icon={Undo2}
+                        label={`回滚到 v${item.version}`}
+                        description={`恢复 v${item.version} 的规则并生成新版本`}
+                        size="xs"
+                        tone="ghost"
+                        onClick={() => rollbackTo(item.version)}
+                      />
+                    </li>
+                  ))}
+              </ul>
+            ) : (
+              <p className="ai-muted">保存一次后即可在这里看到历史版本。</p>
+            )}
+          </div>
           {validation && !validation.ok && (
             <ul className="ai-errors">
               {validation.errors.map((item) => (

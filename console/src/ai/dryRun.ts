@@ -10,6 +10,8 @@ export interface DryRunInput {
 
 export interface DryRunResult {
   sceneId: string;
+  /** 试运行使用的场景版本；与正式保存版本一致时用于确认回放的就是同一份规则。 */
+  sceneVersion: number;
   totalEvents: number;
   matched: number;
   estimatedAlerts: number;
@@ -46,5 +48,5 @@ export function dryRunScene(input: DryRunInput): DryRunResult {
   const shadowHits = matchedEvents.filter((event) => /影子|窗帘|电视|屏幕/.test(event.label ?? "")).length;
   if (shadowHits) notes.push("疑似影子/屏幕误报，建议补充反例并缩小区域");
 
-  return { sceneId: input.scene.sceneId, totalEvents: events.length, matched: matchedEvents.length, estimatedAlerts: alerts, labels, notes };
+  return { sceneId: input.scene.sceneId, sceneVersion: input.scene.version, totalEvents: events.length, matched: matchedEvents.length, estimatedAlerts: alerts, labels, notes };
 }

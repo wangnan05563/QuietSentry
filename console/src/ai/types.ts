@@ -55,12 +55,28 @@ export interface SceneTrigger {
   schedule: ScheduleWindow[];
 }
 
+export interface ScenePolygonPoint {
+  x: number;
+  y: number;
+}
+
+/** 自由多边形关注区域（归一化坐标 0..1）。 */
+export interface ScenePolygon {
+  id: string;
+  name: string;
+  points: ScenePolygonPoint[];
+}
+
 export interface SceneGate {
   objects: string[];
   /** 语义区域名，如 crib / playpen / desk。 */
   zones: string[];
   /** 归一化网格索引（4×3 = 0..11）；区域外不送模型。 */
   zoneGrid: number[];
+  /** 灵敏度档位 1–5（1 最保守、5 最灵敏），与 minConfidence 映射保持一致。 */
+  sensitivity?: number;
+  /** 自由多边形区域（可选，与网格可同时使用）。 */
+  polygons?: ScenePolygon[];
   minConfidence: number;
   maxFrames: number;
 }
@@ -97,6 +113,8 @@ export interface SceneRule {
   template?: string;
   instruction: string;
   enabled: boolean;
+  /** 仅充电时启用 AI（T09070）。 */
+  chargeOnly?: boolean;
   version: number;
   trigger: SceneTrigger;
   gate: SceneGate;

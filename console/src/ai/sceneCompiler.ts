@@ -27,6 +27,7 @@ export interface SceneSlots {
   severity: Severity;
   actions: SceneAction[];
   minConfidence: number;
+  sensitivity: number;
   uncertainBelow: number;
   cooldownSec: number;
   retainDays: number;
@@ -142,8 +143,45 @@ function inferCooldown(text: string): number {
   if (!match) return 300;
   const value = Number(match[1]);
   const seconds = match[2] === "分钟" ? value * 60 : value;
-  return Math.min(Math.max(seconds, 30), 86_400);
+  // PRD：冷却 30 秒–30 分钟（30–1800 秒）
+  return Math.min(Math.max(seconds, 30), 1800);
 }
+
+/** 灵敏度 1–5 ↔ 门控置信度映射（1 保守 → 5 灵敏）。 */
+export const SENSITIVITY_CONFIDENCE: Record<number, number> = {
+  1: 0.8,
+  2: 0.7,
+  3: 0.6,
+  4: 0.5,
+  5: 0.4,
+};
+
+export function clampSensitivity(level: number): number {
+  if (!Number.isFinite(level)) return 3;
+  return Math.min(5, Math.max(1, Math.round(level)));
+}
+
+export function confidenceForSensitivity(level: number): number {
+  return SENSITIVITY_CONFIDENCE[clampSensitivity(level)];
+}
+
+export function sensitivityForConfidence(confidence: number): number {
+  let best = 3;
+  let bestDistance = Number.POSITIVE_INFINITY;
+  for (let level = 1; level <= 5; level += 1) {
+    const distance = Math.abs(SENSITIVITY_CONFIDENCE[level] - confidence);
+    if (distance < bestDistance) {
+      best = level;
+      bestDistance = distance;
+    }
+  }
+  return best;
+}
+
+export const MIN_COOLDOWN_SEC = 30;
+export const MAX_COOLDOWN_SEC = 1800;
+export const MAX_POLYGONS = 8;
+export const MAX_POLYGON_POINTS = 20;
 
 function inferLabels(text: string): { labels: string[]; urgent: boolean } {
   const labels: string[] = [];
@@ -218,6 +256,7 @@ export function extractSlots(text: string, cameraId?: string): SceneSlots {
     severity: effectiveSeverity,
     actions,
     minConfidence: 0.4,
+    sensitivity: sensitivityForConfidence(0.4),
     uncertainBelow: 0.6,
     cooldownSec: inferCooldown(text),
     retainDays: inferRetainDays(text),
@@ -238,9 +277,58 @@ export function validateSceneRule(rule: SceneRule): { ok: boolean; errors: strin
     if (!Number.isInteger(cell) || cell < 0 || cell > 11) errors.push(`区域索引非法：${cell}`);
   }
   if (rule.gate.maxFrames < 1 || rule.gate.maxFrames > 4) errors.push("证据帧数需在 1–4");
-  if (rule.gate.minConfidence < 0 || rule.gate.minConfidence > 1) errors.push("门控置信度需在 0–1");
+  if (rule.gate.minConfidence < 0.2 || rule.gate.minConfidence > 0.9) errors.push("门控置信度需在 0.2–0.9");
+  if (rule.gate.sensitivity !== undefined) {
+    if (!Number.isInteger(rule.gate.sensitivity) || rule.gate.sensitivity < 1 || rule.gate.sensitivity > 5) {
+      errors.push("灵敏度需为 1–5 的整数");
+    }
+  }
+  if (rule.gate.polygons !== undefined) {
+    if (!Array.isArray(rule.gate.polygons)) {
+      errors.push("多边形区域格式非法");
+    } else if (rule.gate.polygons.length > MAX_POLYGONS) {
+      errors.push(`多边形区域最多 ${MAX_POLYGONS} 个`);
+    } else {
+      for (const polygon of rule.gate.polygons) {
+        const label = polygon.name || polygon.id || "未命名区域";
+        if (!polygon.id || !polygon.name?.trim()) {
+          errors.push("多边形区域需有 id 与名称");
+          continue;
+        }
+        if (!Array.isArray(polygon.points) || polygon.points.length < 3) {
+          errors.push(`多边形区域「${label}」至少需要 3 个顶点`);
+          continue;
+        }
+        if (polygon.points.length > MAX_POLYGON_POINTS) {
+          errors.push(`多边形区域「${label}」最多 ${MAX_POLYGON_POINTS} 个顶点`);
+          continue;
+        }
+        for (const point of polygon.points) {
+          if (
+            !point ||
+            typeof point.x !== "number" ||
+            typeof point.y !== "number" ||
+            !Number.isFinite(point.x) ||
+            !Number.isFinite(point.y) ||
+            point.x < 0 ||
+            point.x > 1 ||
+            point.y < 0 ||
+            point.y > 1
+          ) {
+            errors.push(`多边形区域「${label}」顶点坐标需在 0..1`);
+            break;
+          }
+        }
+      }
+    }
+  }
   if (rule.decision.uncertainBelow < 0 || rule.decision.uncertainBelow > 1) errors.push("不确定阈值需在 0–1");
-  if (rule.decision.cooldownSec < 0 || rule.decision.cooldownSec > 86_400) errors.push("冷却时间需在 0–86400 秒");
+  if (!Number.isFinite(rule.decision.cooldownSec) || rule.decision.cooldownSec < MIN_COOLDOWN_SEC || rule.decision.cooldownSec > MAX_COOLDOWN_SEC) {
+    errors.push("冷却时间需在 30–1800 秒（30 秒–30 分钟）");
+  }
+  if (rule.chargeOnly !== undefined && typeof rule.chargeOnly !== "boolean") {
+    errors.push("仅充电时启用 AI 必须是布尔值");
+  }
   if (rule.privacy.retainDays < 1 || rule.privacy.retainDays > 30) errors.push("保留天数需在 1–30 天");
   if (rule.privacy.audio !== false) errors.push("AI 场景不得上传音频");
   if (!rule.actions.length) errors.push("至少配置一个动作");
@@ -299,6 +387,8 @@ export function compileScene(input: CompileInput): CompileResult {
       objects: slots.labels.includes("pet") ? ["pet"] : ["person"],
       zones: slots.zoneText ? [slots.zoneText] : [],
       zoneGrid: slots.zoneGrid,
+      sensitivity: slots.sensitivity,
+      polygons: [],
       minConfidence: slots.minConfidence,
       maxFrames: 4,
     },
