@@ -83,6 +83,12 @@ export async function enablePcCamera(deviceIndex?: number): Promise<PcCameraStat
   return call<PcCameraStatus>("pc_camera_enable", { deviceIndex });
 }
 
+/** 预热句柄：只建 MF 会话不取流，用于把首次启用首帧压到 1.5s 内（T09163）。 */
+export async function prewarmPcCamera(deviceIndex?: number): Promise<void> {
+  if (!hasTauriCameraRuntime()) return;
+  await call<void>("pc_camera_prewarm", { deviceIndex });
+}
+
 export async function disablePcCamera(): Promise<PcCameraStatus> {
   return call<PcCameraStatus>("pc_camera_disable");
 }

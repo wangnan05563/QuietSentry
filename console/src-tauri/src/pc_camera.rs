@@ -236,6 +236,24 @@ impl PcCameraManager {
         }
     }
 
+    /// 预热摄像头句柄（只建 MF 会话、不 open_stream、不取帧，指示灯不亮），
+    /// 把首次启用时 `Camera::new` 的 0.7–1.8s 成本提前到页面打开阶段。
+    pub fn prewarm(&self, device_index: Option<u32>) {
+        #[cfg(target_os = "windows")]
+        {
+            let index = device_index.unwrap_or(0);
+            let _ = std::thread::Builder::new()
+                .name("quietsentry-pc-camera-warm".into())
+                .spawn(move || {
+                    let _ = camera_pool::prewarm(index);
+                });
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = device_index;
+        }
+    }
+
     pub fn enable(&self, device_index: Option<u32>) -> Result<PcCameraStatus, String> {
         self.disable();
         let index = device_index.unwrap_or(0);
@@ -406,7 +424,87 @@ impl Drop for PcCameraManager {
 }
 
 #[cfg(target_os = "windows")]
-fn open_camera(index: u32) -> Result<nokhwa::Camera, String> {
+mod camera_pool {
+    //! 进程级摄像头句柄池。
+    //!
+    //! 目的：
+    //! 1. 预热——Media Foundation 首次 `Camera::new` 在本机实测 0.7–1.8s，
+    //!    把它提前到页面打开/应用启动，授权后首帧只剩 open_stream + 首帧（约 0.9s）。
+    //! 2. 复用——停流不销毁句柄，二次启用在 20ms 级别恢复。
+    //! 3. 规避 nokhwa 0.10 在 Windows 直接 drop Camera 触发的访问冲突（实测 0xC0000005），
+    //!    句柄统一停流后交进程回收，不在热路径 drop。
+
+    use std::sync::Mutex;
+    use std::time::Instant;
+
+    use nokhwa::Camera;
+
+    /// nokhwa 0.10 的 `Camera` 内含 `Box<dyn CaptureBackendTrait>` 未标 `Send`。
+    /// 这里用包装类型声明可跨线程：`Camera` 只会在持有 SLOT 互斥锁时被放入/取出，
+    /// 且任一时刻仅一个线程持有并访问它（采集线程或预热线程），不并发使用。
+    struct SendCamera(Camera);
+    // SAFETY: 见上，独占访问由 SLOT 的 Mutex 与「取出后独占」语义保证。
+    unsafe impl Send for SendCamera {}
+
+    static SLOT: Mutex<Option<(u32, SendCamera)>> = Mutex::new(None);
+
+    fn lock() -> Result<std::sync::MutexGuard<'static, Option<(u32, SendCamera)>>, String> {
+        SLOT.lock().map_err(|_| "E_CAM_UNAVAILABLE：摄像头句柄池锁失败".to_string())
+    }
+
+    /// 仅创建 MF 会话与格式协商，不 open_stream、不取帧（指示灯不亮）。
+    /// 返回新建耗时（毫秒）；已预热则返回 0。
+    pub fn prewarm(index: u32) -> Result<u64, String> {
+        let mut slot = lock()?;
+        if matches!(slot.as_ref(), Some((cached, _)) if *cached == index) {
+            return Ok(0);
+        }
+        if let Some((_, SendCamera(mut stale))) = slot.take() {
+            let _ = stale.stop_stream();
+            std::mem::forget(stale);
+        }
+        let started = Instant::now();
+        let camera = super::create_camera(index)?;
+        *slot = Some((index, SendCamera(camera)));
+        Ok(started.elapsed().as_millis() as u64)
+    }
+
+    pub fn acquire(index: u32) -> Result<Camera, String> {
+        let mut slot = lock()?;
+        let mut camera = match slot.take() {
+            Some((cached, SendCamera(camera))) if cached == index => camera,
+            Some((_, SendCamera(mut stale))) => {
+                let _ = stale.stop_stream();
+                std::mem::forget(stale);
+                super::create_camera(index)?
+            }
+            None => super::create_camera(index)?,
+        };
+        match camera.open_stream() {
+            Ok(_) => Ok(camera),
+            Err(error) => {
+                let message = super::map_open_error(&error.to_string());
+                std::mem::forget(camera);
+                Err(message)
+            }
+        }
+    }
+
+    /// 停流并归还句柄；池已占用时放弃句柄（不 drop，避免崩溃）。
+    pub fn release(index: u32, mut camera: Camera) {
+        let _ = camera.stop_stream();
+        if let Ok(mut slot) = SLOT.lock() {
+            if slot.is_none() {
+                *slot = Some((index, SendCamera(camera)));
+                return;
+            }
+        }
+        std::mem::forget(camera);
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn create_camera(index: u32) -> Result<nokhwa::Camera, String> {
     use nokhwa::pixel_format::RgbFormat;
     use nokhwa::utils::{
         CameraFormat, CameraIndex, FrameFormat, RequestedFormat, RequestedFormatType, Resolution,
@@ -414,11 +512,21 @@ fn open_camera(index: u32) -> Result<nokhwa::Camera, String> {
     use nokhwa::Camera;
 
     let index = CameraIndex::Index(index);
-    let yuyv = CameraFormat::new(Resolution::new(640, 480), FrameFormat::YUYV, 10);
-    let requested = RequestedFormat::new::<RgbFormat>(RequestedFormatType::Closest(yuyv));
-    let mut camera = Camera::new(index, requested).map_err(|error| map_open_error(&error.to_string()))?;
-    camera.open_stream().map_err(|error| map_open_error(&error.to_string()))?;
-    Ok(camera)
+    // Closest 让驱动在 640x480 档位里自选帧率（本机 HP HD Camera 实测出 30fps），
+    // 预览节流由 CAM_PREVIEW_FPS 控制，不写死 10fps 以免被降到 10fps 档。
+    let preferred = CameraFormat::new(Resolution::new(640, 480), FrameFormat::YUYV, 30);
+    let requested = RequestedFormat::new::<RgbFormat>(RequestedFormatType::Closest(preferred));
+    Camera::new(index, requested).map_err(|error| map_open_error(&error.to_string()))
+}
+
+#[cfg(not(target_os = "windows"))]
+fn create_camera(_index: u32) -> Result<(), String> {
+    Err("E_CAM_UNAVAILABLE：当前平台暂不支持 PC 摄像头采集".into())
+}
+
+#[cfg(target_os = "windows")]
+fn open_camera(index: u32) -> Result<nokhwa::Camera, String> {
+    camera_pool::acquire(index)
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -467,12 +575,10 @@ fn capture_loop(
     app: Option<AppHandle>,
 ) {
     use nokhwa::pixel_format::RgbFormat;
-    use nokhwa::Camera;
 
     let mut restart_attempts = 0;
-    while !stop.load(Ordering::Relaxed) {
-        let camera: Result<Camera, String> = open_camera(index);
-        let mut camera = match camera {
+    'session: while !stop.load(Ordering::Relaxed) {
+        let mut camera = match open_camera(index) {
             Ok(camera) => {
                 restart_attempts = 0;
                 camera
@@ -492,6 +598,7 @@ fn capture_loop(
         let mut last_frame_tick = std::time::Instant::now();
         let mut frame_times: Vec<std::time::Instant> = Vec::new();
         let mut consecutive_errors = 0u32;
+        let mut fatal = false;
         while !stop.load(Ordering::Relaxed) {
             // 暂停（远程 Owner 或本机）：停止取帧采集，保留相机句柄与节点监听；恢复由本机确认。
             let paused_now = state.lock().map(|guard| guard.paused).unwrap_or(false);
@@ -577,12 +684,16 @@ fn capture_loop(
                             },
                         );
                     }
+                    // 截止时刻累加节拍（固定 15Hz，不随编码耗时漂移），保证稳态帧率贴合 CAM_PREVIEW_FPS。
                     let min_interval = Duration::from_millis(1000 / CAM_PREVIEW_FPS.max(1) as u64);
-                    let elapsed = last_frame_tick.elapsed();
-                    if elapsed < min_interval {
-                        std::thread::sleep(min_interval - elapsed);
+                    last_frame_tick += min_interval;
+                    let now_tick = std::time::Instant::now();
+                    if last_frame_tick > now_tick {
+                        std::thread::sleep(last_frame_tick - now_tick);
+                    } else {
+                        // 落后超过一个周期（如系统卡顿）则重置节拍，不补帧堆积。
+                        last_frame_tick = std::time::Instant::now();
                     }
-                    last_frame_tick = std::time::Instant::now();
                 }
                 Err(error) => {
                     consecutive_errors += 1;
@@ -604,14 +715,19 @@ fn capture_loop(
                                     message: format!("摄像头连续取帧失败，已停止采集：{message}"),
                                 });
                             }
-                            return;
+                            fatal = true;
+                            break;
                         }
-                        let _ = camera.stop_stream();
                         break;
                     }
                     std::thread::sleep(Duration::from_millis(120));
                 }
             }
+        }
+        // 归还句柄（仅停流，不销毁）：二次启用秒开，且规避 nokhwa drop 崩溃。
+        camera_pool::release(index, camera);
+        if fatal {
+            break 'session;
         }
     }
     if let Ok(mut guard) = state.lock() {
@@ -725,6 +841,11 @@ pub fn pc_camera_enable(manager: tauri::State<'_, PcCameraManager>, device_index
 }
 
 #[tauri::command]
+pub fn pc_camera_prewarm(manager: tauri::State<'_, PcCameraManager>, device_index: Option<u32>) {
+    manager.prewarm(device_index);
+}
+
+#[tauri::command]
 pub fn pc_camera_disable(manager: tauri::State<'_, PcCameraManager>) -> PcCameraStatus {
     manager.disable()
 }
@@ -799,19 +920,109 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "需要本机真实摄像头，手动执行验证枚举与抓帧"]
+    #[ignore = "需要本机真实摄像头，手动执行验证枚举、首帧时延、预览帧率与启停稳定性"]
     fn real_camera_smoke() {
         let manager = PcCameraManager::new();
         let devices = manager.list_devices();
         println!("cameras: {:?}", devices);
         assert!(!devices.is_empty(), "本机未检测到摄像头");
-        let status = manager.enable(Some(devices[0].index)).expect("打开摄像头失败");
+        let index = devices[0].index;
+
+        // 预热（等价于打开 PC 摄像头页面时后台做的事）
+        let warm = camera_pool::prewarm(index).expect("预热摄像头失败");
+        println!("prewarm_ms={warm}");
+
+        let started = std::time::Instant::now();
+        let status = manager.enable(Some(index)).expect("打开摄像头失败");
         assert!(status.enabled);
-        std::thread::sleep(Duration::from_secs(2));
-        let snapshot = manager.snapshot();
-        println!("snapshot: {:?}", snapshot.as_ref().map(|f| f.byte_length));
-        assert!(snapshot.is_ok(), "采集 2s 后仍无画面");
+        let mut first_frame_ms = None;
+        while started.elapsed() < Duration::from_secs(5) {
+            if let Ok(frame) = manager.snapshot() {
+                first_frame_ms = Some((started.elapsed().as_millis(), frame.byte_length));
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let (first_ms, first_bytes) = first_frame_ms.expect("5s 内没有首帧");
+        println!("first_frame_ms={first_ms} first_frame_bytes={first_bytes}");
+        assert!(first_ms <= 1500, "首帧时延 {first_ms}ms 超过 1.5s");
+
+        std::thread::sleep(Duration::from_secs(8));
+        let running = manager.status();
+        println!(
+            "steady: fps={} bitrate_kbps={} width={} height={} seq={}",
+            running.actual_fps, running.bitrate_kbps, running.width, running.height, running.frame_seq
+        );
+        assert!(running.actual_fps >= 10.0, "预览帧率 {}fps 低于 10fps", running.actual_fps);
+
         manager.disable();
         assert!(!manager.status().enabled);
+
+        // 二次启用（句柄池复用，应显著快于首次）
+        let started = std::time::Instant::now();
+        manager.enable(Some(index)).expect("二次打开摄像头失败");
+        let mut warm_first_ms = None;
+        while started.elapsed() < Duration::from_secs(5) {
+            if manager.snapshot().is_ok() {
+                warm_first_ms = Some(started.elapsed().as_millis());
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        println!("warm_first_frame_ms={:?}", warm_first_ms);
+        assert!(warm_first_ms.unwrap_or(u128::MAX) <= 1500, "二次启用首帧超时");
+        manager.disable();
+
+        // 启停 20 轮：验证不崩溃、句柄可重复复用
+        for round in 0..20 {
+            manager.enable(Some(index)).expect("重复启用失败");
+            std::thread::sleep(Duration::from_millis(120));
+            manager.disable();
+            if round % 5 == 0 {
+                println!("cycle {round} ok, enabled={}", manager.status().enabled);
+            }
+        }
+        println!("enable/disable cycles=20 ok");
+    }
+
+    #[test]
+    #[ignore = "长稳浸泡：QS_SOAK_MINUTES 指定分钟数（默认 2），用于 2h 稳定性证据"]
+    fn real_camera_soak() {
+        let minutes: u64 = std::env::var("QS_SOAK_MINUTES")
+            .ok()
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(2);
+        let manager = PcCameraManager::new();
+        let devices = manager.list_devices();
+        assert!(!devices.is_empty(), "本机未检测到摄像头");
+        let index = devices[0].index;
+        println!("pid={} minutes={minutes}", std::process::id());
+        let _ = camera_pool::prewarm(index);
+        manager.enable(Some(index)).expect("打开摄像头失败");
+        let started = std::time::Instant::now();
+        let mut last_seq = 0u64;
+        let mut stalled = 0u32;
+        while started.elapsed() < Duration::from_secs(minutes * 60) {
+            std::thread::sleep(Duration::from_secs(10));
+            let status = manager.status();
+            println!(
+                "t={}s fps={} seq={} bitrate_kbps={} err={:?}",
+                started.elapsed().as_secs(),
+                status.actual_fps,
+                status.frame_seq,
+                status.bitrate_kbps,
+                status.last_error.as_ref().map(|error| error.code.clone())
+            );
+            if status.frame_seq <= last_seq {
+                stalled += 1;
+            } else {
+                stalled = 0;
+            }
+            last_seq = status.frame_seq;
+            assert!(stalled < 6, "连续 60s 无新帧，判定采集停滞");
+            assert!(status.running, "采集线程异常退出");
+        }
+        manager.disable();
+        println!("soak_done frames={last_seq}");
     }
 }

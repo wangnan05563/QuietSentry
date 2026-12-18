@@ -104,6 +104,7 @@ pub fn run() {
             pc_camera::pc_camera_list,
             pc_camera::pc_camera_status,
             pc_camera::pc_camera_enable,
+            pc_camera::pc_camera_prewarm,
             pc_camera::pc_camera_disable,
             pc_camera::pc_camera_set_paused,
             pc_camera::pc_camera_set_masked,

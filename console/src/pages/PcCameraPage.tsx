@@ -31,6 +31,7 @@ import {
   hasTauriCameraRuntime,
   listPcCameras,
   onPcCameraPreview,
+  prewarmPcCamera,
   readPcCameraNodeLogs,
   refreshPcCameraPairCode,
   setPcCameraMasked,
@@ -183,6 +184,12 @@ export function PcCameraPage({ logStore, onAudit, onToast }: PcCameraPageProps) 
       setError(normalizeError(err));
     }
   }, [runtime]);
+
+  useEffect(() => {
+    if (!runtime || selectedIndex == null) return;
+    // 进入页面即预热句柄（不取流、指示灯不亮），把 Media Foundation 初始化成本挪出首帧路径。
+    void prewarmPcCamera(selectedIndex).catch(() => undefined);
+  }, [runtime, selectedIndex]);
 
   useEffect(() => {
     if (!runtime) return undefined;
