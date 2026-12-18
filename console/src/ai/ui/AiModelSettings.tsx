@@ -3,6 +3,9 @@ import { CloudUpload, Save } from "lucide-react";
 import { IconButton } from "../../ui/IconButton";
 import { ACTION_COPY } from "../../ui/actions";
 import { describeActiveModel, loadModels, persistModels, upsertModel } from "../modelConfig";
+import { evaluateBudget, formatCny, loadBudgetConfig, saveBudgetConfig, type AiBudgetConfig } from "../budget";
+import type { ModelHealthTracker } from "../modelHealth";
+import type { AiAuditLog } from "../auditLog";
 import type { AiModel } from "../types";
 
 export interface AiModelSettingsProps {
@@ -12,6 +15,12 @@ export interface AiModelSettingsProps {
   onTestCloud?: (modelId: string) => void;
   testResult?: string | null;
   testing?: boolean;
+  /** 真实成本台账（T09072）：展示今日/本月用量与预估费用。 */
+  auditLog?: AiAuditLog;
+  /** 模型健康/延迟统计（T09072）；缺省显示尚未调用。 */
+  modelHealth?: ModelHealthTracker;
+  /** 保存预算后通知外部（可选）。 */
+  onBudgetSaved?: (budget: AiBudgetConfig) => void;
 }
 
 interface CloudForm {
@@ -59,6 +68,36 @@ export function AiModelSettings(props: AiModelSettingsProps) {
   const [models, setModels] = useState<AiModel[]>(() => loadModels());
   const [form, setForm] = useState<CloudForm>(() => initialForm(models));
   const [message, setMessage] = useState<string | null>(null);
+  const [budget, setBudget] = useState<AiBudgetConfig>(() => loadBudgetConfig());
+  const [budgetMessage, setBudgetMessage] = useState<string | null>(null);
+
+  const saveBudget = () => {
+    if (
+      !Number.isFinite(budget.dailyCny) ||
+      budget.dailyCny < 0 ||
+      !Number.isFinite(budget.monthlyCny) ||
+      budget.monthlyCny < 0
+    ) {
+      setBudgetMessage("预算需为不小于 0 的数字（0 表示不限制）");
+      return;
+    }
+    const saved = saveBudgetConfig(budget);
+    setBudget(saved);
+    props.onBudgetSaved?.(saved);
+    setBudgetMessage("已保存每日/每月成本上限；超限时仅停止云调用，本地模型与监控录像保留。");
+  };
+
+  const now = Date.now();
+  const todaySpent = props.auditLog?.spentToday(undefined, now) ?? 0;
+  const monthSpent = props.auditLog?.spentThisMonth(undefined, now) ?? 0;
+  const budgetStatus = evaluateBudget({
+    dailyLimitCny: budget.dailyCny,
+    monthlyLimitCny: budget.monthlyCny,
+    dailySpentCny: todaySpent,
+    monthlySpentCny: monthSpent,
+    estimatedCostCny: 0,
+  });
+  const health = props.modelHealth?.snapshot(models.map((item) => item.id)) ?? [];
 
   const save = () => {
     if (!/^[A-Za-z0-9._-]{1,64}$/.test(form.id.trim())) {
@@ -109,6 +148,88 @@ export function AiModelSettings(props: AiModelSettingsProps) {
           </label>
         ))}
       </div>
+
+      <h3>模型健康、延迟与成本</h3>
+      <div className="ai-health-list" aria-label="模型健康与延迟">
+        {models.map((item) => {
+          const snap = health.find((entry) => entry.modelId === item.id);
+          const status = snap?.status ?? "unknown";
+          const label = status === "healthy" ? "健康" : status === "degraded" ? "异常/需关注" : "尚未调用";
+          const latency =
+            snap?.avgLatencyMs != null
+              ? `${Math.round(snap.avgLatencyMs)} ms（平均）`
+              : snap?.probeLatencyMs != null
+                ? `${Math.round(snap.probeLatencyMs)} ms（探测）`
+                : "未采样";
+          return (
+            <div key={item.id} className="ai-health-row">
+              <strong>{item.id}</strong>
+              <span className={`badge ${status === "healthy" ? "ok" : status === "degraded" ? "warn" : ""}`}>{label}</span>
+              <span className="ai-muted">延迟：{latency}</span>
+              {snap && snap.calls > 0 && (
+                <span className="ai-muted">
+                  调用 {snap.calls} 次 · 成功率 {Math.round((snap.successRate ?? 0) * 100)}%
+                </span>
+              )}
+              {snap?.lastErrorCode && <span className="ai-muted">最近错误：{snap.lastErrorCode}</span>}
+            </div>
+          );
+        })}
+      </div>
+
+      <h3>云成本预算与用量（每日 / 每月）</h3>
+      <div className="ai-model-form">
+        <label className="field">
+          <span>每日成本上限（元，0 = 不限制）</span>
+          <input
+            className="input"
+            type="number"
+            min={0}
+            step={0.01}
+            aria-label="每日成本上限"
+            value={budget.dailyCny}
+            onChange={(event) => setBudget({ ...budget, dailyCny: Number(event.target.value) })}
+          />
+        </label>
+        <label className="field">
+          <span>每月成本上限（元，0 = 不限制）</span>
+          <input
+            className="input"
+            type="number"
+            min={0}
+            step={0.01}
+            aria-label="每月成本上限"
+            value={budget.monthlyCny}
+            onChange={(event) => setBudget({ ...budget, monthlyCny: Number(event.target.value) })}
+          />
+        </label>
+      </div>
+      <div className="dialog-actions start">
+        <IconButton
+          icon={Save}
+          label="保存预算"
+          description="保存每日/每月云成本上限到本地"
+          onClick={saveBudget}
+        />
+      </div>
+      {budgetMessage && (
+        <p className="notice" role="status">
+          {budgetMessage}
+        </p>
+      )}
+      <div className="notice" role="status">
+        今日用量 {formatCny(todaySpent)} / {budget.dailyCny > 0 ? formatCny(budget.dailyCny) : "不限制"}；本月用量{" "}
+        {formatCny(monthSpent)} / {budget.monthlyCny > 0 ? formatCny(budget.monthlyCny) : "不限制"}。费用按模型估价估算，超限停止云调用并保留本地。
+      </div>
+      {!budgetStatus.allowed && (
+        <div
+          className="notice danger"
+          role="alert"
+          data-budget-status={budgetStatus.scope}
+        >
+          {budgetStatus.message ?? "AI 云预算已达上限"}（超限仅停止云调用，本地模型与监控录像保留）
+        </div>
+      )}
 
       <h3>云端模型（OpenAI 兼容）</h3>
       <div className="ai-model-form">

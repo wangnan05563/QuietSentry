@@ -7,6 +7,7 @@ import { AiRuntime } from "./ai/aiRuntime";
 import type { CloudConsentInfo } from "./ai/aiRuntime";
 import { describeActiveModel, loadModels } from "./ai/modelConfig";
 import { describePrivacyMode } from "./ai/privacyStatus";
+import { loadBudgetConfig } from "./ai/budget";
 import { createDefaultVault, readModelKey } from "./ai/keyStore";
 import { testCloudModel } from "./ai/cloudTest";
 import { createWorkspaceOrchestrator, eventTimestamp, type WorkspaceEvent } from "./ai/workspaceData";
@@ -384,6 +385,11 @@ export default function App() {
         frameUrls: (event, plan) => processFramesForEvent(event, plan),
         // T09067：免打扰时段实时读取（只压制 watch，urgent 仍推送）。
         quietHours: () => aiAlertPrefsRef.current.quietHours,
+        // T09072：超限只停止云调用并提示，保留本地模型与监控。
+        onBudgetExceeded: (info) => {
+          showToast(info.message);
+          pushAudit("AI 云预算超限", "已停止云调用", `${info.modelId} · ${info.scope} · ${info.message}`);
+        },
         apiKey: async (model) => (await readModelKey(aiVault, model.id)) ?? undefined,
         onCloudConsentRequired: (info) => {
           setCloudConsent({ mode: "pipeline", info });
@@ -538,7 +544,24 @@ export default function App() {
           modelId: request.modelId,
           imageUrl: request.imageUrl,
           apiKey: key,
+          gateway: {
+            budgetConfig: () => loadBudgetConfig(),
+            dailyUsageCny: (id) => aiRuntime.audit.spentToday(id),
+            monthlyUsageCny: (id) => aiRuntime.audit.spentThisMonth(id),
+            onBudgetBlocked: (info) => {
+              aiRuntime.audit.append({
+                actor: "system",
+                action: "ai.budget.blocked",
+                modelId: info.modelId,
+                result: "blocked",
+                errorCode: "budget",
+                detail: info.message,
+              });
+            },
+          },
         });
+        aiRuntime.audit.recordCost(result.modelId, result.costCny);
+        aiRuntime.modelHealth.recordCall(result.modelId, { ok: true, latencyMs: result.latencyMs });
         setCloudTestResult(
           `${result.modelId} · ${result.latencyMs}ms · ¥${result.costCny.toFixed(4)} · ${result.text.slice(0, 240)}`,
         );
@@ -1579,6 +1602,8 @@ export default function App() {
               cloudTestResult={cloudTestResult}
               cloudTesting={cloudTesting}
               aiPrivacy={aiPrivacy}
+              aiAudit={aiRuntime.audit}
+              aiModelHealth={aiRuntime.modelHealth}
             />
           )}
           {view === "update" && (

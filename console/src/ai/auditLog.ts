@@ -80,14 +80,29 @@ export class AiAuditLog {
     return this.costs.filter((r) => r.modelId === modelId).reduce((sum, r) => sum + r.cny, 0);
   }
 
-  /** 本月某模型已花费（预算守卫的真实账本，替代会随配置解析丢失的 model.budget.usedCny）。 */
-  spentThisMonth(modelId: string, at = this.now()): number {
+  /** 今日某模型（省略则全部模型）已花费；按本地时区自然日计算。 */
+  spentToday(modelId?: string, at = this.now()): number {
+    const date = new Date(at);
+    const year = date.getFullYear();
+    const month = date.getMonth();
+    const day = date.getDate();
+    return this.costs
+      .filter((record) => {
+        if (modelId !== undefined && record.modelId !== modelId) return false;
+        const d = new Date(record.at);
+        return d.getFullYear() === year && d.getMonth() === month && d.getDate() === day;
+      })
+      .reduce((sum, record) => sum + record.cny, 0);
+  }
+
+  /** 本月某模型（省略则全部模型）已花费（预算守卫的真实账本）。 */
+  spentThisMonth(modelId?: string, at = this.now()): number {
     const date = new Date(at);
     const year = date.getFullYear();
     const month = date.getMonth();
     return this.costs
       .filter((record) => {
-        if (record.modelId !== modelId) return false;
+        if (modelId !== undefined && record.modelId !== modelId) return false;
         const d = new Date(record.at);
         return d.getFullYear() === year && d.getMonth() === month;
       })

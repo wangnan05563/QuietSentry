@@ -7,6 +7,9 @@ import type { FeedbackReason } from "./feedback";
 import { planFrames } from "./frameSelector";
 import type { FramePlan } from "./frameSelector";
 import { ModelGateway } from "./modelGateway";
+import { loadBudgetConfig } from "./budget";
+import type { AiBudgetConfig, BudgetBlockedInfo } from "./budget";
+import { ModelHealthTracker } from "./modelHealth";
 import { ObservationStore } from "./observationStore";
 import type { KeyValueStorage } from "./persistence";
 import { AiPipeline } from "./pipeline";
@@ -66,6 +69,10 @@ export interface AiRuntimeOptions {
   frameUrls?: (event: AiEvent, plan: FramePlan) => string[] | Promise<string[]>;
   /** 免打扰时段读取器（每次决策实时读取，T09067）；缺省不免打扰。 */
   quietHours?: () => QuietHours | undefined;
+  /** 每日/每月成本上限读取器（T09072）；缺省读取 localStorage 预算配置。 */
+  budget?: () => AiBudgetConfig;
+  /** 云预算超限通知（每模型/范围/自然日仅提示一次）。 */
+  onBudgetExceeded?: (info: BudgetBlockedInfo) => void;
 }
 
 export interface AiSubmitResult {
@@ -85,7 +92,6 @@ const HEALTH_FAIL_REASONS = new Set([
   "http",
   "unauthorized",
   "no_model",
-  "budget",
   "endpoint_blocked",
 ]);
 
@@ -93,6 +99,7 @@ export class AiRuntime {
   readonly store: ObservationStore;
   readonly feedback: FeedbackStore;
   readonly audit: AiAuditLog;
+  readonly modelHealth = new ModelHealthTracker();
 
   private readonly pipeline: AiPipeline;
   private readonly listeners = new Set<(items: Observation[]) => void>();
@@ -109,6 +116,8 @@ export class AiRuntime {
   private abortInFlight?: AbortController;
   /** 长稳/排障用的累计计数：只增不减，停用重开也保留本次进程内的轨迹。 */
   private counters = { stored: 0, cancelled: 0, contentSkipped: 0, healthFailed: 0 };
+  private notifiedBudgetKeys = new Set<string>();
+  private lastBudgetBlock: BudgetBlockedInfo | null = null;
 
   constructor(private readonly options: AiRuntimeOptions) {
     const now = options.now ?? Date.now;
@@ -129,6 +138,10 @@ export class AiRuntime {
             now,
             onUsage: (modelId, costCny) => this.audit.recordCost(modelId, costCny, now()),
             budgetUsageCny: (modelId) => this.audit.spentThisMonth(modelId, now()),
+            budgetConfig: () => options.budget?.() ?? loadBudgetConfig(),
+            dailyUsageCny: (modelId) => this.audit.spentToday(modelId, now()),
+            monthlyUsageCny: (modelId) => this.audit.spentThisMonth(modelId, now()),
+            onBudgetBlocked: (info) => this.handleBudgetBlocked(info),
           });
           return new VlmEngine(
             gateway,
@@ -344,6 +357,30 @@ export class AiRuntime {
     return { observations: removed.length, feedback };
   }
 
+  /** 最近一次预算拦截信息（供测/诊断；不包含密钥与画面）。 */
+  lastBudgetBlocked(): BudgetBlockedInfo | null {
+    return this.lastBudgetBlock;
+  }
+
+  /** 预算超限提示：同模型/范围/自然日只通知一次，避免逐条事件刷屏。 */
+  private handleBudgetBlocked(info: BudgetBlockedInfo): void {
+    this.lastBudgetBlock = info;
+    const now = (this.options.now ?? Date.now)();
+    const d = new Date(now);
+    const key = `${info.modelId}:${info.scope}:${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+    if (this.notifiedBudgetKeys.has(key)) return;
+    this.notifiedBudgetKeys.add(key);
+    this.audit.append({
+      actor: "system",
+      action: "ai.budget.blocked",
+      modelId: info.modelId,
+      result: "blocked",
+      errorCode: "budget",
+      detail: info.message,
+    });
+    this.options.onBudgetExceeded?.(info);
+  }
+
   /** 真实健康检查：按本地优先顺序逐一 GET {baseUrl}/models；云模型带上已存密钥。 */
   private async checkHealth(): Promise<void> {
     if (this.disposed || this.healthPending) return;
@@ -366,9 +403,10 @@ export class AiRuntime {
             apiKey = undefined;
           }
         }
-        const ok = await this.probe(model.baseUrl, apiKey);
+        const probe = await this.probe(model.baseUrl, apiKey);
         if (this.disposed) return;
-        if (ok) {
+        this.modelHealth.recordProbe(model.id, probe.ok, probe.latencyMs, (this.options.now ?? Date.now)());
+        if (probe.ok) {
           machine.healthOk();
           return;
         }
@@ -379,9 +417,10 @@ export class AiRuntime {
     }
   }
 
-  private async probe(baseUrl: string, apiKey?: string): Promise<boolean> {
+  private async probe(baseUrl: string, apiKey?: string): Promise<{ ok: boolean; latencyMs: number }> {
     const fetchImpl = this.options.fetchImpl ?? globalThis.fetch.bind(globalThis);
-    if (typeof fetchImpl !== "function") return false;
+    if (typeof fetchImpl !== "function") return { ok: false, latencyMs: 0 };
+    const startedAt = (this.options.now ?? Date.now)();
     const controller = new AbortController();
     this.healthAbort?.abort();
     this.healthAbort = controller;
@@ -394,9 +433,9 @@ export class AiRuntime {
         headers,
         signal: controller.signal,
       });
-      return response.ok;
+      return { ok: response.ok, latencyMs: Math.max(0, (this.options.now ?? Date.now)() - startedAt) };
     } catch {
-      return false;
+      return { ok: false, latencyMs: Math.max(0, (this.options.now ?? Date.now)() - startedAt) };
     } finally {
       clearTimeout(timer);
       if (this.healthAbort === controller) this.healthAbort = undefined;
@@ -463,13 +502,20 @@ export class AiRuntime {
           if (this.abortInFlight === controller) this.abortInFlight = undefined;
         }
         if (this.concurrency() > 1 || model?.privacy === "cloud") this.cloudAllowedOnce = false;
+        const now = (this.options.now ?? Date.now)();
         let healthFailure: string | undefined;
         const contentFailures: string[] = [];
         const healthFailedEntries: QueuedEvent[] = [];
         let cancelledCount = 0;
+        let budgetFailureCount = 0;
         for (const outcome of outcomes) {
           if (outcome.status === "stored" && outcome.observation) {
             this.counters.stored += 1;
+            this.modelHealth.recordCall(outcome.observation.modelId, {
+              ok: true,
+              latencyMs: outcome.observation.latencyMs,
+              at: now,
+            });
             this.options.onObservation?.(outcome.observation);
             if (outcome.notify) this.options.onAlert?.(outcome.observation);
           } else if (outcome.status === "skipped" && outcome.reason === "cancelled") {
@@ -477,6 +523,30 @@ export class AiRuntime {
             cancelledCount += 1;
           } else if (outcome.status === "failed") {
             const reason = outcome.reason ?? "analysis_failed";
+            if (reason === "budget") {
+              // 预算超限只停止云调用，不降级整层（否则本地模型也会被停）；事件不放回队列，避免紧循环。
+              budgetFailureCount += 1;
+              const fallback: BudgetBlockedInfo = {
+                modelId: outcome.modelId ?? "cloud",
+                scope: "monthly",
+                spentCny: 0,
+                limitCny: 0,
+                estimatedCostCny: 0,
+                message: outcome.message ?? "AI 云预算已达上限，已停止云调用；本地模型与监控录像不受影响",
+              };
+              if (!this.lastBudgetBlock || this.lastBudgetBlock.message !== fallback.message) {
+                this.handleBudgetBlocked(fallback);
+              }
+              continue;
+            }
+            if (outcome.modelId) {
+              this.modelHealth.recordCall(outcome.modelId, {
+                ok: false,
+                latencyMs: outcome.latencyMs,
+                errorCode: reason,
+                at: now,
+              });
+            }
             // 只有链路/模型级失败才降级；单条事件的数据问题记录后继续，不影响其它摄像头。
             if (HEALTH_FAIL_REASONS.has(reason)) {
               healthFailure = healthFailure ?? reason;
@@ -488,6 +558,15 @@ export class AiRuntime {
               this.counters.contentSkipped += 1;
             }
           }
+        }
+        if (budgetFailureCount) {
+          this.audit.append({
+            actor: "system",
+            action: "ai.observe.skip",
+            result: "blocked",
+            errorCode: "budget",
+            detail: `云预算超限，跳过 ${budgetFailureCount} 条云调用（本地模型保留）`,
+          });
         }
         if (outcomes.some((outcome) => outcome.status === "stored")) this.emit();
         if (cancelledCount) {

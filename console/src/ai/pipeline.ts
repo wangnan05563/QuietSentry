@@ -33,6 +33,10 @@ export interface PipelineOutcome {
   reason?: string;
   /** 结果可用但质量可疑（empty_labels / unknown_labels）。 */
   flags?: string[];
+  /** 失败归属的模型与错误消息（预算拦截/链路失败供通知与健康统计）。 */
+  modelId?: string;
+  latencyMs?: number;
+  message?: string;
   /** 失败时保留原队列项：链路级失败由运行时放回队首，降级恢复后重试不丢事件。 */
   entry?: QueuedEvent;
 }
@@ -235,7 +239,13 @@ export class AiPipeline {
           errorCode: "invalid_result",
           detail: `${event.eventId}: ${validation.reason ?? "结果不合法"}`,
         });
-        return { eventId: event.eventId, status: "failed", reason: validation.reason ?? "invalid_result" };
+        return {
+          eventId: event.eventId,
+          status: "failed",
+          reason: validation.reason ?? "invalid_result",
+          modelId: review.modelId,
+          latencyMs: review.latencyMs,
+        };
       }
 
       const stored = this.deps.store.add(validation.observation);
@@ -290,7 +300,14 @@ export class AiPipeline {
         errorCode: code,
         detail: `${event.eventId}: ${error instanceof Error ? error.message : String(error)}`,
       });
-      return { eventId: event.eventId, status: "failed", reason: code, entry };
+      return {
+        eventId: event.eventId,
+        status: "failed",
+        reason: code,
+        entry,
+        modelId: (error as { modelId?: string }).modelId,
+        message: error instanceof Error ? error.message : String(error),
+      };
     }
   }
 }

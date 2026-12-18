@@ -1,4 +1,5 @@
 import type { AiModel, PrivacyPolicy } from "./types";
+import { evaluateBudget, type AiBudgetConfig, type BudgetBlockedInfo, type BudgetScope } from "./budget";
 
 export type GatewayErrorCode =
   | "endpoint_blocked"
@@ -20,6 +21,10 @@ export class GatewayError extends Error {
     readonly status?: number,
     /** 服务端 Retry-After 折算的毫秒数（仅 429/503 会带）。 */
     readonly retryAfterMs?: number,
+    /** 失败归属的模型标识（预算/端点/调用错误会带上，供健康统计）。 */
+    public modelId?: string,
+    /** 预算拦截范围（daily/monthly）。 */
+    readonly budgetScope?: BudgetScope,
   ) {
     super(message);
     this.name = "GatewayError";
@@ -218,6 +223,14 @@ export interface GatewayDeps {
   onUsage?: (modelId: string, costCny: number) => void;
   /** 外部成本账本：返回本月已花费（元）。存在时预算判断以此为准，不再累加 model.budget.usedCny。 */
   budgetUsageCny?: (modelId: string) => number;
+  /** 每日/每月成本上限配置器（T09072）；缺省不启用全局预算。 */
+  budgetConfig?: () => AiBudgetConfig | undefined;
+  /** 今日某模型已花费（元）；预算判定使用真实账本。 */
+  dailyUsageCny?: (modelId: string) => number;
+  /** 本月某模型已花费（元）；缺省回退 budgetUsageCny / model.budget.usedCny。 */
+  monthlyUsageCny?: (modelId: string) => number;
+  /** 超限通知回调：在拒绝云调用前触发（可用于审计/应用内提示）。 */
+  onBudgetBlocked?: (info: BudgetBlockedInfo) => void;
 }
 
 /**
@@ -240,15 +253,67 @@ export class ModelGateway {
   }
 
   async complete(model: AiModel, request: CompleteRequest, options: CompleteOptions = {}): Promise<CompleteResult> {
+    try {
+      return await this.completeWithBudget(model, request, options);
+    } catch (error) {
+      // 调用失败归属到模型，供运行时健康统计（不改变错误码与脱敏消息）。
+      if (error instanceof GatewayError && !error.modelId) error.modelId = model.id;
+      throw error;
+    }
+  }
+
+  private async completeWithBudget(
+    model: AiModel,
+    request: CompleteRequest,
+    options: CompleteOptions,
+  ): Promise<CompleteResult> {
     const endpoint = validateEndpoint(model.baseUrl, model.privacy);
     if (!endpoint.ok) throw new GatewayError("endpoint_blocked", endpoint.reason ?? "端点不合规");
 
     const tokens = estimateTokens(request);
     const costCny = ((model.pricePer1kCny ?? 0) * tokens) / 1000;
+    const rejectBudget = (info: BudgetBlockedInfo): never => {
+      this.deps.onBudgetBlocked?.(info);
+      throw new GatewayError("budget", info.message, undefined, undefined, model.id, info.scope);
+    };
+
     // 预算按"真实账本"判断：模型对象每次从配置解析出来都是新副本，直接累加 usedCny 会丢。
-    const spentCny = this.deps.budgetUsageCny?.(model.id) ?? model.budget?.usedCny ?? 0;
-    if (model.budget && spentCny + costCny > model.budget.monthlyCny) {
-      throw new GatewayError("budget", "本月 AI 预算已用尽，停止云调用");
+    const legacySpentCny = this.deps.budgetUsageCny?.(model.id) ?? model.budget?.usedCny ?? 0;
+    if (model.budget && legacySpentCny + costCny > model.budget.monthlyCny) {
+      rejectBudget({
+        modelId: model.id,
+        scope: "monthly",
+        spentCny: legacySpentCny,
+        limitCny: model.budget.monthlyCny,
+        estimatedCostCny: costCny,
+        message: "本月 AI 预算已用尽，停止云调用；本地模型与监控录像不受影响",
+      });
+    }
+    // 每日/每月全局预算配置：仅拦截云模型；本地模型始终保留（T09072）。
+    if (model.privacy === "cloud") {
+      const config = this.deps.budgetConfig?.();
+      if (config) {
+        const dailySpentCny = this.deps.dailyUsageCny?.(model.id) ?? 0;
+        const monthlySpentCny =
+          this.deps.monthlyUsageCny?.(model.id) ?? this.deps.budgetUsageCny?.(model.id) ?? model.budget?.usedCny ?? 0;
+        const decision = evaluateBudget({
+          dailyLimitCny: config.dailyCny,
+          monthlyLimitCny: config.monthlyCny,
+          dailySpentCny,
+          monthlySpentCny,
+          estimatedCostCny: costCny,
+        });
+        if (!decision.allowed && decision.scope) {
+          rejectBudget({
+            modelId: model.id,
+            scope: decision.scope,
+            spentCny: decision.spentCny,
+            limitCny: decision.limitCny,
+            estimatedCostCny: costCny,
+            message: decision.message ?? "AI 云预算已达上限，停止云调用；本地模型仍可用",
+          });
+        }
+      }
     }
 
     const timeoutMs =
