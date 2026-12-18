@@ -2228,6 +2228,7 @@ a {
 .pcm-modal header { display: flex; justify-content: space-between; align-items: center; }
 .pcm-empty { padding: 40px; display: flex; flex-direction: column; align-items: center; gap: 8px; color: var(--muted); }
 .pcm-empty-inline { color: var(--muted); padding: 24px; text-align: center; }
+.pcm-unread { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; margin-left: 6px; padding: 0 5px; border-radius: 9px; background: var(--danger); color: #fff; font-size: 10px; font-weight: 700; line-height: 1; }
 @media (max-width: 1279px) {
   .pcm-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .pcm-overview-grid { grid-template-columns: 1fr; }

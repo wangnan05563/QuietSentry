@@ -26,6 +26,8 @@ export interface DiagnosticPcCamera {
   identityFingerprint: string;
   tlsFingerprint: string;
   lastError: string | null;
+  /** 最近的 CAMERA 类别日志（脱敏后最多 50 条，不含媒体画面）。 */
+  recentLogs?: string[];
 }
 
 export interface DiagnosticInput {
@@ -49,9 +51,9 @@ export const DIAG_SAMPLE_LIMIT = 180;
 
 const SECRET_PATTERNS: Array<[RegExp, string]> = [
   // NFR-PCM-S10：`?token=` / `&token=` / 配对码查询串先单独脱敏，保留其后参数（如 &quality=）。
-  [/([?&](?:token|access_token|pairing|pairingCode|pairCode)=)(?!\[已脱敏\])[^&#\s"']+/gi, "$1[已脱敏]"],
+  [/([?&](?:token|access_token|pairing|pairingCode|pairCode|recoveryCode|invite|inviteCode)=)(?!\[已脱敏\])[^&#\s"']+/gi, "$1[已脱敏]"],
   [
-    /(?<![A-Za-z0-9_])(pairing|pairingCode|pairCode|pair|token|authorization|bearer|password|secret|配对码)\s*[:=]\s*(?!\[已脱敏\])[^&#\s"']+/gi,
+    /(?<![A-Za-z0-9_])(pairing|pairingCode|pairCode|recoveryCode|recovery_code|invite|inviteCode|pair|token|authorization|bearer|password|secret|配对码|恢复码|邀请码)\s*[:=：]\s*(?!\[已脱敏\])[^&#\s"']+/gi,
     "$1=[已脱敏]",
   ],
   [/\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/gi, "Bearer [已脱敏]"],
@@ -61,10 +63,11 @@ const SECRET_PATTERNS: Array<[RegExp, string]> = [
 
 /** 二次扫描规则：命中即中止导出（导出前对最终文本再扫一遍）。 */
 const RESIDUAL_PATTERNS: Array<{ name: string; pattern: RegExp }> = [
-  { name: "credential-assignment", pattern: /\b(pairing|pair|pairCode|pairingCode|pairing_code|token|access_token|authorization|password|secret)\s*[:=]\s*(?!\[已脱敏)/i },
+  { name: "credential-assignment", pattern: /\b(pairing|pair|pairCode|pairingCode|pairing_code|recoveryCode|recovery_code|invite|inviteCode|token|access_token|authorization|password|secret)\s*[:=]\s*(?!\[已脱敏)/i },
+  { name: "cn-pairing-code", pattern: /(配对码|恢复码|邀请码)\s*[:=：]\s*(?!\[已脱敏)/ },
   { name: "bearer-header", pattern: /\bBearer\s+(?!\[已脱敏)[A-Za-z0-9._~+/=-]{6,}/i },
   { name: "api-key", pattern: /\bsk-[A-Za-z0-9_-]{8,}/ },
-  { name: "query-token", pattern: /[?&](token|access_token|pairing|pairCode|pairingCode)=(?!\[已脱敏)[^&\s#]+/i },
+  { name: "query-token", pattern: /[?&](token|access_token|pairing|pairCode|pairingCode|recoveryCode|invite|inviteCode)=(?!\[已脱敏)[^&\s#]+/i },
   { name: "long-hex", pattern: /\b[A-Fa-f0-9]{32,}\b/ },
 ];
 
@@ -180,6 +183,12 @@ function buildMarkdown(input: DiagnosticInput, logs: string[], samples: LinkSamp
         `- 配对身份指纹：${redactText(input.pcCamera.identityFingerprint.slice(0, 17))}`,
         `- TLS 证书指纹：${redactText(input.pcCamera.tlsFingerprint.slice(0, 17))}`,
         `- 最近错误：${input.pcCamera.lastError ? redactText(input.pcCamera.lastError) : "无"}`,
+        "- 最近 CAMERA 日志（最多 50 条，已脱敏）：",
+        ...(input.pcCamera.recentLogs && input.pcCamera.recentLogs.length > 0
+          ? input.pcCamera.recentLogs
+              .slice(-50)
+              .map((line) => `  - ${redactText(String(line)).replace(/\r?\n/g, " ⏎ ")}`)
+          : ["  - 无最近 CAMERA 日志"]),
       ]
     : ["- 未获取到 PC 摄像头节点摘要"];
   return [
@@ -255,6 +264,7 @@ function buildJson(input: DiagnosticInput, logs: string[], samples: LinkSample[]
             identityFingerprint: redactText(input.pcCamera.identityFingerprint.slice(0, 17)),
             tlsFingerprint: redactText(input.pcCamera.tlsFingerprint.slice(0, 17)),
             lastError: input.pcCamera.lastError ? redactText(input.pcCamera.lastError) : null,
+            recentLogs: (input.pcCamera.recentLogs ?? []).slice(-50).map((line) => redactText(String(line))),
           }
         : null,
       logs,

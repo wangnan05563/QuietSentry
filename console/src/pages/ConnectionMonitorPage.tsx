@@ -28,6 +28,10 @@ import {
 } from "../pcMonitor";
 import type { Device, SecurityEvent } from "../types";
 import type { PcCameraNodeStatus, PcCameraStatus } from "../monitor/pcCamera";
+import type { QuietHours } from "../ai/alertPolicy";
+import { mapRealEvent } from "../realDeviceEvents";
+import { readRealDeviceEvents } from "../realDeviceStore";
+import { sendWindowsNotification } from "../notifications";
 import {
   hasTauriMonitorRuntime,
   manualMonitorRetry,
@@ -287,13 +291,27 @@ export interface ConnectionMonitorPageProps {
   events: SecurityEvent[];
   logStore: ConnectionLogStore;
   pcCamera?: PcCameraIntegration;
+  notificationsEnabled?: boolean;
+  quietHours?: QuietHours;
   onOpenEventCenter?: () => void;
   onRetry?: (device: Device) => void;
+  onMissedEvents?: (deviceId: number, events: SecurityEvent[]) => void;
   onAudit?: (action: string, detail: string) => void;
 }
 
 /** 三期 PC 端连接监控：连接总览 / 连接监控 / 日志中心 + 设备详情抽屉。 */
-export function ConnectionMonitorPage({ devices, events, logStore, pcCamera, onOpenEventCenter, onRetry, onAudit }: ConnectionMonitorPageProps) {
+export function ConnectionMonitorPage({
+  devices,
+  events,
+  logStore,
+  pcCamera,
+  notificationsEnabled = true,
+  quietHours,
+  onOpenEventCenter,
+  onRetry,
+  onMissedEvents,
+  onAudit,
+}: ConnectionMonitorPageProps) {
   const pcCameraDevice = useMemo<Device | null>(() => {
     if (!pcCamera) return null;
     const node = pcCamera.node;
@@ -379,6 +397,10 @@ export function ConnectionMonitorPage({ devices, events, logStore, pcCamera, onO
   const triggerRef = useRef<HTMLElement | null>(null);
   const logListRef = useRef<HTMLDivElement | null>(null);
   const prevPcStateRef = useRef<{ node: boolean; camera: boolean; paused: boolean; masked: boolean; watching: number } | null>(null);
+  const notificationsEnabledRef = useRef(notificationsEnabled);
+  const quietHoursRef = useRef<QuietHours | undefined>(quietHours);
+  notificationsEnabledRef.current = notificationsEnabled;
+  quietHoursRef.current = quietHours;
 
   useEffect(() => logStore.subscribe(() => setLogsVersion((value) => value + 1)), [logStore]);
 
@@ -430,14 +452,39 @@ export function ConnectionMonitorPage({ devices, events, logStore, pcCamera, onO
   }, []);
   useEffect(() => {
     if (!notifierRef.current) {
-      notifierRef.current = new LocalAlertNotifier((alert) => {
-        onAudit?.("本地异常通知", `${alert.deviceId} · ${alert.code}`);
-        if (typeof Notification !== "undefined" && Notification.permission === "granted") {
-          new Notification(alert.title, { body: alert.body });
-        }
-      });
+      notifierRef.current = new LocalAlertNotifier(
+        (alert) => {
+          onAudit?.("本地异常通知", `${alert.deviceId} · ${alert.code}`);
+          void sendWindowsNotification(notificationsEnabledRef.current, alert.title, alert.body, {
+            quietHours: quietHoursRef.current,
+            now: alert.at,
+            urgent: alert.code === "E_AUTH_EXPIRED" || alert.code === "E_FINGERPRINT_CHANGED",
+          })
+            .then((result) => {
+              if (result.shown) {
+                logStore.add(makeLog(alert.deviceId, "INFO", "STATE", "E_NOTIFY_SENT", `系统通知已发送：${alert.title}`, Date.now()));
+              } else {
+                logStore.add(
+                  makeLog(alert.deviceId, "WARN", "STATE", "E_NOTIFY_FALLBACK", `系统通知降级到应用内：${result.reason}`, Date.now()),
+                );
+              }
+            })
+            .catch((error: unknown) => {
+              const detail = error instanceof Error ? error.message : String(error);
+              logStore.add(makeLog(alert.deviceId, "WARN", "STATE", "E_NOTIFY_FALLBACK", `系统通知失败，已回退应用内：${detail}`, Date.now()));
+            });
+        },
+        {
+          quietHours: () => quietHoursRef.current,
+          onSuppressed: (alert, reason) => {
+            logStore.add(
+              makeLog(alert.deviceId, "INFO", "STATE", "E_NOTIFY_SUPPRESSED", `${alert.title} 被免打扰压制（${reason}），仍保留在事件中心`, alert.at),
+            );
+          },
+        },
+      );
     }
-  }, [onAudit]);
+  }, [onAudit, logStore]);
 
   const ensureTracker = useCallback((device: Device) => {
     let tracker = trackersRef.current.get(device.id);
@@ -462,10 +509,49 @@ export function ConnectionMonitorPage({ devices, events, logStore, pcCamera, onO
         tracker.record(probe, (entry) => logStore.add(entry));
         if (tracker.status.recoveredAt && lastRecoveredRef.current.get(device.id) !== tracker.status.recoveredAt) {
           lastRecoveredRef.current.set(device.id, tracker.status.recoveredAt);
-          const summary = summarizeMissedEvents(events, lastSeenEventAtRef.current);
-          if (summary && (prevState === "offline" || prevState === "reconnecting")) {
-            setMissed(summary);
-            logStore.add(makeLog(String(device.id), "INFO", "EVENT", "E_MISSED_SYNC", `重连后拉取到 ${summary.count} 条错过事件`, t));
+          const since = lastSeenEventAtRef.current;
+          if (prevState === "offline" || prevState === "reconnecting") {
+            if (device.real && !device.pcCamera) {
+              // 重连后按 since 增量拉取设备端漏收事件，合并进事件中心并展示汇总卡片。
+              void (async () => {
+                let cursor = since;
+                const collected: SecurityEvent[] = [];
+                for (let pageIndex = 0; pageIndex < 10; pageIndex += 1) {
+                  const page = await readRealDeviceEvents(device.host, device.port, 50, cursor);
+                  const raw = page.events ?? [];
+                  const batch = raw
+                    .map((item) => mapRealEvent(item, device))
+                    .filter((item) => (item.occurredAtMs ?? 0) > cursor);
+                  if (batch.length === 0) break;
+                  collected.push(...batch);
+                  const nextCursor = batch.reduce((max, item) => Math.max(max, item.occurredAtMs ?? 0), cursor);
+                  if (nextCursor <= cursor) break;
+                  cursor = nextCursor;
+                  if (raw.length < 50) break;
+                }
+                if (collected.length === 0) return;
+                onMissedEvents?.(device.id, collected);
+                const summary = summarizeMissedEvents(collected, since);
+                if (summary) {
+                  setMissed(summary);
+                  logStore.add(
+                    makeLog(String(device.id), "INFO", "EVENT", "E_MISSED_SYNC", `重连后按 since 拉取到 ${summary.count} 条漏收事件`, t),
+                  );
+                }
+              })().catch(() => {
+                const summary = summarizeMissedEvents(events, since);
+                if (summary) {
+                  setMissed(summary);
+                  logStore.add(makeLog(String(device.id), "WARN", "EVENT", "E_MISSED_SYNC", `拉取漏收事件失败，已回退本地事件 ${summary.count} 条`, t));
+                }
+              });
+            } else {
+              const summary = summarizeMissedEvents(events, since);
+              if (summary) {
+                setMissed(summary);
+                logStore.add(makeLog(String(device.id), "INFO", "EVENT", "E_MISSED_SYNC", `重连后拉取到 ${summary.count} 条错过事件`, t));
+              }
+            }
           }
         }
         notifierRef.current?.evaluate(String(device.id), tracker.status, t);
@@ -478,7 +564,7 @@ export function ConnectionMonitorPage({ devices, events, logStore, pcCamera, onO
     walk();
     const timer = window.setInterval(walk, 1000);
     return () => window.clearInterval(timer);
-  }, [managed, events, ensureTracker, logStore]);
+  }, [managed, events, ensureTracker, logStore, onMissedEvents]);
 
   const trackers = managed.map((device) => ({ device, tracker: ensureTracker(device) }));
   const fleet = summarizeFleet(trackers.map((item) => item.tracker), events, now);
@@ -556,7 +642,25 @@ export function ConnectionMonitorPage({ devices, events, logStore, pcCamera, onO
 
   const exportDiagnostic = (device: Device, tracker: ConnectionProbeTracker) => {
     try {
-      const bundle = buildDiagnosticBundle(device, tracker, logStore.all(), Date.now());
+      const node = pcCamera?.node;
+      const camera = pcCamera?.camera;
+      const pcSummary = node
+        ? {
+            nodeRunning: node.nodeRunning,
+            cameraRunning: Boolean(camera?.running ?? node.cameraOn),
+            paused: Boolean(camera?.paused ?? node.paused),
+            masked: Boolean(camera?.masked ?? node.masked),
+            httpPort: node.httpPort,
+            httpsPort: node.httpsPort,
+            watching: node.watching,
+            maxViewers: node.maxViewers,
+            grants: node.grants,
+            mdnsName: node.mdnsName,
+            identityFingerprint: node.identityFingerprint,
+            tlsFingerprint: node.tlsFingerprint,
+          }
+        : null;
+      const bundle = buildDiagnosticBundle(device, tracker, logStore.all(), Date.now(), pcSummary);
       setDiagnostic(bundle);
       downloadText(`${bundle.filename}.md`, bundle.markdown, "text/markdown;charset=utf-8");
       downloadText(`${bundle.filename}.json`, bundle.json, "application/json;charset=utf-8");
@@ -583,7 +687,7 @@ export function ConnectionMonitorPage({ devices, events, logStore, pcCamera, onO
     <section className="pcm" aria-label="PC 端连接监控">
       <div className="pcm-toolbar">
         <div className="pcm-tabs" role="tablist" aria-label="连接监控视图">
-          <button type="button" role="tab" aria-selected={subView === "overview"} className={subView === "overview" ? "active" : ""} onClick={() => setSubView("overview")}>总览</button>
+          <button type="button" role="tab" aria-selected={subView === "overview"} className={subView === "overview" ? "active" : ""} onClick={() => setSubView("overview")}>总览{missed && <span className="pcm-unread" aria-label={`漏收事件未读 ${missed.count} 条`}>{missed.count}</span>}</button>
           <button type="button" role="tab" aria-selected={subView === "monitor"} className={subView === "monitor" ? "active" : ""} onClick={() => setSubView("monitor")}>连接监控</button>
           <button type="button" role="tab" aria-selected={subView === "logs"} className={subView === "logs" ? "active" : ""} onClick={() => setSubView("logs")}>日志中心</button>
         </div>
@@ -604,7 +708,7 @@ export function ConnectionMonitorPage({ devices, events, logStore, pcCamera, onO
       {missed && (
         <div className="pcm-missed notice" role="status">
           <div>
-            <strong>错过事件摘要：{missed.count} 条</strong>
+            <strong>错过事件摘要（未读提醒）：{missed.count} 条</strong>
             <span>
               {new Date(missed.from).toLocaleTimeString("zh-CN", { hour12: false })} – {new Date(missed.to).toLocaleTimeString("zh-CN", { hour12: false })}
             </span>

@@ -1,4 +1,5 @@
 import type { UnifiedState } from "./crossStatus";
+import { inQuietHours, type QuietHours } from "./ai/alertPolicy";
 import type { Device, SecurityEvent } from "./types";
 
 /** 三期 PC 端连接监控（16 号 PRD §5.3–§5.6 / PCM-FR-01~10）。 */
@@ -660,36 +661,56 @@ export interface LocalAlert {
   at: number;
 }
 
+export interface AlertNotifierOptions {
+  /** 免打扰时段读取器（实时读取，默认不启用）。紧急告警（401/指纹变更）仍推送。 */
+  quietHours?: () => QuietHours | undefined;
+  /** 被免打扰压制时的回调（仍保留在历史与日志中，不发送系统通知）。 */
+  onSuppressed?: (alert: LocalAlert, reason: string) => void;
+}
+
 /** 本地异常通知与 60 秒冷却去重（PCM-FR-07）。 */
 export class LocalAlertNotifier {
   private lastSent = new Map<string, number>();
   readonly history: LocalAlert[] = [];
-  constructor(private readonly sender?: (alert: LocalAlert) => void) {}
+  readonly suppressed: Array<{ code: string; deviceId: string; at: number; reason: string }> = [];
+  constructor(
+    private readonly sender?: (alert: LocalAlert) => void,
+    private readonly options: AlertNotifierOptions = {},
+  ) {}
 
   evaluate(deviceId: string, status: DeviceProbeStatus, now: number): LocalAlert | null {
     const sample = status.lastSample;
+    const errorCode = (sample?.errorCode ?? "").toUpperCase();
+    const thermal = sample?.thermal ?? 0;
+    const battery = sample?.battery;
+    const batteryLow = battery != null && battery >= 0 && battery <= 20;
     const code =
       status.state === "offline"
         ? "E_DEVICE_OFFLINE"
         : status.state === "auth_expired"
           ? "E_AUTH_EXPIRED"
-          : status.condition === "heat_stop"
-            ? "E_COND_HEAT_STOP"
-            : status.condition === "low_battery_stop"
-              ? "E_COND_LOW_BATTERY_STOP"
-              : (sample?.heartbeatAgeMs ?? 0) > HEARTBEAT_ERROR_MS
-                ? "E_HEARTBEAT_STALE"
-                : null;
+          : errorCode.includes("FINGERPRINT")
+            ? "E_FINGERPRINT_CHANGED"
+            : status.condition === "heat_stop"
+              ? "E_COND_HEAT_STOP"
+              : status.condition === "low_battery_stop"
+                ? "E_COND_LOW_BATTERY_STOP"
+                : thermal >= 2
+                  ? "E_COND_HEAT"
+                  : batteryLow
+                    ? "E_COND_LOW_BATTERY"
+                    : (sample?.heartbeatAgeMs ?? 0) > HEARTBEAT_ERROR_MS
+                      ? "E_HEARTBEAT_STALE"
+                      : null;
     if (!code) return null;
-    const key = `${deviceId}:${code}`;
-    const last = this.lastSent.get(key);
-    if (last != null && now - last < NOTIFY_COOLDOWN_MS) return null;
-    this.lastSent.set(key, now);
     const titleMap: Record<string, string> = {
       E_DEVICE_OFFLINE: "设备已离线",
       E_AUTH_EXPIRED: "设备授权过期",
+      E_FINGERPRINT_CHANGED: "设备证书指纹变更",
       E_COND_HEAT_STOP: "设备热保护停止",
+      E_COND_HEAT: "设备热保护降载",
       E_COND_LOW_BATTERY_STOP: "设备低电量停止",
+      E_COND_LOW_BATTERY: "设备电量偏低",
       E_HEARTBEAT_STALE: "采集心跳超时",
     };
     const alert: LocalAlert = {
@@ -699,6 +720,15 @@ export class LocalAlertNotifier {
       deviceId,
       at: now,
     };
+    const urgent = code === "E_AUTH_EXPIRED" || code === "E_FINGERPRINT_CHANGED";
+    if (!urgent && inQuietHours(this.options.quietHours?.(), now)) {
+      this.suppressed.push({ code, deviceId, at: now, reason: "quiet_hours" });
+      this.options.onSuppressed?.(alert, "quiet_hours");
+      return null;
+    }
+    const key = `${deviceId}:${code}`;
+    const last = this.lastSent.get(key);
+    if (last != null && now - last < NOTIFY_COOLDOWN_MS) return null;
     this.history.push(alert);
     this.lastSent.set(key, now);
     this.sender?.(alert);
@@ -712,7 +742,30 @@ export interface DiagnosticBundle {
   json: string;
 }
 
-const SENSITIVE_PATTERNS = [/qs_lr_[a-f0-9]{8,}/i, /Bearer\s+(?!\[redacted\])[A-Za-z0-9._-]{8,}/i, /"?(token|pairCode|password|secret|authorization)"?\s*[:=]\s*"?(?!\[redacted\])[^\s",}]+/i, /[?&]token=(?!\[redacted\])[A-Za-z0-9._-]+/i];
+export interface DiagnosticPcCameraSummary {
+  nodeRunning: boolean;
+  cameraRunning: boolean;
+  paused: boolean;
+  masked: boolean;
+  httpPort: number;
+  httpsPort: number;
+  watching: number;
+  maxViewers: number;
+  grants: number;
+  mdnsName: string;
+  identityFingerprint: string;
+  tlsFingerprint: string;
+}
+
+const SENSITIVE_PATTERNS = [
+  /qs_lr_[a-f0-9]{8,}/i,
+  /\bBearer\s+(?!\[redacted\])[A-Za-z0-9._-]{8,}/i,
+  /"?(token|pairCode|pairingCode|recoveryCode|invite|password|secret|authorization)"?\s*[:=]\s*"?(?!\[redacted\])[^\s",}]+/i,
+  /(配对码|恢复码|邀请码)\s*[:=：]\s*(?!\[redacted\])[^\s",}]+/,
+  /[?&](token|pairCode|pairingCode|recoveryCode|invite)=(?!\[redacted\])[A-Za-z0-9._-]+/i,
+  /data:image\/[a-z0-9.+-]+;base64,/i,
+  /\/9j\/[A-Za-z0-9+/=]{16,}/,
+];
 
 export function scanSensitive(text: string): string[] {
   const hits: string[] = [];
@@ -727,9 +780,12 @@ export function redactText(text: string): string {
   return text
     .replace(/qs_lr_[a-f0-9]+/gi, "[redacted]")
     .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, "Bearer [redacted]")
-    .replace(/([?&]token=)[^&\s]+/gi, "$1[redacted]")
+    .replace(/([?&](?:token|pairCode|pairingCode|recoveryCode|invite)=)[^&\s]+/gi, "$1[redacted]")
     .replace(/(^|[\s"'])(token=)[^&\s"']+/gi, "$1$2[redacted]")
-    .replace(/("?(?:token|pairCode|password|secret|authorization)"?\s*[:=]\s*"?)[^\s",}]+/gi, "$1[redacted]");
+    .replace(/("?(?:token|pairCode|pairingCode|recoveryCode|invite|password|secret|authorization)"?\s*[:=]\s*"?)[^\s",}]+/gi, "$1[redacted]")
+    .replace(/((?:配对码|恢复码|邀请码)\s*[:=：]\s*)[^\s",}]+/g, "$1[redacted]")
+    .replace(/data:image\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=]+/gi, "[帧数据已移除]")
+    .replace(/\/9j\/[A-Za-z0-9+/=]{16,}/g, "[帧数据已移除]");
 }
 
 function downsample24h(samples: ConnectionSample[], now: number): Array<{ hour: number; ok: number; total: number; avgRttMs: number | null }> {
@@ -757,11 +813,16 @@ export function buildDiagnosticBundle(
   tracker: ConnectionProbeTracker,
   logs: ConnectionLog[],
   now = Date.now(),
+  pcCamera: DiagnosticPcCameraSummary | null = null,
 ): DiagnosticBundle {
   const recentLogs = logs
     .filter((entry) => entry.deviceId === tracker.deviceId)
     .slice(-500)
     .map((entry) => ({ ...entry, message: redactText(entry.message) }));
+  const cameraLogs = logs
+    .filter((entry) => entry.category === "CAMERA")
+    .slice(-50)
+    .map((entry) => `${new Date(entry.t).toISOString()} [${entry.level}] ${entry.code} ${redactText(entry.message)}`);
   const samples = tracker.getSamples().slice(-180);
   const downsample = downsample24h(tracker.getSamples(), now);
   const safeDevice = {
@@ -775,6 +836,22 @@ export function buildDiagnosticBundle(
     discovery: device.discovery ?? "manual",
     version: device.version ?? "unknown",
   };
+  const safePcCamera = pcCamera
+    ? {
+        nodeRunning: pcCamera.nodeRunning,
+        cameraRunning: pcCamera.cameraRunning,
+        paused: pcCamera.paused,
+        masked: pcCamera.masked,
+        httpPort: pcCamera.httpPort,
+        httpsPort: pcCamera.httpsPort,
+        watching: pcCamera.watching,
+        maxViewers: pcCamera.maxViewers,
+        grants: pcCamera.grants,
+        mdnsName: redactText(pcCamera.mdnsName),
+        identityFingerprintPrefix: pcCamera.identityFingerprint.slice(0, 17),
+        tlsFingerprintPrefix: pcCamera.tlsFingerprint.slice(0, 17),
+      }
+    : null;
   const timestamp = new Date(now).toISOString().replace(/[:.]/g, "-");
   const safeName = device.name.replace(/[^\w\u4e00-\u9fa5-]+/g, "_");
   const filename = `quietsentry-diagnostic-${safeName}-${timestamp}`;
@@ -783,6 +860,8 @@ export function buildDiagnosticBundle(
     generatedAt: now,
     device: safeDevice,
     status: tracker.status,
+    pcCamera: safePcCamera,
+    cameraLogs,
     logs: recentLogs,
     samples,
     downsample24h: downsample,
@@ -796,6 +875,19 @@ export function buildDiagnosticBundle(
     `- 角色：${safeDevice.role} · 安全模式：${safeDevice.securityMode} · 发现方式：${safeDevice.discovery}`,
     `- 证书指纹（前 12 位）：${safeDevice.fingerprintPrefix ?? "—"}`,
     `- 当前状态：${tracker.status.state} · 工况：${tracker.status.condition} · 质量：${tracker.status.quality}`,
+    "",
+    "## 本机 PC 摄像头节点",
+    safePcCamera
+      ? [
+          `- 节点：${safePcCamera.nodeRunning ? "运行中" : "已停止"} · 摄像头：${safePcCamera.cameraRunning ? (safePcCamera.paused ? "已暂停" : safePcCamera.masked ? "遮罩中" : "采集中") : "未开启"}`,
+          `- 端口：HTTP ${safePcCamera.httpPort} / HTTPS ${safePcCamera.httpsPort} · mDNS：${safePcCamera.mdnsName || "—"}`,
+          `- 观看：${safePcCamera.watching}/${safePcCamera.maxViewers} · 授权：${safePcCamera.grants}`,
+          `- 配对身份指纹（前 17 位）：${safePcCamera.identityFingerprintPrefix}`,
+          `- TLS 证书指纹（前 17 位）：${safePcCamera.tlsFingerprintPrefix}`,
+          `- 最近 CAMERA 日志：${cameraLogs.length ? "" : "无"}`,
+          ...cameraLogs.slice(-10).map((line) => `  - ${line}`),
+        ].join("\n")
+      : "- 未提供本机节点摘要",
     "",
     "## 最近 180 个探测样本（6 分钟）",
     "```json",

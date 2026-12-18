@@ -178,4 +178,73 @@ describe("PC 端连接监控状态机与阈值", () => {
     expect(parsed.device.fingerprintPrefix).toHaveLength(12);
     expect(parsed.logs).toHaveLength(1);
   });
+
+  it("新增异常触发：指纹变更、热降载、低电预警与免打扰抑制", () => {
+    const sent: string[] = [];
+    const suppressed: string[] = [];
+    const night = new Date(2026, 0, 1, 23, 0).getTime();
+    const quiet = { start: "22:00", end: "07:00" };
+    const notifier = new LocalAlertNotifier((alert) => sent.push(alert.code), {
+      quietHours: () => quiet,
+      onSuppressed: (alert) => suppressed.push(alert.code),
+    });
+    const tracker = new ConnectionProbeTracker("d10", 0);
+    tracker.record({ now: 0, ok: true, rttMs: 20, thermal: 2 }, sink);
+    const base = { ...tracker.status, state: "online" as const, condition: "normal" as const };
+    const heatStatus = { ...base, lastSample: { ...base.lastSample!, thermal: 2, battery: null, errorCode: null } };
+    expect(notifier.evaluate("d10", heatStatus, night + 1000)).toBeNull();
+    expect(suppressed).toContain("E_COND_HEAT");
+    const lowBatteryStatus = { ...base, lastSample: { ...base.lastSample!, thermal: null, battery: 15, errorCode: null } };
+    expect(notifier.evaluate("d10", lowBatteryStatus, night + 3000)).toBeNull();
+    expect(suppressed).toContain("E_COND_LOW_BATTERY");
+    tracker.record({ now: 4000, ok: false, errorCode: "E_FINGERPRINT_CHANGED" }, sink);
+    expect(notifier.evaluate("d10", tracker.status, night + 5000)?.code).toBe("E_FINGERPRINT_CHANGED");
+    expect(sent).toContain("E_FINGERPRINT_CHANGED");
+    const authExpired = { ...base, state: "auth_expired" as const, lastSample: { ...base.lastSample!, thermal: null, battery: null, errorCode: "E_AUTH_EXPIRED" } };
+    expect(notifier.evaluate("d10", authExpired, night + 6000)?.code).toBe("E_AUTH_EXPIRED");
+    expect(sent).toContain("E_AUTH_EXPIRED");
+    const urgent = new LocalAlertNotifier((alert) => sent.push(alert.code), { quietHours: () => quiet });
+    const status = {
+      ...base,
+      lastSample: { ...base.lastSample!, thermal: null, battery: null, errorCode: "E_FINGERPRINT_CHANGED" },
+    };
+    expect(urgent.evaluate("d10", status, night)?.code).toBe("E_FINGERPRINT_CHANGED");
+  });
+
+  it("诊断包附 PC 摄像头节点摘要与最近 CAMERA 日志并脱敏", () => {
+    const tracker = new ConnectionProbeTracker("d11", 0);
+    const cameraLogs: ConnectionLog[] = [
+      { id: "c1", t: 1, deviceId: "pc", level: "INFO", category: "CAMERA", code: "E_CAM_NODE_STARTED", message: "节点启动 https://10.0.0.2:8443 pairCode=482913 recoveryCode=AB12-CD34" },
+      { id: "c2", t: 2, deviceId: "pc", level: "WARN", category: "CAMERA", code: "E_CAM_FRAME_DROP", message: "帧 data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ" },
+    ];
+    const bundle = buildDiagnosticBundle(
+      { name: "PC 摄像头", host: "127.0.0.1", port: 8443, role: "Owner", securityMode: "https-pinned", fingerprint: "11:22:33:44:55:66:77:88" },
+      tracker,
+      cameraLogs,
+      2_000_000,
+      {
+        nodeRunning: true,
+        cameraRunning: true,
+        paused: false,
+        masked: false,
+        httpPort: 8080,
+        httpsPort: 8443,
+        watching: 1,
+        maxViewers: 3,
+        grants: 1,
+        mdnsName: "quietsentry-pc.local",
+        identityFingerprint: "AA:BB:CC:DD:EE:FF:00:11",
+        tlsFingerprint: "SHA256:abcdef0123456789",
+      },
+    );
+    const parsed = JSON.parse(bundle.json);
+    expect(parsed.pcCamera.nodeRunning).toBe(true);
+    expect(parsed.pcCamera.httpsPort).toBe(8443);
+    expect(parsed.cameraLogs.length).toBeGreaterThan(0);
+    expect(bundle.markdown).toContain("本机 PC 摄像头节点");
+    expect(scanSensitive(bundle.markdown)).toHaveLength(0);
+    expect(scanSensitive(bundle.json)).toHaveLength(0);
+    expect(bundle.json).not.toContain("482913");
+    expect(bundle.json).not.toContain("data:image");
+  });
 });

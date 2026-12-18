@@ -20,4 +20,24 @@ describe("notification policy", () => {
       notificationMessage({ shown: false, fallback: true, reason: "toast_not_available: 系统通知不可用" }),
     ).toContain("回退到应用内事件中心");
   });
+
+  it("免打扰压制非紧急通知，紧急通知放行", () => {
+    const at = new Date(2026, 0, 1, 23, 0).getTime();
+    const quiet = { start: "22:00", end: "07:00" };
+    const suppressed = decideNotification(true, "设备离线", "客厅设备离线", { quietHours: quiet, now: at });
+    expect(suppressed.shown).toBe(false);
+    expect(suppressed.reason).toContain("quiet_hours");
+    expect(notificationMessage(suppressed)).toContain("免打扰");
+    const urgent = decideNotification(true, "授权过期", "客厅设备授权过期", { quietHours: quiet, now: at, urgent: true });
+    expect(urgent.reason).not.toContain("quiet_hours");
+    expect(decideNotification(true, "设备离线", "客厅设备离线", { quietHours: quiet, now: new Date(2026, 0, 1, 12, 0).getTime() }).reason).not.toContain(
+      "quiet_hours",
+    );
+  });
+
+  it("通知失败时降级回退应用内", () => {
+    expect(
+      notificationMessage({ shown: false, fallback: true, reason: "toast_spawn_failed: 系统通知发送失败（拒绝访问）" }),
+    ).toContain("系统通知不可用");
+  });
 });

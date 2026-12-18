@@ -83,7 +83,7 @@ import { precheckPause } from "./pauseStore";
 import { notificationMessage, sendWindowsNotification } from "./notifications";
 import { autostartMessage, readAutostartStatus, setAutostart } from "./autostart";
 
-import { buildDiagnosticBundle } from "./diagnostics";
+import { DiagnosticExportBlockedError, exportDiagnosticBundle } from "./diagnostics";
 import { beginFeedback, endFeedback, markBootInteractive, installPerformanceBridge, beginEventIngest, endEventIngest } from "./performanceMetrics";
 import { eventInRange, type EventTimeRange } from "./eventFilter";
 import { canExportSnapshot, MAX_MANAGED_DEVICES, managedDeviceCount, roleCan } from "./domain";
@@ -1751,6 +1751,9 @@ export default function App() {
               events={events}
               logStore={connectionLogStore}
               pcCamera={{ node: pcCameraNode, camera: pcCameraState, onOpen: () => navigate("camera") }}
+              notificationsEnabled={prefs.notifications}
+              quietHours={aiAlertPrefs.quietHours}
+              onMissedEvents={(deviceId, incoming) => setEvents((current) => mergeRealDeviceEvents(current, deviceId, incoming))}
               onOpenEventCenter={() => navigate("events")}
               onAudit={(action, detail) => pushAudit(action, "成功", detail)}
             />
@@ -1833,44 +1836,67 @@ export default function App() {
                 const recentErrors = Array.from(
                   new Set(devices.map((device) => errorByState[device.state]).filter((code): code is string => Boolean(code))),
                 );
-                downloadText(
-                  "quietsentry-diagnostics.txt",
-                  buildDiagnosticBundle({
-                    appVersion: "0.1.0",
-                    platform: "Windows 10/11 x64",
-                    webview: navigator.userAgent.includes("Edg") ? "WebView2" : navigator.userAgent,
-                    devices: devices.map((device) => ({
-                      name: device.name,
-                      host: `${device.host}:${device.port}`,
-                      state: device.state,
-                      securityMode: device.securityMode,
-                      role: device.role,
-                      real: device.real,
-                    })),
-                    eventCount: events.length,
-                    auditCount: audit.length,
-                    recentErrors,
-                    pcCamera: pcCameraNode
-                      ? {
-                          nodeRunning: pcCameraNode.nodeRunning,
-                          cameraOn: pcCameraNode.cameraOn || Boolean(pcCameraState?.running),
-                          paused: pcCameraNode.paused,
-                          masked: pcCameraNode.masked,
-                          mdnsName: pcCameraNode.mdnsName,
-                          httpPort: pcCameraNode.httpPort,
-                          httpsPort: pcCameraNode.httpsPort,
-                          watching: pcCameraNode.watching,
-                          maxViewers: pcCameraNode.maxViewers,
-                          grants: pcCameraNode.grants,
-                          identityFingerprint: pcCameraNode.identityFingerprint,
-                          tlsFingerprint: pcCameraNode.tlsFingerprint,
-                          lastError: pcCameraNode.lastError,
-                        }
-                      : null,
-                  }),
-                );
-                pushAudit("生成脱敏诊断包");
-                showToast("脱敏诊断包已生成，不含凭据、令牌或媒体文件。");
+                const allLogs = connectionLogStore.all();
+                const logLines = allLogs
+                  .slice(-500)
+                  .map((entry) => `${new Date(entry.t).toISOString()} [${entry.level}] [${entry.category}] ${entry.code} ${entry.message}`);
+                const cameraLogs = allLogs
+                  .filter((entry) => entry.category === "CAMERA")
+                  .slice(-50)
+                  .map((entry) => `${new Date(entry.t).toISOString()} [${entry.level}] ${entry.code} ${entry.message}`);
+                const input = {
+                  appVersion,
+                  platform: "Windows 10/11 x64",
+                  webview: navigator.userAgent.includes("Edg") ? "WebView2" : navigator.userAgent,
+                  devices: devices.map((device) => ({
+                    name: device.name,
+                    host: `${device.host}:${device.port}`,
+                    state: device.state,
+                    securityMode: device.securityMode,
+                    role: device.role,
+                    real: device.real,
+                  })),
+                  eventCount: events.length,
+                  auditCount: audit.length,
+                  recentErrors,
+                  logs: logLines,
+                  samples: [],
+                  pcCamera: pcCameraNode
+                    ? {
+                        nodeRunning: pcCameraNode.nodeRunning,
+                        cameraOn: pcCameraNode.cameraOn || Boolean(pcCameraState?.running),
+                        paused: pcCameraNode.paused,
+                        masked: pcCameraNode.masked,
+                        mdnsName: pcCameraNode.mdnsName,
+                        httpPort: pcCameraNode.httpPort,
+                        httpsPort: pcCameraNode.httpsPort,
+                        watching: pcCameraNode.watching,
+                        maxViewers: pcCameraNode.maxViewers,
+                        grants: pcCameraNode.grants,
+                        identityFingerprint: pcCameraNode.identityFingerprint,
+                        tlsFingerprint: pcCameraNode.tlsFingerprint,
+                        lastError: pcCameraNode.lastError,
+                        recentLogs: cameraLogs,
+                      }
+                    : null,
+                };
+                try {
+                  const markdown = exportDiagnosticBundle(input, "markdown");
+                  const json = exportDiagnosticBundle(input, "json");
+                  downloadText("quietsentry-diagnostics.md", markdown.content, "text/markdown;charset=utf-8");
+                  downloadText("quietsentry-diagnostics.json", json.content, "application/json;charset=utf-8");
+                  pushAudit("生成脱敏诊断包", "成功", `${markdown.logCount} 条日志 / ${json.logCount} 条日志`);
+                  showToast("脱敏诊断包已生成（Markdown + JSON），不含凭据、令牌、配对码或媒体文件。");
+                } catch (error) {
+                  const message =
+                    error instanceof DiagnosticExportBlockedError
+                      ? `诊断包导出已中止：${error.violations.join(", ")}`
+                      : error instanceof Error
+                        ? error.message
+                        : "诊断包导出失败";
+                  pushAudit("生成脱敏诊断包", "已中止", message);
+                  showToast(message);
+                }
               }}
               aiMachine={aiMachine}
               onAiToggle={(enabled) => pushAudit("AI 值守开关", enabled ? "开启" : "关闭")}
