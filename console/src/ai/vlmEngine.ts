@@ -20,7 +20,8 @@ export const OUTPUT_SCHEMA_HINT = [
   '  "summary": "一句话描述（<=80字）",',
   '  "labels": ["最多 6 个标签，必须来自允许标签"],',
   '  "confidence": "0..1 的小数",',
-  '  "evidence_indices": [0, 1]',
+  '  "evidence_indices": [0, 1],',
+  '  "boxes": [{"x": 0.1, "y": 0.2, "w": 0.3, "h": 0.4, "label": "target", "confidence": 0.9}]',
   "}",
 ].join("\n");
 

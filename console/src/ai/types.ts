@@ -132,6 +132,16 @@ export interface EvidenceFrame {
   ref?: string;
 }
 
+/** 模型给出的归一化目标框（0..1，相对画面宽高；分辨率变化时按百分比重映射）。 */
+export interface NormalizedBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  label?: string;
+  confidence?: number;
+}
+
 export interface Observation {
   id: string;
   eventId: string;
@@ -145,6 +155,8 @@ export interface Observation {
   state: ObservationState;
   uncertain: boolean;
   evidenceFrames: EvidenceFrame[];
+  /** 模型检测框（T09068）；缺省表示模型未给出框。 */
+  boxes?: NormalizedBox[];
   latencyMs: number;
   costCny: number;
   createdAt: number;

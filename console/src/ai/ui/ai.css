@@ -916,3 +916,5 @@
 }
 
 .ai-alert-banner{position:fixed;top:12px;right:16px;z-index:1200;display:flex;gap:10px;align-items:center;max-width:520px;padding:10px 12px;border-radius:12px;background:var(--surface,#fff);border:1px solid #d97706;box-shadow:0 10px 28px rgba(0,0,0,.18)}.ai-alert-thumb{width:56px;height:42px;object-fit:cover;border-radius:6px}.ai-alert-banner-copy{display:flex;flex-direction:column;gap:2px;font-size:12px}.ai-alert-banner-actions{display:flex;gap:6px}.ai-alert-quiet-times{display:flex;gap:12px}
+
+.ai-overlay{pointer-events:none;z-index:2}.ai-box-interactive{pointer-events:auto;padding:0;cursor:pointer;color:inherit;font:inherit;text-align:left}.ai-box-interactive:focus-visible{outline:2px solid #fff;outline-offset:2px}.camera-stage>.ai-overlay .ai-overlay-footer{z-index:3}

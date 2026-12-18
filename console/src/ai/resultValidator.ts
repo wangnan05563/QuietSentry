@@ -1,4 +1,4 @@
-import type { EvidenceFrame, Observation, SceneRule, Severity } from "./types";
+import type { EvidenceFrame, NormalizedBox, Observation, SceneRule, Severity } from "./types";
 
 export interface ValidateInput {
   raw: unknown;
@@ -42,6 +42,50 @@ function severityFor(labels: string[], scene: SceneRule): Severity {
     if (order.indexOf(mapped) > order.indexOf(severity)) severity = mapped;
   }
   return severity;
+}
+
+export const MAX_BOXES = 8;
+
+/** 校验模型给出的归一化框：0..1、宽高为正、不越界、label/confidence 合法。 */
+function parseBoxes(
+  raw: unknown,
+  fallbackLabels: string[],
+): { ok: true; boxes: NormalizedBox[] } | { ok: false; reason: string } {
+  if (raw === undefined || raw === null) return { ok: true, boxes: [] };
+  if (!Array.isArray(raw)) return { ok: false, reason: "boxes 必须是数组" };
+  if (raw.length > MAX_BOXES) return { ok: false, reason: "boxes 超过 8 个" };
+  const boxes: NormalizedBox[] = [];
+  for (const item of raw) {
+    const box = asRecord(item);
+    if (!box) return { ok: false, reason: "boxes 元素必须是对象" };
+    const { x, y, w, h } = box;
+    for (const value of [x, y, w, h]) {
+      if (typeof value !== "number" || !Number.isFinite(value)) return { ok: false, reason: "框坐标必须是数字" };
+    }
+    const bx = x as number;
+    const by = y as number;
+    const bw = w as number;
+    const bh = h as number;
+    if (bx < 0 || by < 0 || bw <= 0 || bh <= 0 || bx > 1 || by > 1 || bx + bw > 1.0001 || by + bh > 1.0001) {
+      return { ok: false, reason: "框坐标越界（需 0..1 且不超出画面）" };
+    }
+    if (box.label !== undefined && (typeof box.label !== "string" || !box.label.trim() || box.label.trim().length > 20)) {
+      return { ok: false, reason: "框标签不合法" };
+    }
+    if (box.confidence !== undefined) {
+      const c = box.confidence;
+      if (typeof c !== "number" || !Number.isFinite(c) || c < 0 || c > 1) return { ok: false, reason: "框置信度需在 0..1" };
+    }
+    boxes.push({
+      x: bx,
+      y: by,
+      w: Math.min(bw, 1 - bx),
+      h: Math.min(bh, 1 - by),
+      label: typeof box.label === "string" ? box.label.trim() : fallbackLabels[0],
+      confidence: typeof box.confidence === "number" ? box.confidence : undefined,
+    });
+  }
+  return { ok: true, boxes };
 }
 
 /**
@@ -95,6 +139,10 @@ export function validateObservation(input: ValidateInput): ValidateResult {
     }
   }
 
+  const boxesResult = parseBoxes(record.boxes, uniqueLabels);
+  if (!boxesResult.ok) return { ok: false, reason: boxesResult.reason };
+  const boxes = boxesResult.boxes;
+
   const text = [summary, ...uniqueLabels].join(" ");
   for (const rule of FORBIDDEN_PATTERNS) {
     if (rule.pattern.test(text)) return { ok: false, reason: rule.reason };
@@ -115,6 +163,7 @@ export function validateObservation(input: ValidateInput): ValidateResult {
     state: "decided",
     uncertain,
     evidenceFrames: input.frames,
+    boxes: boxes.length ? boxes : undefined,
     latencyMs: input.latencyMs,
     costCny: input.costCny,
     createdAt: now,

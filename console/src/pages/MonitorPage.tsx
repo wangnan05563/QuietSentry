@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import {
   ArrowRight,
   Camera,
@@ -14,7 +15,9 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import type { AiStateMachine } from "../ai/stateMachine";
+import type { Observation, SceneRule } from "../ai/types";
 import { AiQuickStatus } from "../ai/ui/AiQuickStatus";
+import { OverlayLayer, type OverlayBox } from "../ai/ui/OverlayLayer";
 import { CameraScene } from "../CameraScene";
 import { stateAction, stateLabel } from "../crossStatus";
 import { roleLabels, stateLabels } from "../data";
@@ -54,6 +57,11 @@ export function MonitorPage({
   onAllEvents,
   aiMachine,
   onAiToggle,
+  aiObservations = [],
+  aiScenes = [],
+  aiEventDeviceMap = {},
+  onOpenObservation,
+  aiNow,
 }: {
   devices: Device[];
   events: SecurityEvent[];
@@ -75,7 +83,20 @@ export function MonitorPage({
   onAllEvents: () => void;
   aiMachine: AiStateMachine;
   onAiToggle: (enabled: boolean) => void;
+  /** AI 观察（含模型框），用于在实时画面上叠加框与标签。 */
+  aiObservations?: Observation[];
+  aiScenes?: SceneRule[];
+  /** AI 事件 → 设备 ID 的映射（用于把观察叠到对应摄像头画面）。 */
+  aiEventDeviceMap?: Record<string, string>;
+  /** 点击叠层框时打开对应观察卡片。 */
+  onOpenObservation?: (observation: Observation) => void;
+  /** 测试注入的当前时刻（用于 >10s 淡出判断）。 */
+  aiNow?: number;
 }) {
+  // AI 总开关状态由状态机驱动：关闭/暂停/降级时隐藏叠层，避免残留框误导用户。
+  const [aiPhase, setAiPhase] = useState(aiMachine.phase);
+  useEffect(() => aiMachine.subscribe((snapshot) => setAiPhase(snapshot.phase)), [aiMachine]);
+  const aiActive = aiPhase === "ready" || aiPhase === "analyzing";
   // 四路同屏是容量上限，不是“只能看前四个”；真实设备优先占位，避免真机配对后落在第 5 个而不可见。
   const monitorDevices = [...devices]
     .sort((left, right) => Number(Boolean(right.real)) - Number(Boolean(left.real)))
@@ -174,19 +195,60 @@ export function MonitorPage({
                 ))}
               </div>
             )}
-            {monitorDevices.map((device) => (
-              <CameraCard
-                key={device.id}
-                device={device}
-                mode={mode}
-                focused={layout === "focus" && device.id === focusId}
-                onFocus={onFocus}
-                onSnapshot={onSnapshot}
-                onStream={onStream}
-                onStreamEndpoint={onStreamEndpoint}
-                onPause={onPause}
-              />
-            ))}
+            {monitorDevices.map((device) => {
+              const deviceId = String(device.id);
+              const observation = aiActive
+                ? aiObservations
+                    .filter((item) => {
+                      if (item.state === "failed" || !item.boxes?.length) return false;
+                      const mapped = aiEventDeviceMap[item.eventId] ??
+                        events.find((event) => String(event.id) === item.eventId)?.deviceId;
+                      return mapped !== undefined && String(mapped) === deviceId;
+                    })
+                    .sort((left, right) => right.createdAt - left.createdAt)[0]
+                : undefined;
+              const sceneName = observation
+                ? aiScenes.find((scene) => scene.sceneId === observation.sceneId)?.name
+                : undefined;
+              const overlayBoxes: OverlayBox[] = observation
+                ? (observation.boxes ?? []).map((box, index) => ({
+                    id: `${observation.id}-${index}`,
+                    x: box.x,
+                    y: box.y,
+                    w: box.w,
+                    h: box.h,
+                    label: box.label ?? observation.labels[0] ?? "目标",
+                    severity: observation.severity,
+                    confidence: box.confidence ?? observation.confidence,
+                  }))
+                : [];
+              return (
+                <CameraCard
+                  key={device.id}
+                  device={device}
+                  mode={mode}
+                  focused={layout === "focus" && device.id === focusId}
+                  onFocus={onFocus}
+                  onSnapshot={onSnapshot}
+                  onStream={onStream}
+                  onStreamEndpoint={onStreamEndpoint}
+                  onPause={onPause}
+                  aiOverlay={
+                    aiActive && observation
+                      ? {
+                          boxes: overlayBoxes,
+                          lastAnalyzedAt: observation.createdAt,
+                          sceneName,
+                          statusText: observation.uncertain ? "AI 不确定，仅供参考" : "AI 已分析当前画面",
+                          status: observation.severity === "info" ? "ok" : "warn",
+                          now: aiNow,
+                          onSelectBox: () => onOpenObservation?.(observation),
+                        }
+                      : undefined
+                  }
+                />
+              );
+            })}
           </div>
         </section>
         <aside className="panel event-panel" aria-labelledby="recentEventsTitle">
@@ -281,6 +343,7 @@ function CameraCard({
   onStream,
   onStreamEndpoint,
   onPause,
+  aiOverlay,
 }: {
   device: Device;
   mode: "live" | "cached";
@@ -290,6 +353,15 @@ function CameraCard({
   onStream: (device: Device) => void;
   onStreamEndpoint: (device: Device) => void;
   onPause: (device: Device) => void;
+  aiOverlay?: {
+    boxes: OverlayBox[];
+    lastAnalyzedAt: number;
+    sceneName?: string;
+    statusText: string;
+    status: "ok" | "warn" | "off";
+    now?: number;
+    onSelectBox?: () => void;
+  };
 }) {
   const offline = device.state === "offline";
   const realStopped = device.real && device.stoppedReason && device.stoppedReason !== "none";
@@ -333,6 +405,18 @@ function CameraCard({
           />
         ) : (
           <CameraScene kind={device.scene} id={device.id} />
+        )}
+        {aiOverlay && (
+          <OverlayLayer
+            boxes={aiOverlay.boxes}
+            statusText={aiOverlay.statusText}
+            lastAnalyzedAt={aiOverlay.lastAnalyzedAt}
+            sceneName={aiOverlay.sceneName}
+            active
+            status={aiOverlay.status}
+            now={aiOverlay.now}
+            onSelectBox={() => aiOverlay.onSelectBox?.()}
+          />
         )}
         {device.real && !device.previewDataUrl && (
           <div className="camera-overlay-state dark">

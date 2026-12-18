@@ -1373,6 +1373,20 @@ export default function App() {
               onAllEvents={() => setView("events")}
               aiMachine={aiMachine}
               onAiToggle={(enabled) => pushAudit("AI 值守开关", enabled ? "开启" : "关闭")}
+              aiObservations={aiObservations}
+              aiScenes={aiScenes}
+              aiEventDeviceMap={Object.fromEntries(
+                aiEvents.map((event) => [String(event.eventId), String(event.deviceId)]),
+              )}
+              onOpenObservation={(observation) => {
+                const target = events.find((event) => String(event.id) === observation.eventId);
+                if (target) {
+                  setModal({ kind: "event", event: target });
+                  return;
+                }
+                setView("ai");
+                showToast("已定位到 AI 最近判断。");
+              }}
             />
           )}
           {view === "ai" && (
