@@ -103,7 +103,7 @@ describe("T08567 24h 长稳", () => {
         apiKey: async () => apiKey,
         autoApproveCloud: true,
         maxConcurrency: 2,
-        autoTick: false,
+        autoTick: true,
         onObservation: (observation) => {
           observations.push(observation);
           latencies.push(Date.now() - (submittedAt.get(observation.eventId) ?? Date.now()));

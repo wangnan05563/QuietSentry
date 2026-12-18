@@ -71,3 +71,24 @@ node .\node_modules\typescript\bin\tsc -b
 3. §12.3 的 150 条标注金标集仍缺失，T08551 无法产出 Precision/Recall。
 4. 第三方外部渗透复验（T08605）仍需外部安全团队执行。
 5. 云侧 429 限流目前靠退避 + 重排队兜底，若后续仍频繁触发，建议联系供应商确认 RPM/TPM 配额或增加请求节流（本轮已记录 15 次连续调用触发 429 的现象）。
+
+## 复测补充（同日第二轮）
+
+### 1. AI 全量测试（含真实云 live）
+
+- 命令：`AGNES_API_KEY=<key> vitest run src/ai --reporter=basic`
+- 结果：**28 文件通过 / 1 skipped；209 项通过 / 1 skipped**。
+- `cloud-live.test.ts`：真实云调用通过，单帧 5537 ms，`costCny=0.001846`，结构化 JSON 合法。
+- `perf-live.test.ts`：数量上全部入库（5 路×3 轮 15/15、2 路×3 轮 6/6，queue=0，无丢失），但本轮云端延迟波动明显：
+  - 5 路×3 轮：P50 9371 ms，P95 16088 ms，`p95BudgetOk=false`（超 12s 冒烟预算）；
+  - 2 路×3 轮：P50 1461 ms，P95 26322 ms，`p95BudgetOk=false`。
+  - 结论：**NFR-02（P95≤8s）在云模型下不能稳定达标**；该 live 用例只记录预算未硬断言，需在报告中如实标注为性能风险，而非通过验收。
+
+### 2. 长稳压测脚本缺陷修复与短窗演练
+
+- 修复：`console/src/ai/perf-soak.test.ts` 的 `autoTick` 由 `false` 改为 `true`。原配置下一旦长稳期间触发 429 降级，状态机不会自动恢复，后续轮次将持续失败；与 `perf-live.test.ts` 修复保持一致。
+- 1 分钟短窗演练（`SOAK_MINUTES=1 SOAK_INTERVAL_MS=20000 SOAK_CSV=<临时文件>`，跑完已删临时 CSV）：
+  - 默认门槛：15/15 入库、0 丢失、0 卡死、queue 0、P50 3270 ms / P95 7389 ms、RSS 71.1→76.6 MB；但 **empty_label_rate=0.867（13/15）> 默认 0.2，断言失败**。
+  - 原因：证据帧 `device-camera-frame-2026-12-08.jpg` 是无人暗光杂物间，云 VLM 合理返回 `labels=[]`；校验器按设计将空标签标为 `uncertain + empty_labels` 并计入空标签率。**当前夹具下，即使跑到 24h 也必然在空标签门槛失败**。
+  - 放宽门槛 `SOAK_MAX_EMPTY_LABEL_RATE=1` 仅验证链路稳定性：15/15 入库、0 丢失、0 卡死、P50 6099 ms / P95 7541 ms、empty_label_rate=0.933，测试通过（仅代表脚本可用，不代表 24h 达标）。
+- 24h 长稳运行前必须先解决测试夹具：换用含目标人物（门口场景 `stranger`）的真实帧，或明确长稳是否应把空标签作为质量门禁；否则不要启动 24h 运行。
