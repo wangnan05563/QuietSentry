@@ -27,6 +27,7 @@ import {
   type MissedEventSummary,
 } from "../pcMonitor";
 import type { Device, SecurityEvent } from "../types";
+import type { PcCameraNodeStatus, PcCameraStatus } from "../monitor/pcCamera";
 import {
   hasTauriMonitorRuntime,
   manualMonitorRetry,
@@ -60,6 +61,27 @@ function parseLatencyMs(latency: string): number | null {
 }
 
 function deviceProbe(device: Device, now: number) {
+  if (device.pcCamera) {
+    const pc = device.pcCamera;
+    const ok = pc.nodeRunning && pc.cameraRunning && !pc.paused && !pc.masked;
+    const online = pc.nodeRunning && (pc.cameraRunning || pc.paused || pc.masked);
+    return {
+      now,
+      ok: online,
+      rttMs: online ? 5 : null,
+      bitrateKbps: ok ? pc.bitrateKbps : null,
+      errorCode: !pc.nodeRunning ? "E_CAM_NODE_STOPPED" : !pc.cameraRunning ? "E_CAM_NOT_FOUND" : "E_TIMEOUT",
+      httpStatus: null,
+      paused: pc.paused,
+      masked: pc.masked,
+      throttled: false,
+      stoppedReason: !pc.nodeRunning ? "node_stopped" : pc.cameraRunning ? "none" : "camera_unavailable",
+      battery: 100,
+      thermal: 0,
+      viewers: pc.watching,
+      mode: pc.cameraRunning ? "streaming" : "idle",
+    };
+  }
   const paused = device.state === "paused";
   const masked = device.state === "masked" || Boolean(device.masked);
   const ok = device.state === "online" || device.state === "paused" || device.state === "masked";
@@ -254,18 +276,84 @@ function StateRibbon({ state, quality }: { state: ConnectionState; quality: Conn
   );
 }
 
+export interface PcCameraIntegration {
+  node: PcCameraNodeStatus | null;
+  camera: PcCameraStatus | null;
+  onOpen?: () => void;
+}
+
 export interface ConnectionMonitorPageProps {
   devices: Device[];
   events: SecurityEvent[];
   logStore: ConnectionLogStore;
+  pcCamera?: PcCameraIntegration;
   onOpenEventCenter?: () => void;
   onRetry?: (device: Device) => void;
   onAudit?: (action: string, detail: string) => void;
 }
 
 /** 三期 PC 端连接监控：连接总览 / 连接监控 / 日志中心 + 设备详情抽屉。 */
-export function ConnectionMonitorPage({ devices, events, logStore, onOpenEventCenter, onRetry, onAudit }: ConnectionMonitorPageProps) {
-  const managed = useMemo(() => devices.filter((device) => !device.sample), [devices]);
+export function ConnectionMonitorPage({ devices, events, logStore, pcCamera, onOpenEventCenter, onRetry, onAudit }: ConnectionMonitorPageProps) {
+  const pcCameraDevice = useMemo<Device | null>(() => {
+    if (!pcCamera) return null;
+    const node = pcCamera.node;
+    const cam = pcCamera.camera;
+    const nodeRunning = Boolean(node?.nodeRunning);
+    const cameraRunning = Boolean(cam?.running);
+    const paused = Boolean(cam?.paused ?? node?.paused);
+    const masked = Boolean(cam?.masked ?? node?.masked);
+    const state: Device["state"] = !nodeRunning
+      ? "offline"
+      : paused
+        ? "paused"
+        : masked
+          ? "masked"
+          : cameraRunning
+            ? "online"
+            : "offline";
+    return {
+      id: -9001,
+      name: "本机 · PC 摄像头",
+      host: node?.localIp || "127.0.0.1",
+      port: node?.httpsPort ?? 8443,
+      role: "Owner",
+      state,
+      securityMode: "https-pinned",
+      resolution: cam ? `${cam.width}×${cam.height}` : "—",
+      fps: cam?.actualFps ?? 10,
+      latency: nodeRunning ? "5 ms" : "—",
+      stream: "auto",
+      scene: "room",
+      authorizedCount: node?.grants ?? 0,
+      fingerprint: node?.tlsFingerprint ?? "",
+      fingerprintVerified: true,
+      real: true,
+      frameCached: false,
+      deviceMode: cameraRunning ? "streaming" : "idle",
+      stoppedReason: !nodeRunning ? "node_stopped" : cameraRunning ? "none" : "camera_unavailable",
+      thermal: 0,
+      battery: 100,
+      frameSource: "stream",
+      streamFps: cam?.actualFps ?? 10,
+      pcCamera: {
+        nodeRunning,
+        cameraRunning,
+        paused,
+        masked,
+        watching: node?.watching ?? 0,
+        maxViewers: node?.maxViewers ?? 5,
+        bitrateKbps: cam?.bitrateKbps ?? 0,
+        actualFps: cam?.actualFps ?? 0,
+        mdnsName: node?.mdnsName ?? "",
+        httpPort: node?.httpPort ?? 8081,
+        httpsPort: node?.httpsPort ?? 8443,
+      },
+    };
+  }, [pcCamera]);
+  const managed = useMemo(
+    () => [...devices.filter((device) => !device.sample), ...(pcCameraDevice ? [pcCameraDevice] : [])],
+    [devices, pcCameraDevice],
+  );
   const trackersRef = useRef<Map<number, ConnectionProbeTracker>>(new Map());
   const lastSampleAtRef = useRef<Map<number, number>>(new Map());
   const notifierRef = useRef<LocalAlertNotifier | null>(null);
@@ -290,8 +378,32 @@ export function ConnectionMonitorPage({ devices, events, logStore, onOpenEventCe
   const searchRef = useRef<HTMLInputElement | null>(null);
   const triggerRef = useRef<HTMLElement | null>(null);
   const logListRef = useRef<HTMLDivElement | null>(null);
+  const prevPcStateRef = useRef<{ node: boolean; camera: boolean; paused: boolean; masked: boolean; watching: number } | null>(null);
 
   useEffect(() => logStore.subscribe(() => setLogsVersion((value) => value + 1)), [logStore]);
+
+  useEffect(() => {
+    if (!pcCamera) return;
+    const nodeRunning = Boolean(pcCamera.node?.nodeRunning);
+    const cameraRunning = Boolean(pcCamera.camera?.running);
+    const paused = Boolean(pcCamera.camera?.paused ?? pcCamera.node?.paused);
+    const masked = Boolean(pcCamera.camera?.masked ?? pcCamera.node?.masked);
+    const watching = pcCamera.node?.watching ?? 0;
+    const prev = prevPcStateRef.current;
+    prevPcStateRef.current = { node: nodeRunning, camera: cameraRunning, paused, masked, watching };
+    if (!prev) return;
+    const add = (level: "INFO" | "WARN", code: string, message: string) =>
+      logStore.add(makeLog("-9001", level, "CAMERA", code, message));
+    if (prev.node !== nodeRunning) {
+      add("INFO", nodeRunning ? "E_CAM_NODE_STARTED" : "E_CAM_NODE_STOPPED", nodeRunning ? "PC 摄像头节点已启动" : "PC 摄像头节点已停止");
+    }
+    if (prev.camera !== cameraRunning) {
+      add("INFO", cameraRunning ? "E_CAM_STARTED" : "E_CAM_STOPPED", cameraRunning ? "本机摄像头已开启" : "本机摄像头已关闭");
+    }
+    if (prev.paused !== paused) add("INFO", paused ? "E_CAM_PAUSED" : "E_CAM_RESUMED", paused ? "本机采集已暂停" : "本机采集已恢复");
+    if (prev.masked !== masked) add("INFO", masked ? "E_CAM_MASK_ON" : "E_CAM_MASK_OFF", masked ? "隐私遮罩已开启" : "隐私遮罩已解除");
+    if (prev.watching !== watching) add("INFO", "E_CAM_VIEWERS", `观看端数量变化：${prev.watching} → ${watching}`);
+  }, [pcCamera, logStore]);
 
   useEffect(() => {
     if (!hasTauriMonitorRuntime()) return undefined;
@@ -554,7 +666,7 @@ export function ConnectionMonitorPage({ devices, events, logStore, onOpenEventCe
                   <header>
                     <div>
                       <h3>{device.name}</h3>
-                      <span className="pcm-meta">{device.real ? "局域网设备" : "演示设备"} · {device.role}</span>
+                      <span className="pcm-meta">{device.pcCamera ? "本机节点" : device.real ? "局域网设备" : "演示设备"} · {device.role}</span>
                     </div>
                     <StatusPill state={tracker.status.state} quality={tracker.status.quality} />
                   </header>
@@ -832,6 +944,9 @@ export function ConnectionMonitorPage({ devices, events, logStore, onOpenEventCe
             <footer className="pcm-drawer-footer">
               <button type="button" className="btn secondary" onClick={() => retry(drawerDevice, drawerTracker)}><RefreshCw size={14} /> 立即重试</button>
               <button type="button" className="btn secondary" onClick={() => copyText(`${drawerDevice.host}:${drawerDevice.port}`, "设备地址")}>复制地址</button>
+              {drawerDevice.pcCamera && pcCamera?.onOpen && (
+                <button type="button" className="btn secondary" onClick={() => { closeDrawer(); pcCamera.onOpen?.(); }}>打开 PC 摄像头</button>
+              )}
               <button type="button" className="btn primary" onClick={() => exportDiagnostic(drawerDevice, drawerTracker)}><Download size={14} /> 导出诊断包</button>
             </footer>
           </aside>

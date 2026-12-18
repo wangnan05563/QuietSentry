@@ -15,6 +15,7 @@ export const ACTION_COPY = {
   productBounds: { label: "产品边界", description: "查看平台范围、角色权限与路线图" },
   navMonitor: { label: "监控工作台", description: "四路实时画面、快照与设备状态" },
   navConnections: { label: "连接监控", description: "连接健康总览、链路曲线、日志与诊断包" },
+  navCamera: { label: "PC 摄像头", description: "本机摄像头预览、节点服务、配对与远程观看" },
   navAi: { label: "AI 值守", description: "场景、对话与实时判断叠层" },
   navEvents: { label: "事件中心", description: "筛选、回看、锁定与导出事件" },
   navDevices: { label: "设备管理", description: "配对、授权、诊断与移除本机记录" },

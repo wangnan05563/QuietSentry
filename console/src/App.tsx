@@ -92,6 +92,7 @@ import {
   Activity,
   ArrowLeft,
   Ban,
+  Camera,
   Bell,
   Check,
   CircleDot,
@@ -125,7 +126,9 @@ import { EventsPage } from "./pages/EventsPage";
 import { assertNoPlaintextSecrets, toPersistedDeviceRecord } from "./monitor/secretStorageGuard";
 import { MonitorPage, type MonitorLayout } from "./pages/MonitorPage";
 import { ConnectionMonitorPage } from "./pages/ConnectionMonitorPage";
+import { PcCameraPage } from "./pages/PcCameraPage";
 import { ConnectionLogStore } from "./pcMonitor";
+import { getPcCameraNodeStatus, getPcCameraStatus, hasTauriCameraRuntime, type PcCameraNodeStatus, type PcCameraStatus } from "./monitor/pcCamera";
 import { syncMonitorDevices } from "./monitor/runtime";
 import { SettingsPage } from "./pages/SettingsPage";
 import { ACTION_COPY } from "./ui/actions";
@@ -205,10 +208,10 @@ function saveRealDevices(devices: Device[]) {
   }
 }
 
-type View = "monitor" | "connections" | "ai" | "events" | "devices" | "settings" | "update";
+type View = "monitor" | "connections" | "camera" | "ai" | "events" | "devices" | "settings" | "update";
 
 /** 全部合法视图，用于 hash 深链校验。 */
-const VALID_VIEWS: readonly View[] = ["monitor", "connections", "ai", "events", "devices", "settings", "update"];
+const VALID_VIEWS: readonly View[] = ["monitor", "connections", "camera", "ai", "events", "devices", "settings", "update"];
 
 /** 从 URL hash 读取初始视图（如 #events），非法值回退监控页。 */
 export function readViewFromHash(hash: string = window.location.hash): View {
@@ -230,6 +233,7 @@ type ModalState =
 const viewTitles: Record<View, string> = {
   monitor: "监控工作台",
   connections: "连接监控",
+  camera: "PC 摄像头",
   ai: "AI 值守",
   events: "事件中心",
   devices: "设备管理",
@@ -273,6 +277,8 @@ export default function App() {
   }, [railOpen]);
   const [legalStatus, setLegalStatus] = useState<LegalStatus>(() => readLegalStatus());
   const [devices, setDevices] = useState<Device[]>(() => [...initialDevices, ...loadSavedRealDevices()]);
+  const [pcCameraNode, setPcCameraNode] = useState<PcCameraNodeStatus | null>(null);
+  const [pcCameraState, setPcCameraState] = useState<PcCameraStatus | null>(null);
   const [events, setEvents] = useState<SecurityEvent[]>(initialEvents);
   const [mode, setMode] = useState<"live" | "cached">("live");
   const [layout, setLayout] = useState<MonitorLayout>("grid");
@@ -685,6 +691,26 @@ export default function App() {
     return syncMonitorDevices(devicesRef.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [realDeviceKey]);
+
+  useEffect(() => {
+    if (!hasTauriCameraRuntime()) return undefined;
+    let cancelled = false;
+    const tick = () => {
+      void Promise.all([getPcCameraNodeStatus(), getPcCameraStatus()])
+        .then(([node, camera]) => {
+          if (cancelled) return;
+          setPcCameraNode(node);
+          setPcCameraState(camera);
+        })
+        .catch(() => undefined);
+    };
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, []);
 
   const devicesRef = useRef(devices);
   devicesRef.current = devices;
@@ -1710,11 +1736,15 @@ export default function App() {
               }}
             />
           )}
+          {view === "camera" && (
+            <PcCameraPage logStore={connectionLogStore} onAudit={pushAudit} onToast={showToast} />
+          )}
           {view === "connections" && (
             <ConnectionMonitorPage
               devices={devices}
               events={events}
               logStore={connectionLogStore}
+              pcCamera={{ node: pcCameraNode, camera: pcCameraState, onOpen: () => navigate("camera") }}
               onOpenEventCenter={() => navigate("events")}
               onAudit={(action, detail) => pushAudit(action, "成功", detail)}
             />
@@ -1814,6 +1844,23 @@ export default function App() {
                     eventCount: events.length,
                     auditCount: audit.length,
                     recentErrors,
+                    pcCamera: pcCameraNode
+                      ? {
+                          nodeRunning: pcCameraNode.nodeRunning,
+                          cameraOn: pcCameraNode.cameraOn || Boolean(pcCameraState?.running),
+                          paused: pcCameraNode.paused,
+                          masked: pcCameraNode.masked,
+                          mdnsName: pcCameraNode.mdnsName,
+                          httpPort: pcCameraNode.httpPort,
+                          httpsPort: pcCameraNode.httpsPort,
+                          watching: pcCameraNode.watching,
+                          maxViewers: pcCameraNode.maxViewers,
+                          grants: pcCameraNode.grants,
+                          identityFingerprint: pcCameraNode.identityFingerprint,
+                          tlsFingerprint: pcCameraNode.tlsFingerprint,
+                          lastError: pcCameraNode.lastError,
+                        }
+                      : null,
                   }),
                 );
                 pushAudit("生成脱敏诊断包");
@@ -2013,6 +2060,7 @@ function Sidebar({
       <nav className="nav" aria-label="工作区页面">
         <NavButton icon={Monitor} label={ACTION_COPY.navMonitor.label} description={ACTION_COPY.navMonitor.description} count={deviceCount} active={view === "monitor"} onClick={() => go("monitor")} />
         <NavButton icon={Activity} label={ACTION_COPY.navConnections.label} description={ACTION_COPY.navConnections.description} active={view === "connections"} onClick={() => go("connections")} />
+        <NavButton icon={Camera} label={ACTION_COPY.navCamera.label} description={ACTION_COPY.navCamera.description} active={view === "camera"} onClick={() => go("camera")} />
         <NavButton icon={Sparkles} label={ACTION_COPY.navAi.label} description={ACTION_COPY.navAi.description} active={view === "ai"} onClick={() => go("ai")} />
         <NavButton icon={Clock} label={ACTION_COPY.navEvents.label} description={ACTION_COPY.navEvents.description} count={unreadCount} active={view === "events"} onClick={() => go("events")} />
         <NavButton icon={Smartphone} label={ACTION_COPY.navDevices.label} description={ACTION_COPY.navDevices.description} count={deviceCount} active={view === "devices"} onClick={() => go("devices")} />

@@ -49,6 +49,20 @@ export interface Device {
   streamState?: "connecting" | "streaming" | "reconnecting" | "failed" | "stopped";
   streamFps?: number;
   streamReason?: string;
+  /** 本机 PC 摄像头节点摘要（第 5 台「本机 · PC 摄像头」卡片）。 */
+  pcCamera?: {
+    nodeRunning: boolean;
+    cameraRunning: boolean;
+    paused: boolean;
+    masked: boolean;
+    watching: number;
+    maxViewers: number;
+    bitrateKbps: number;
+    actualFps: number;
+    mdnsName: string;
+    httpPort: number;
+    httpsPort: number;
+  };
 }
 
 export type EventType = "person" | "motion" | "sound";

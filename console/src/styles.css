@@ -2242,3 +2242,71 @@ a {
 @media (prefers-reduced-motion: reduce) {
   .pcm-card, .pcm-log-row.fresh { transition: none; animation: none; }
 }
+
+/* ===== PC 摄像头视图（PRD 16 §7 PCM-FR-18~22） ===== */
+.pcc { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.pcc-grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 16px; align-items: start; min-width: 0; }
+.pcc-grid-second { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.pcc .panel { min-width: 0; }
+.pcc .hint { color: var(--muted); font-size: 12px; line-height: 1.5; }
+.pcc-banner { display: flex; align-items: center; gap: 8px; padding: 12px 14px; color: var(--warn); }
+.pcc-badges { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.pcc-stage-panel, .pcc-node-panel { display: flex; flex-direction: column; gap: 12px; }
+.pcc-stage { position: relative; width: 100%; aspect-ratio: 16 / 9; min-height: 220px; max-height: 58vh; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: #050909; display: flex; align-items: center; justify-content: center; }
+.pcc-preview { width: 100%; height: 100%; object-fit: contain; display: block; }
+.pcc-blank { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: var(--muted); text-align: center; padding: 24px; }
+.pcc-blank strong { color: var(--text); font-size: 15px; }
+.pcc-mask { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 8px; background: rgba(4, 8, 8, .9); color: var(--text); font-weight: 600; letter-spacing: .04em; }
+.pcc-overlay { position: absolute; left: 12px; right: 12px; display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; color: #d6e2df; font-size: 12px; font-variant-numeric: tabular-nums; text-shadow: 0 1px 3px rgba(0, 0, 0, .85); pointer-events: none; }
+.pcc-overlay-top { top: 10px; }
+.pcc-overlay-bottom { bottom: 10px; justify-content: center; color: var(--muted); }
+.pcc-alert { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid rgba(255, 107, 107, .45); border-radius: 10px; background: rgba(255, 107, 107, .08); }
+.pcc-alert > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pcc-alert strong { color: var(--danger); font-size: 12px; }
+.pcc-alert span { color: var(--text); font-size: 13px; overflow-wrap: anywhere; }
+.pcc-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.pcc-controls .btn { display: inline-flex; align-items: center; gap: 6px; }
+.pcc-device-select { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); min-width: 0; }
+.pcc-device-select select { max-width: 220px; min-width: 0; }
+.pcc-zoom { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); flex: 1 1 220px; min-width: 180px; }
+.pcc-zoom label { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.pcc-zoom strong { color: var(--accent); }
+.pcc-zoom input[type="range"] { flex: 1 1 100px; min-width: 80px; }
+.pcc-meta-grid, .pcc-node-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 14px; margin: 0; }
+.pcc-meta-grid > div, .pcc-node-grid > div { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.pcc-meta-grid dt, .pcc-node-grid dt { color: var(--muted); font-size: 11px; }
+.pcc-meta-grid dd, .pcc-node-grid dd { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
+.pcc-node-grid .pcc-span-2 { grid-column: 1 / -1; }
+.pcc-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+.pcc-pair-row { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: rgba(255, 255, 255, .015); }
+.pcc-pair-row > div:first-child { display: flex; flex-direction: column; gap: 4px; min-width: 160px; }
+.pcc-pair-code { font-size: 28px; font-weight: 700; letter-spacing: .16em; color: var(--accent); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pcc-warn-text { color: var(--warn); }
+.pcc-qr { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px; border-radius: 8px; background: #fff; }
+.pcc-qr canvas { display: block; width: 132px; height: 132px; }
+.pcc-qr .hint { color: #333; }
+.pcc-qr-payload { display: block; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 11px; color: var(--muted); overflow-wrap: anywhere; white-space: normal; }
+.pcc-node-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.pcc-node-actions .btn { display: inline-flex; align-items: center; gap: 6px; }
+.pcc-viewer-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.pcc-viewer-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
+.pcc-viewer-list li > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pcc-viewer-list strong { font-size: 13px; }
+.pcc-empty { margin: 0; padding: 18px; text-align: center; color: var(--muted); border: 1px dashed var(--line); border-radius: 10px; }
+.pcc-log-mini { margin-top: 12px; display: flex; flex-direction: column; gap: 4px; max-height: 180px; overflow: auto; font-size: 12px; }
+.pcc-log-mini > div { display: grid; grid-template-columns: 64px 44px 150px minmax(0, 1fr); gap: 6px; color: var(--muted); }
+.pcc-log-mini > div span:last-child { color: var(--text); overflow-wrap: anywhere; }
+.pcc-access { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.pcc-access > div { min-width: 0; }
+.pcc-access h3 { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; font-size: 13px; }
+.pcc-access ol { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; color: var(--muted); font-size: 12px; line-height: 1.55; }
+.pcc-security-note { display: flex; align-items: center; gap: 6px; margin: 12px 0 0; }
+.pcc-node-state { display: flex; align-items: center; gap: 6px; margin-top: 10px; font-size: 12px; color: var(--accent); }
+@media (max-width: 1200px) {
+  .pcc-grid, .pcc-grid-second { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 720px) {
+  .pcc-meta-grid, .pcc-node-grid, .pcc-access { grid-template-columns: minmax(0, 1fr); }
+  .pcc-log-mini > div { grid-template-columns: 56px 40px minmax(0, 1fr); }
+  .pcc-log-mini > div span:nth-child(3) { display: none; }
+}

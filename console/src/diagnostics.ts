@@ -12,6 +12,22 @@ export interface DiagnosticDevice {
   real?: boolean;
 }
 
+export interface DiagnosticPcCamera {
+  nodeRunning: boolean;
+  cameraOn: boolean;
+  paused: boolean;
+  masked: boolean;
+  mdnsName: string;
+  httpPort: number;
+  httpsPort: number;
+  watching: number;
+  maxViewers: number;
+  grants: number;
+  identityFingerprint: string;
+  tlsFingerprint: string;
+  lastError: string | null;
+}
+
 export interface DiagnosticInput {
   appVersion: string;
   platform: string;
@@ -24,6 +40,8 @@ export interface DiagnosticInput {
   logs?: string[];
   /** 链路采样样本（不含任何凭据，最多保留最近 DIAG_SAMPLE_LIMIT 条）。 */
   samples?: LinkSample[];
+  /** 本机 PC 摄像头节点摘要（PRD PCM-FR-18~22）。 */
+  pcCamera?: DiagnosticPcCamera | null;
 }
 
 export const DIAG_LOG_LIMIT = 500;
@@ -152,6 +170,18 @@ function buildMarkdown(input: DiagnosticInput, logs: string[], samples: LinkSamp
         )
         .join("\n")
     : "- 无链路采样";
+  const pcCameraLines = input.pcCamera
+    ? [
+        `- 节点：${input.pcCamera.nodeRunning ? "运行中" : "已停止"}`,
+        `- 本机摄像头：${input.pcCamera.cameraOn ? (input.pcCamera.paused ? "已暂停" : input.pcCamera.masked ? "遮罩中" : "采集中") : "未开启"}`,
+        `- 监听：HTTP ${input.pcCamera.httpPort} / HTTPS ${input.pcCamera.httpsPort}`,
+        `- mDNS：${redactText(input.pcCamera.mdnsName)}`,
+        `- 观看：${input.pcCamera.watching}/${input.pcCamera.maxViewers} · 已授权身份 ${input.pcCamera.grants}`,
+        `- 配对身份指纹：${redactText(input.pcCamera.identityFingerprint.slice(0, 17))}`,
+        `- TLS 证书指纹：${redactText(input.pcCamera.tlsFingerprint.slice(0, 17))}`,
+        `- 最近错误：${input.pcCamera.lastError ? redactText(input.pcCamera.lastError) : "无"}`,
+      ]
+    : ["- 未获取到 PC 摄像头节点摘要"];
   return [
     "# QuietSentry Console 脱敏诊断包",
     "",
@@ -163,6 +193,9 @@ function buildMarkdown(input: DiagnosticInput, logs: string[], samples: LinkSamp
     "",
     "## 连接状态",
     deviceLines.length ? deviceLines.join("\n") : "- 暂无设备",
+    "",
+    "## PC 摄像头节点",
+    pcCameraLines.join("\n"),
     "",
     "## 最近错误码",
     errors,
@@ -207,6 +240,23 @@ function buildJson(input: DiagnosticInput, logs: string[], samples: LinkSample[]
         role: redactText(device.role),
       })),
       errors: input.recentErrors.map((code) => redactText(code)),
+      pcCamera: input.pcCamera
+        ? {
+            nodeRunning: input.pcCamera.nodeRunning,
+            cameraOn: input.pcCamera.cameraOn,
+            paused: input.pcCamera.paused,
+            masked: input.pcCamera.masked,
+            mdnsName: redactText(input.pcCamera.mdnsName),
+            httpPort: input.pcCamera.httpPort,
+            httpsPort: input.pcCamera.httpsPort,
+            watching: input.pcCamera.watching,
+            maxViewers: input.pcCamera.maxViewers,
+            grants: input.pcCamera.grants,
+            identityFingerprint: redactText(input.pcCamera.identityFingerprint.slice(0, 17)),
+            tlsFingerprint: redactText(input.pcCamera.tlsFingerprint.slice(0, 17)),
+            lastError: input.pcCamera.lastError ? redactText(input.pcCamera.lastError) : null,
+          }
+        : null,
       logs,
       samples,
       counts: {
