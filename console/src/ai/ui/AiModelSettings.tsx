@@ -27,7 +27,7 @@ function initialForm(models: AiModel[]): CloudForm {
   const cloud = models.find((item) => item.privacy === "cloud");
   return {
     id: cloud?.id ?? "cloud-agnes",
-    baseUrl: cloud?.baseUrl ?? "https://apihub.agnes-ai.com/v1",
+    baseUrl: cloud?.baseUrl ?? "https://apihub.agnes-ai.cn/v1",
     model: cloud?.model ?? "agnes-3.0-flash",
     maxImages: cloud?.capabilities.maxImages ?? 4,
     pricePer1kCny: cloud?.pricePer1kCny ?? 0.002,
@@ -128,7 +128,7 @@ export function AiModelSettings(props: AiModelSettingsProps) {
             className="input"
             value={form.baseUrl}
             onChange={(event) => setForm({ ...form, baseUrl: event.target.value })}
-            placeholder="https://apihub.agnes-ai.com/v1"
+            placeholder="https://apihub.agnes-ai.cn/v1"
             autoComplete="off"
           />
         </label>

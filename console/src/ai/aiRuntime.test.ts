@@ -39,7 +39,7 @@ function scene(): SceneRule {
 const CLOUD_MODEL: AiModel = {
   id: "cloud-agnes",
   kind: "vlm",
-  baseUrl: "https://apihub.agnes-ai.com/v1",
+  baseUrl: "https://apihub.agnes-ai.cn/v1",
   model: "agnes-3.0-flash",
   privacy: "cloud",
   capabilities: { vision: true, tools: false, jsonMode: true, maxImages: 4, contextTokens: 8192 },
@@ -245,7 +245,7 @@ describe("AI 值守运行时", () => {
     machine.enable();
     await waitFor(() => machine.phase === "ready");
     expect(fetchImpl).toHaveBeenCalledWith(
-      "https://apihub.agnes-ai.com/v1/models",
+      "https://apihub.agnes-ai.cn/v1/models",
       expect.objectContaining({ headers: expect.objectContaining({ Authorization: "Bearer sk-test-1234567890abcdef" }) }),
     );
     runtime.submit(event(301));
@@ -413,5 +413,31 @@ describe("AI 值守运行时", () => {
     await waitFor(() => seen?.aborted === true);
     expect(runtime.observations()).toEqual([]);
     expect(machine.phase).not.toBe("degraded");
+  });
+
+  it("链路级失败不丢事件：429 事件放回队首，降级恢复后自动重试入库", async () => {
+    let calls = 0;
+    const review = vi.fn(async () => {
+      calls += 1;
+      if (calls === 1) throw new GatewayError("http", "模型端点返回 429", 429);
+      return reviewOutput({ summary: "恢复后完成复核", labels: ["stranger"], confidence: 0.9, evidence_indices: [0] });
+    });
+    const { machine, runtime } = runtimeWith({ engine: { review } as unknown as ReviewEngineLike });
+    machine.enable();
+    await waitFor(() => machine.phase === "ready");
+    runtime.submit(event(431));
+    await waitFor(() => machine.phase === "degraded");
+    expect(runtime.queueSize()).toBe(1);
+    expect(runtime.observations()).toEqual([]);
+    expect(runtime.audit.list().some((entry) => entry.action === "ai.observe.requeue")).toBe(true);
+
+    // 降级后重新走健康检查 → ready → 自动重试队列里保留的事件
+    machine.enable();
+    await waitFor(() => machine.phase === "ready");
+    await waitFor(() => runtime.observations().length === 1);
+    expect(review).toHaveBeenCalledTimes(2);
+    expect(runtime.observations()[0].eventId).toBe("431");
+    expect(runtime.queueSize()).toBe(0);
+    runtime.dispose();
   });
 });

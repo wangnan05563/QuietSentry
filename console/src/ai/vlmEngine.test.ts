@@ -99,7 +99,7 @@ describe("VLM 引擎", () => {
     const cloud: AiModel = {
       ...model,
       id: "cloud-agnes",
-      baseUrl: "https://apihub.agnes-ai.com/v1",
+      baseUrl: "https://apihub.agnes-ai.cn/v1",
       model: "agnes-3.0-flash",
       privacy: "cloud",
       pricePer1kCny: 0.002,

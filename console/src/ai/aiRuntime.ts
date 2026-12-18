@@ -374,6 +374,7 @@ export class AiRuntime {
         if (this.concurrency() > 1 || model?.privacy === "cloud") this.cloudAllowedOnce = false;
         let healthFailure: string | undefined;
         const contentFailures: string[] = [];
+        const healthFailedEntries: QueuedEvent[] = [];
         let cancelledCount = 0;
         for (const outcome of outcomes) {
           if (outcome.status === "stored" && outcome.observation) {
@@ -389,6 +390,8 @@ export class AiRuntime {
             if (HEALTH_FAIL_REASONS.has(reason)) {
               healthFailure = healthFailure ?? reason;
               this.counters.healthFailed += 1;
+              // 429/超时/断网等链路失败不丢事件：放回队首，等状态机退避恢复后重试。
+              if (outcome.entry) healthFailedEntries.push(outcome.entry);
             } else {
               contentFailures.push(`${outcome.eventId}:${reason}`);
               this.counters.contentSkipped += 1;
@@ -410,6 +413,16 @@ export class AiRuntime {
             action: "ai.observe.skip",
             result: "failed",
             detail: `单条事件不合格（不降级）：${contentFailures.join("，")}`,
+          });
+        }
+        if (healthFailedEntries.length) {
+          this.pipeline.requeueFront(healthFailedEntries);
+          this.audit.append({
+            actor: "system",
+            action: "ai.observe.requeue",
+            result: "blocked",
+            errorCode: healthFailure,
+            detail: `链路失败（${healthFailure}），${healthFailedEntries.length} 条事件已放回队列，降级恢复后重试`,
           });
         }
         if (healthFailure) machine.analysisFail(healthFailure);

@@ -16,7 +16,7 @@ const intervalMs = Number(process.env.SOAK_INTERVAL_MS ?? 120_000);
 const csvPath = process.env.SOAK_CSV ?? fileURLToPath(new URL("../../../docs/evidence/t08567/soak-24h.csv", import.meta.url));
 const stallTimeoutMs = Number(process.env.SOAK_STALL_MS ?? Math.max(90_000, intervalMs * 2));
 // 允许指向本地 mock/网关做离线演练；默认仍是线上 agnes。
-const soakBaseUrl = process.env.SOAK_BASE_URL ?? "https://apihub.agnes-ai.com/v1";
+const soakBaseUrl = process.env.SOAK_BASE_URL ?? "https://apihub.agnes-ai.cn/v1";
 // 模型"恒返回空标签"时入库率仍是 100%，只看失败率会被骗过；这里给一个可配置的质量上限。
 const maxEmptyLabelRate = Number(process.env.SOAK_MAX_EMPTY_LABEL_RATE ?? 0.2);
 

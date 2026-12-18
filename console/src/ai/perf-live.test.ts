@@ -14,7 +14,7 @@ const apiKey = process.env.AGNES_API_KEY ?? "";
 const model: AiModel = {
   id: "cloud-agnes",
   kind: "vlm",
-  baseUrl: "https://apihub.agnes-ai.com/v1",
+  baseUrl: "https://apihub.agnes-ai.cn/v1",
   model: "agnes-3.0-flash",
   privacy: "cloud",
   capabilities: { vision: true, tools: false, jsonMode: true, maxImages: 4, contextTokens: 8192 },
@@ -80,7 +80,7 @@ describe("T08567 真实云 VLM 五路事件性能冒烟", () => {
       scenes: () => scenes,
       apiKey: async () => apiKey,
       autoApproveCloud: true,
-      autoTick: false,
+      autoTick: true,
       onObservation: (observation) => {
         observations.push(observation);
         observedAt.set(observation.eventId, Date.now());
@@ -176,7 +176,7 @@ describe("T08567 真实云 VLM 五路事件性能冒烟", () => {
       apiKey: async () => apiKey,
       autoApproveCloud: true,
       maxConcurrency: 2,
-      autoTick: false,
+      autoTick: true,
       onObservation: (observation) => {
         observations.push(observation);
         observedAt.set(observation.eventId, Date.now());

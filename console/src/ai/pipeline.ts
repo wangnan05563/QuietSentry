@@ -33,6 +33,8 @@ export interface PipelineOutcome {
   reason?: string;
   /** 结果可用但质量可疑（empty_labels / unknown_labels）。 */
   flags?: string[];
+  /** 失败时保留原队列项：链路级失败由运行时放回队首，降级恢复后重试不丢事件。 */
+  entry?: QueuedEvent;
 }
 
 export interface QueuedEvent {
@@ -155,6 +157,16 @@ export class AiPipeline {
     return Promise.all(batch.map((entry) => this.process(entry, signal)));
   }
 
+  /**
+   * 把链路级失败的事件放回队首（保持原顺序）。调用方负责先在状态机降级、
+   * 待健康检查恢复后再由泵重试，避免 429/超时/断网直接丢事件。
+   */
+  requeueFront(entries: QueuedEvent[]): number {
+    if (!entries.length) return 0;
+    this.queue.unshift(...entries);
+    return entries.length;
+  }
+
   /** AI 关闭/隐私暂停时丢弃未开始的任务；调用方已保证不会读取新帧。 */
   discard(reason = "canceled"): number {
     const dropped = this.queue.length;
@@ -264,7 +276,7 @@ export class AiPipeline {
         errorCode: code,
         detail: `${event.eventId}: ${error instanceof Error ? error.message : String(error)}`,
       });
-      return { eventId: event.eventId, status: "failed", reason: code };
+      return { eventId: event.eventId, status: "failed", reason: code, entry };
     }
   }
 }

@@ -13,7 +13,7 @@ const apiKey = process.env.AGNES_API_KEY ?? "";
 const model: AiModel = {
   id: "cloud-agnes",
   kind: "vlm",
-  baseUrl: "https://apihub.agnes-ai.com/v1",
+  baseUrl: "https://apihub.agnes-ai.cn/v1",
   model: "agnes-3.0-flash",
   privacy: "cloud",
   capabilities: { vision: true, tools: false, jsonMode: true, maxImages: 4, contextTokens: 8192 },
@@ -76,7 +76,7 @@ describe("T08605 真实云 VLM（Agnes）", () => {
       requests: calls,
     }));
     expect(calls).toHaveLength(1);
-    expect(calls[0]).toContain("apihub.agnes-ai.com/v1/chat/completions");
+    expect(calls[0]).toContain("apihub.agnes-ai.cn/v1/chat/completions");
     expect(result.modelId).toBe("cloud-agnes");
     const raw = result.raw as { summary?: string; labels?: string[]; confidence?: number };
     expect(raw.summary).toBeTruthy();

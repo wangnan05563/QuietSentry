@@ -15,7 +15,7 @@ const local: AiModel = {
 const cloud: AiModel = {
   id: "cloud-agnes",
   kind: "vlm",
-  baseUrl: "https://apihub.agnes-ai.com/v1",
+  baseUrl: "https://apihub.agnes-ai.cn/v1",
   model: "agnes-3.0-flash",
   privacy: "cloud",
   capabilities: { vision: true, tools: false, jsonMode: true, maxImages: 4, contextTokens: 8192 },
@@ -43,7 +43,7 @@ describe("云模型连通性测试", () => {
       gateway: { fetchImpl },
     });
 
-    expect(calls).toEqual(["https://apihub.agnes-ai.com/v1/chat/completions"]);
+    expect(calls).toEqual(["https://apihub.agnes-ai.cn/v1/chat/completions"]);
     expect(result.modelId).toBe("cloud-agnes");
   });
 });
