@@ -52,3 +52,13 @@ AI-FR-14 是 PRD §7 的 P2 能力：让技术用户把 AI 观察接入 Home Ass
 - 计划条目：`P2-AI-FR-14 只读 API/插件计划`
 - 需求：`AI-FR-14 只读 API / 插件`（P2，todo）
 - 本计划不改变三期 P0 范围；P2 实现启动时再拆实现/联调/验收待办。
+
+---
+
+## 7. 实施记录（T09077，2026-12-18）
+
+- 核心实现：`console/src/ai/localApi.ts` 提供宿主无关的只读请求处理器 `LocalReadonlyApi.handle(request, resources)`：默认关闭、开启二次确认、关闭撤销全部 token；token 只持久化 SHA-256 哈希与 12 位指纹，明文仅生成时返回一次；支持按 id/指纹/一键撤销；每 token 令牌桶 60 次/分钟、突发 10，超限 429 + Retry-After；仅允许回环/RFC1918/链路本地/CGNAT(Tailscale)/私有 IPv6/内网主机名；只接受 GET/HEAD，写操作一律 403；事件/观察/场景/设备均白名单脱敏（剔除 snapshotDataUrl、clipPath、evidenceFrames[].ref、路径与密钥字段）；调用写审计（时间、指纹、方法、路径、状态、耗时、原因）。
+- 设置页：`console/src/ai/ui/AiLocalApiSettings.tsx` 接入 SettingsPage/App，支持开启二次确认、token 一次展示/复制/撤销/一键撤销、调用审计查看与 Home Assistant 文档。
+- 插件适配：`buildWebhookPayload` 输出结构化观察摘要与 `evidence://` 引用，不含本地路径或图片数据。
+- 测试：`console/src/ai/localApi.test.ts` 9 用例覆盖默认关闭/二次确认/关闭失效、token 哈希持久化、局域网校验、401/撤销、只读脱敏、写 403、429 限流、审计范围与 Webhook 脱敏。
+- 边界说明：当前实现为请求处理器与设置页；真实 TCP 监听/端口绑定由桌面宿主运行时适配，尚未在本机 Tauri 进程做端到端抓包验收。

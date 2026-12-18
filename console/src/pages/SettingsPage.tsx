@@ -6,6 +6,8 @@ import type { AiStateMachine } from "../ai/stateMachine";
 import { AiKeySettings } from "../ai/ui/AiKeySettings";
 import { AiAlertSettings } from "../ai/ui/AiAlertSettings";
 import { HomeworkCompanionPanel } from "../ai/ui/HomeworkCompanionPanel";
+import { AiLocalApiSettings } from "../ai/ui/AiLocalApiSettings";
+import type { LocalReadonlyApi } from "../ai/localApi";
 import type { HomeworkCompanionConfig, HomeworkCompanionSnapshot } from "../ai/homeworkCompanion";
 import type { AiAlertPreferences } from "../ai/alerting";
 import type { PrivacySummary } from "../ai/privacyStatus";
@@ -47,6 +49,8 @@ export function SettingsPage({
   onHomeworkPauseToggle,
   onHomeworkManualReminder,
   onHomeworkBreakReminder,
+  localApi,
+  onLocalApiEvent,
 }: {
   prefs: Preferences;
   auditCount: number;
@@ -73,6 +77,8 @@ export function SettingsPage({
   onHomeworkPauseToggle?: (paused: boolean) => void;
   onHomeworkManualReminder?: (text?: string) => void;
   onHomeworkBreakReminder?: () => void;
+  localApi?: LocalReadonlyApi;
+  onLocalApiEvent?: (action: string, detail: string) => void;
 }) {
   const quotaStatus = evaluateCacheQuota(prefs.cacheUsedGb, prefs.cacheQuotaGb, prefs.protectedGb ?? 0);
   const [perf, setPerf] = useState(() => buildPerformanceReport());
@@ -187,6 +193,7 @@ export function SettingsPage({
             onBreakReminder={onHomeworkBreakReminder}
           />
         )}
+        <AiLocalApiSettings api={localApi} onEvent={onLocalApiEvent} />
         <AiKeySettings />
         <section className="panel settings-card" aria-labelledby="diagnosticsTitle">
           <h2 id="diagnosticsTitle">诊断与审计</h2>

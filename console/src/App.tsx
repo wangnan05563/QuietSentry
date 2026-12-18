@@ -8,6 +8,7 @@ import type { CloudConsentInfo } from "./ai/aiRuntime";
 import { describeActiveModel, loadModels } from "./ai/modelConfig";
 import { describePrivacyMode } from "./ai/privacyStatus";
 import { loadBudgetConfig } from "./ai/budget";
+import { LocalReadonlyApi } from "./ai/localApi";
 import {
   HomeworkCompanion,
   isHomeworkScene,
@@ -469,6 +470,11 @@ export default function App() {
   }, [aiRuntime]);
 
   // 作业陪伴统计与提醒（T09075）：只处理作业场景观察，统计在座/离桌；不识别内容、不录音。
+  const [localApi] = useState(() => new LocalReadonlyApi({ storage: defaultAiStorage() }));
+  const handleLocalApiEvent = useCallback(
+    (action: string, detail: string) => pushAudit(action, "成功", detail),
+    [pushAudit],
+  );
   const [homeworkCompanion] = useState(() => new HomeworkCompanion({ storage: defaultAiStorage() }));
   const [homeworkSnapshot, setHomeworkSnapshot] = useState<HomeworkCompanionSnapshot>(() =>
     homeworkCompanion.snapshot(),
@@ -1751,6 +1757,8 @@ export default function App() {
               onHomeworkPauseToggle={toggleHomeworkPause}
               onHomeworkManualReminder={remindHomework}
               onHomeworkBreakReminder={breakHomeworkReminder}
+              localApi={localApi}
+              onLocalApiEvent={handleLocalApiEvent}
               onQuota={(value) => setPrefs((current) => ({ ...current, cacheQuotaGb: normalizeQuota(value) }))}
               onClearCache={() => {
                 setPrefs((current) => ({ ...current, cacheUsedGb: 1.2 }));
