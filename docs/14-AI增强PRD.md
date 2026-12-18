@@ -726,6 +726,9 @@ AI 场景页 → 新建场景
     "negative_examples": ["玩偶", "被子隆起", "成人抱娃经过"],
     "output_schema": "ai_observation_v1"
   },
+
+> **Schema 统一说明（T09071）**：VLM 实际输出统一为 `ai_observation_v2`，字段固定为 `subject`（主体）、`action`（动作）、`risk`（`info|watch|urgent`）、`summary`（一句话摘要）、`labels`（场景允许标签，用于按 `severity_map` 映射严重级别）、`confidence`（0..1）、`evidence`（证据帧序号数组）、`uncertain_reason`（不确定原因，清晰时为空字符串）、`boxes`（归一化框，可选）。
+> 兼容映射：`evidence` ↔ 旧 `evidence_indices`；`labels` 保留用于场景规则决策，模型 `risk` 只记录不越权升级告警；`uncertain_reason` 非空或 `confidence < uncertain_below` 均落为 `uncertain` 且 `severity=info`；旧的 `ai_observation_v1` 响应仍被校验器接受，并标记 `schemaVersion=ai_observation_v1`。
   "decision": {
     "alert_when": ["baby_awake", "baby_out_of_crib"],
     "uncertain_below": 0.60,

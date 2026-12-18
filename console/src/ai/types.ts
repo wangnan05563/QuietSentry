@@ -84,7 +84,7 @@ export interface SceneGate {
 export interface SceneVerify {
   instruction: string;
   negativeExamples: string[];
-  outputSchema: "ai_observation_v1";
+  outputSchema: "ai_observation_v1" | "ai_observation_v2";
 }
 
 export interface SceneDecision {
@@ -167,6 +167,13 @@ export interface Observation {
   sceneVersion: number;
   modelId: string;
   summary: string;
+  /** 统一 VLM Schema v2（与 PRD 对齐）：主体 / 动作 / 模型风险 / 不确定原因。 */
+  subject?: string;
+  action?: string;
+  risk?: Severity;
+  uncertainReason?: string;
+  /** 输出 schema 版本；旧观察/旧模型响应可能缺省按 v1 处理。 */
+  schemaVersion?: "ai_observation_v1" | "ai_observation_v2";
   labels: string[];
   confidence: number;
   severity: Severity;

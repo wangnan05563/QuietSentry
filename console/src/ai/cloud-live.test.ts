@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { ModelGateway } from "./modelGateway";
 import { VlmEngine } from "./vlmEngine";
+import { validateObservation } from "./resultValidator";
 import type { AiEvent, AiModel, EvidenceFrame, SceneRule } from "./types";
 
 const imagePath = fileURLToPath(new URL("../../../docs/evidence/t08603/device-camera-frame-2026-12-08.jpg", import.meta.url));
@@ -30,7 +31,7 @@ const scene: SceneRule = {
   version: 1,
   trigger: { events: ["motion"], schedule: [] },
   gate: { objects: ["person"], zones: ["door"], zoneGrid: [0, 0], minConfidence: 0.4, maxFrames: 2 },
-  verify: { instruction: "判断门口是否出现陌生人", negativeExamples: ["快递", "影子"], outputSchema: "ai_observation_v1" },
+  verify: { instruction: "判断门口是否出现陌生人", negativeExamples: ["快递", "影子"], outputSchema: "ai_observation_v2" },
   decision: { alertWhen: ["stranger"], uncertainBelow: 0.6, cooldownSec: 300, severityMap: { stranger: "urgent" } },
   actions: [{ type: "notification", severity: "watch" }],
   privacy: { modelPolicy: "cloud_allowed", faceBlur: false, retainDays: 7, audio: false },
@@ -78,9 +79,38 @@ describe("T08605 真实云 VLM（Agnes）", () => {
     expect(calls).toHaveLength(1);
     expect(calls[0]).toContain("apihub.agnes-ai.cn/v1/chat/completions");
     expect(result.modelId).toBe("cloud-agnes");
-    const raw = result.raw as { summary?: string; labels?: string[]; confidence?: number };
+    const raw = result.raw as {
+      subject?: unknown;
+      action?: unknown;
+      risk?: unknown;
+      summary?: string;
+      labels?: string[];
+      confidence?: number;
+      evidence?: unknown;
+      uncertain_reason?: unknown;
+    };
     expect(raw.summary).toBeTruthy();
     expect(Array.isArray(raw.labels)).toBe(true);
     expect(raw.confidence).toBeGreaterThan(0);
+    // 统一 Schema v2：真实云响应必须带 PRD 字段
+    expect(typeof raw.subject).toBe("string");
+    expect(typeof raw.action).toBe("string");
+    expect(["info", "watch", "urgent"]).toContain(raw.risk);
+    expect(Array.isArray(raw.evidence)).toBe(true);
+    expect(typeof raw.uncertain_reason).toBe("string");
+    // 真实响应能通过安全校验器
+    const validated = validateObservation({
+      raw: result.raw,
+      eventId: event.eventId,
+      scene,
+      modelId: result.modelId,
+      frames,
+      latencyMs: result.latencyMs,
+      costCny: result.costCny,
+    });
+    expect(validated.ok).toBe(true);
+    expect(validated.observation?.schemaVersion).toBe("ai_observation_v2");
+    expect(validated.observation?.subject).toBeTruthy();
+    expect(validated.observation?.action).toBeTruthy();
   }, 90000);
 });

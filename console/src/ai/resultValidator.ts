@@ -21,6 +21,10 @@ export interface ValidateResult {
 
 const MAX_SUMMARY = 200;
 const MAX_LABELS = 6;
+const MAX_SUBJECT = 40;
+const MAX_ACTION = 80;
+const MAX_UNCERTAIN_REASON = 120;
+const RISK_ORDER: Severity[] = ["info", "watch", "urgent"];
 
 /** 越界断言：身份、医疗、法律结论一律拒绝（PRD §8.4）。 */
 const FORBIDDEN_PATTERNS: Array<{ pattern: RegExp; reason: string }> = [
@@ -108,6 +112,34 @@ export function validateObservation(input: ValidateInput): ValidateResult {
   let uncertain = confidence < input.scene.decision.uncertainBelow;
   const flags: string[] = [];
 
+  // 统一 Schema v2 字段：subject / action / risk / uncertain_reason（长度/枚举边界校验）。
+  if (record.subject !== undefined && (typeof record.subject !== "string" || record.subject.trim().length > MAX_SUBJECT)) {
+    return { ok: false, reason: `subject 长度需在 0–${MAX_SUBJECT} 字` };
+  }
+  if (record.action !== undefined && (typeof record.action !== "string" || record.action.trim().length > MAX_ACTION)) {
+    return { ok: false, reason: `action 长度需在 0–${MAX_ACTION} 字` };
+  }
+  let risk: Severity | undefined;
+  if (record.risk !== undefined) {
+    if (typeof record.risk !== "string" || !RISK_ORDER.includes(record.risk as Severity)) {
+      return { ok: false, reason: "risk 必须是 info/watch/urgent" };
+    }
+    risk = record.risk as Severity;
+  }
+  if (
+    record.uncertain_reason !== undefined &&
+    (typeof record.uncertain_reason !== "string" || record.uncertain_reason.trim().length > MAX_UNCERTAIN_REASON)
+  ) {
+    return { ok: false, reason: `uncertain_reason 长度需在 0–${MAX_UNCERTAIN_REASON} 字` };
+  }
+  const uncertainReasonRaw = typeof record.uncertain_reason === "string" ? record.uncertain_reason.trim() : "";
+  if (uncertainReasonRaw && confidence >= input.scene.decision.uncertainBelow) {
+    // 模型显式标注不确定原因时，同样按不确定处理（安全侧：不告警）。
+    uncertain = true;
+  }
+  const subject = typeof record.subject === "string" ? record.subject.trim() : undefined;
+  const action = typeof record.action === "string" ? record.action.trim() : undefined;
+
   const labelsRaw = record.labels;
   if (!Array.isArray(labelsRaw)) return { ok: false, reason: "labels 必须是数组" };
   // 模型看不清目标时会返回 []，但置信度未必同步降到阈值以下。无标签就无法告警，
@@ -130,7 +162,9 @@ export function validateObservation(input: ValidateInput): ValidateResult {
     if (unknown.length === uniqueLabels.length) uncertain = true;
   }
 
-  const evidence = record.evidence_indices;
+  // 统一 Schema 使用 evidence；旧 v1 响应使用 evidence_indices，二者都接受。
+  const usesV2Evidence = Object.prototype.hasOwnProperty.call(record, "evidence");
+  const evidence = usesV2Evidence ? record.evidence : record.evidence_indices;
   if (!Array.isArray(evidence) || !evidence.length) return { ok: false, reason: "缺少证据帧" };
   const frameIndexSet = new Set(input.frames.map((frame) => frame.index));
   for (const index of evidence) {
@@ -143,12 +177,14 @@ export function validateObservation(input: ValidateInput): ValidateResult {
   if (!boxesResult.ok) return { ok: false, reason: boxesResult.reason };
   const boxes = boxesResult.boxes;
 
-  const text = [summary, ...uniqueLabels].join(" ");
+  const text = [summary, subject ?? "", action ?? "", uncertainReasonRaw, ...uniqueLabels].join(" ");
   for (const rule of FORBIDDEN_PATTERNS) {
     if (rule.pattern.test(text)) return { ok: false, reason: rule.reason };
   }
 
-  const severity = uncertain ? "info" : severityFor(uniqueLabels, input.scene);
+  const mappedSeverity = severityFor(uniqueLabels, input.scene);
+  // 严重级别仍由场景 severity_map 决定；模型的 risk 仅作为结构化字段记录，不越权升级告警。
+  const severity: Severity = uncertain ? "info" : mappedSeverity;
   const now = input.now ?? Date.now();
   const observation: Observation = {
     id: `obs-${input.eventId}-v${input.scene.version}`,
@@ -157,6 +193,13 @@ export function validateObservation(input: ValidateInput): ValidateResult {
     sceneVersion: input.scene.version,
     modelId: input.modelId,
     summary,
+    subject,
+    action,
+    risk,
+    uncertainReason: uncertain ? uncertainReasonRaw || "低置信度或证据不足" : undefined,
+    schemaVersion: usesV2Evidence || subject !== undefined || action !== undefined || risk !== undefined
+      ? "ai_observation_v2"
+      : "ai_observation_v1",
     labels: uniqueLabels,
     confidence,
     severity,
