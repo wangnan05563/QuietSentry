@@ -91,6 +91,8 @@ export interface SceneDecision {
   alertWhen: string[];
   uncertainBelow: number;
   cooldownSec: number;
+  /** 可选时长模板（如门口徘徊）：需要持续出现的秒数。 */
+  dwellSec?: number;
   severityMap: Record<string, Severity>;
 }
 

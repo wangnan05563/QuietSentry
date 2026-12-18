@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type MouseEvent } from "react";
-import { CalendarPlus, FlaskConical, History, Save, Shapes, Trash2, Undo2, WandSparkles } from "lucide-react";
+import { CalendarPlus, FlaskConical, History, Pause, Save, Shapes, Trash2, Undo2, WandSparkles } from "lucide-react";
 import { IconButton } from "../../ui/IconButton";
 import type { AiEvent, PrivacyPolicy, ScenePolygon, ScenePolygonPoint, SceneRule, Severity } from "../types";
 import {
@@ -11,7 +11,12 @@ import {
 import { listSceneVersions, rollbackScene } from "../sceneStore";
 import { dryRunScene } from "../dryRun";
 import type { DryRunResult } from "../dryRun";
-import { SCENE_TEMPLATES, buildSceneTemplate, type SceneTemplateId } from "../sceneTemplates";
+import {
+  SCENE_TEMPLATES,
+  buildSceneTemplate,
+  capabilityBoundaryForScene,
+  type SceneTemplateId,
+} from "../sceneTemplates";
 
 export interface SceneEditorProps {
   devices: Array<{ id: string; name: string }>;
@@ -225,6 +230,11 @@ export function SceneEditor({ devices, scene, scenes = [], events = [], onSelect
           </button>
         ))}
       </div>
+      {draft?.template && (
+        <p className="notice ai-capability-boundary" role="note">
+          能力边界：{capabilityBoundaryForScene(draft)}
+        </p>
+      )}
 
       <label className="ai-field">
         <span>你想让 AI 关注什么？</span>
@@ -565,6 +575,25 @@ export function SceneEditor({ devices, scene, scenes = [], events = [], onSelect
                 }
               />
             </label>
+            {draft.decision.dwellSec !== undefined && (
+              <label className="ai-field ai-field-inline">
+                <span>徘徊时长（30–600 秒）</span>
+                <input
+                  type="number"
+                  min={30}
+                  max={600}
+                  value={draft.decision.dwellSec}
+                  onChange={(event) =>
+                    patch({
+                      decision: {
+                        ...draft.decision,
+                        dwellSec: Math.min(600, Math.max(30, Number(event.target.value) || 30)),
+                      },
+                    })
+                  }
+                />
+              </label>
+            )}
             <label className="ai-field ai-field-inline">
               <span>保留（天）</span>
               <input
@@ -704,6 +733,20 @@ export function SceneEditor({ devices, scene, scenes = [], events = [], onSelect
               description="用最近事件验证命中数与预计告警，不改动场景"
               onClick={runDry}
             />
+            {draft.enabled && (
+              <IconButton
+                icon={Pause}
+                label="暂停此场景"
+                description="暂停后不再采集和触发该场景，可随时重新启用"
+                onClick={() => {
+                  const next = { ...draft, enabled: false, updatedAt: Date.now() };
+                  onSave(next);
+                  setDraft(next);
+                  setSaved(false);
+                  setDry(null);
+                }}
+              />
+            )}
             <IconButton
               icon={Save}
               label="保存并启用"
