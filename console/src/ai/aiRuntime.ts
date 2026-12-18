@@ -4,6 +4,7 @@ import { EventCollector } from "./eventCollector";
 import { FeedbackStore } from "./feedback";
 import type { FeedbackReason } from "./feedback";
 import { planFrames } from "./frameSelector";
+import type { FramePlan } from "./frameSelector";
 import { ModelGateway } from "./modelGateway";
 import { ObservationStore } from "./observationStore";
 import type { KeyValueStorage } from "./persistence";
@@ -60,6 +61,8 @@ export interface AiRuntimeOptions {
   autoTick?: boolean;
   /** 观察与反馈的本地持久化存储（T09065）；缺省仅内存。 */
   storage?: KeyValueStorage;
+  /** 云端/本地调用前的帧预处理（裁剪/缩放/人脸模糊，T09066）；缺省复用事件快照。 */
+  frameUrls?: (event: AiEvent, plan: FramePlan) => string[] | Promise<string[]>;
 }
 
 export interface AiSubmitResult {
@@ -132,6 +135,7 @@ export class AiRuntime {
       store: this.store,
       alerts,
       audit: this.audit,
+      frameUrls: options.frameUrls,
       now,
     });
     this.unsubscribeMachine = options.machine.subscribe((state) => {

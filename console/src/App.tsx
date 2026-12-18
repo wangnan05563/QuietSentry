@@ -12,6 +12,7 @@ import { createWorkspaceOrchestrator, eventTimestamp, type WorkspaceEvent } from
 import { compileScene } from "./ai/sceneCompiler";
 import { loadScenes, persistScenes, upsertScene } from "./ai/sceneStore";
 import { defaultAiStorage } from "./ai/persistence";
+import { processFramesForEvent } from "./ai/frameProcessor";
 import type { AiEvent, AiFeedback, FeedbackType, Observation, SceneRule } from "./ai/types";
 import { AiWorkspace } from "./ai/ui/AiWorkspace";
 
@@ -357,6 +358,8 @@ export default function App() {
         models: () => loadModels(),
         scenes: () => aiScenesRef.current,
         storage: defaultAiStorage(),
+        // T09066：调用前按 FramePlan 裁剪/缩放/人脸模糊，只上传处理后帧（失败返回空，不回退原图）。
+        frameUrls: (event, plan) => processFramesForEvent(event, plan),
         apiKey: async (model) => (await readModelKey(aiVault, model.id)) ?? undefined,
         onCloudConsentRequired: (info) => {
           setCloudConsent({ mode: "pipeline", info });

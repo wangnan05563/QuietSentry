@@ -18,8 +18,8 @@ export interface PipelineDeps {
   store: ObservationStore;
   alerts: AlertPolicy;
   audit: AiAuditLog;
-  /** 证据帧图片提供者；缺省复用事件快照。 */
-  frameUrls?: (event: AiEvent, plan: FramePlan) => string[];
+  /** 证据帧图片提供者（可异步：裁剪/缩放/人脸模糊后的 dataURL）；缺省复用事件快照。 */
+  frameUrls?: (event: AiEvent, plan: FramePlan) => string[] | Promise<string[]>;
   queueLimit?: number;
   now?: () => number;
 }
@@ -185,7 +185,11 @@ export class AiPipeline {
     const { event, scene } = entry;
     if (signal?.aborted) return { eventId: event.eventId, status: "skipped", reason: "cancelled" };
     const plan = planFrames(event, scene);
-    const urls = this.deps.frameUrls?.(event, plan) ?? (event.snapshotDataUrl ? plan.frames.map(() => event.snapshotDataUrl!) : []);
+    const urls = this.deps.frameUrls
+      ? await this.deps.frameUrls(event, plan)
+      : event.snapshotDataUrl
+        ? plan.frames.map(() => event.snapshotDataUrl!)
+        : [];
     if (!urls.length) {
       this.deps.audit.append({
         actor: "system",
@@ -196,6 +200,16 @@ export class AiPipeline {
         detail: `事件 ${event.eventId} 缺少证据帧`,
       });
       return { eventId: event.eventId, status: "failed", reason: "evidence_missing" };
+    }
+    if (this.deps.frameUrls) {
+      // 只上传处理后的帧：审计记录处理后的帧数/裁剪/长边/人脸模糊，不记录也不上传原图。
+      this.deps.audit.append({
+        actor: "system",
+        action: "ai.frames.prepared",
+        sceneId: scene.sceneId,
+        result: "ok",
+        detail: `事件 ${event.eventId} 预处理帧 ${urls.length} 张（裁剪 ${plan.crop.x},${plan.crop.y},${plan.crop.w},${plan.crop.h}；长边 ${plan.targetLongEdge}；JPEG ${plan.jpegQuality}；人脸模糊 ${plan.faceBlur ? "on" : "off"}）`,
+      });
     }
 
     try {
