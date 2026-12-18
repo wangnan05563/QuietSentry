@@ -17,7 +17,9 @@ import {
 import type { AiStateMachine } from "../ai/stateMachine";
 import type { Observation, SceneRule } from "../ai/types";
 import type { PrivacySummary } from "../ai/privacyStatus";
+import type { DailySummary, DailySummaryItem, DailySummaryPrefs } from "../ai/dailySummary";
 import { AiQuickStatus } from "../ai/ui/AiQuickStatus";
+import { DailySummaryCard } from "../ai/ui/DailySummaryCard";
 import { OverlayLayer, type OverlayBox } from "../ai/ui/OverlayLayer";
 import { CameraScene } from "../CameraScene";
 import { stateAction, stateLabel } from "../crossStatus";
@@ -64,6 +66,12 @@ export function MonitorPage({
   onOpenObservation,
   aiPrivacy,
   aiNow,
+  dailySummary,
+  dailySummaryPrefs,
+  onGenerateDailySummary,
+  onDailySummaryPrefsChange,
+  onOpenDailySummaryItem,
+  onDismissDailySummary,
 }: {
   devices: Device[];
   events: SecurityEvent[];
@@ -96,6 +104,12 @@ export function MonitorPage({
   aiPrivacy?: PrivacySummary;
   /** 测试注入的当前时刻（用于 >10s 淡出判断）。 */
   aiNow?: number;
+  dailySummary?: DailySummary | null;
+  dailySummaryPrefs?: DailySummaryPrefs;
+  onGenerateDailySummary?: () => void;
+  onDailySummaryPrefsChange?: (prefs: DailySummaryPrefs) => void;
+  onOpenDailySummaryItem?: (item: DailySummaryItem) => void;
+  onDismissDailySummary?: () => void;
 }) {
   // AI 总开关状态由状态机驱动：关闭/暂停/降级时隐藏叠层，避免残留框误导用户。
   const [aiPhase, setAiPhase] = useState(aiMachine.phase);
@@ -133,6 +147,16 @@ export function MonitorPage({
         <Metric label="缓存占用" value={cacheUsedGb.toFixed(1)} suffix="GB" note="受保护数据不会被覆盖" />
         <Metric label="同屏连接" value={streamCount} suffix="/ 4 路" note="P0 使用 HTTPS + MJPEG" />
       </div>
+      {dailySummaryPrefs && onGenerateDailySummary && onDailySummaryPrefsChange && (
+        <DailySummaryCard
+          summary={dailySummary ?? null}
+          prefs={dailySummaryPrefs}
+          onGenerate={onGenerateDailySummary}
+          onPrefsChange={onDailySummaryPrefsChange}
+          onOpenItem={onOpenDailySummaryItem ?? (() => undefined)}
+          onDismiss={onDismissDailySummary}
+        />
+      )}
       <div className="monitor-layout">
         <section className="panel" aria-labelledby="livePanelTitle">
           <div className="panel-head">

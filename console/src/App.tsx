@@ -8,6 +8,20 @@ import type { CloudConsentInfo } from "./ai/aiRuntime";
 import { describeActiveModel, loadModels } from "./ai/modelConfig";
 import { describePrivacyMode } from "./ai/privacyStatus";
 import { loadBudgetConfig } from "./ai/budget";
+import {
+  buildDailySummary,
+  loadDailySummaryPrefs,
+  loadDismissedSummaryDate,
+  loadLastSummaryDate,
+  localDayKey,
+  saveDailySummaryPrefs,
+  saveDismissedSummaryDate,
+  saveLastSummaryDate,
+  shouldGenerateScheduledSummary,
+  type DailySummary,
+  type DailySummaryItem,
+  type DailySummaryPrefs,
+} from "./ai/dailySummary";
 import { createDefaultVault, readModelKey } from "./ai/keyStore";
 import { testCloudModel } from "./ai/cloudTest";
 import { createWorkspaceOrchestrator, eventTimestamp, type WorkspaceEvent } from "./ai/workspaceData";
@@ -446,6 +460,85 @@ export default function App() {
       aiRuntime.dispose();
     };
   }, [aiRuntime]);
+
+  // AI 每日摘要（T09073）：纯本地统计与固定模板生成，不发起云端模型调用。
+  const [dailySummaryPrefs, setDailySummaryPrefs] = useState<DailySummaryPrefs>(() =>
+    loadDailySummaryPrefs(),
+  );
+  const [dailySummary, setDailySummary] = useState<DailySummary | null>(null);
+  const [dailySummaryDismissed, setDailySummaryDismissed] = useState<string | null>(() =>
+    loadDismissedSummaryDate(),
+  );
+  const buildSummaryNow = useCallback(
+    (now: number) =>
+      buildDailySummary({
+        now,
+        events,
+        observations: aiObservations,
+        feedback: aiFeedback,
+        scenes: aiScenes,
+        devices: devices.map((device) => ({
+          id: device.id,
+          name: device.name,
+          state: device.state,
+        })),
+      }),
+    [events, aiObservations, aiFeedback, aiScenes, devices],
+  );
+  const generateDailySummary = useCallback(
+    (manual: boolean, now = Date.now()) => {
+      const summary = buildSummaryNow(now);
+      setDailySummary(summary);
+      if (manual) {
+        setDailySummaryDismissed(null);
+        saveDismissedSummaryDate(null);
+      } else {
+        saveLastSummaryDate(summary.date);
+      }
+      pushAudit("AI 每日摘要", manual ? "手动生成" : "定时生成", `${summary.date} · 仅本地生成`);
+      return summary;
+    },
+    [buildSummaryNow, pushAudit],
+  );
+  useEffect(() => {
+    const check = () => {
+      const now = Date.now();
+      const day = localDayKey(now);
+      if (dailySummaryDismissed === day || loadDismissedSummaryDate() === day) return;
+      if (!shouldGenerateScheduledSummary(now, dailySummaryPrefs, loadLastSummaryDate())) return;
+      generateDailySummary(false, now);
+    };
+    check();
+    const timer = window.setInterval(check, 30_000);
+    return () => window.clearInterval(timer);
+  }, [dailySummaryPrefs, dailySummaryDismissed, generateDailySummary]);
+  const changeDailySummaryPrefs = useCallback(
+    (next: DailySummaryPrefs) => {
+      setDailySummaryPrefs(next);
+      saveDailySummaryPrefs(next);
+      pushAudit("AI 每日摘要设置", next.enabled ? `开启 ${next.time}` : "关闭");
+    },
+    [pushAudit],
+  );
+  const dismissDailySummary = useCallback(() => {
+    const day = localDayKey(Date.now());
+    setDailySummary(null);
+    setDailySummaryDismissed(day);
+    saveDismissedSummaryDate(day);
+    pushAudit("AI 每日摘要", "关闭", day);
+  }, [pushAudit]);
+  const openDailySummaryItem = useCallback(
+    (item: DailySummaryItem) => {
+      const target = events.find((event) => String(event.id) === item.eventId);
+      if (target) {
+        setModal({ kind: "event", event: target });
+        return;
+      }
+      setView("ai");
+      showToast("已定位到对应的 AI 判断。");
+    },
+    [events, showToast],
+  );
 
   useEffect(() => {
     if (legalStatus !== "accepted") return;
@@ -1413,6 +1506,12 @@ export default function App() {
                 setView("ai");
                 showToast("已定位到 AI 最近判断。");
               }}
+              dailySummary={dailySummary}
+              dailySummaryPrefs={dailySummaryPrefs}
+              onGenerateDailySummary={() => generateDailySummary(true)}
+              onDailySummaryPrefsChange={changeDailySummaryPrefs}
+              onOpenDailySummaryItem={openDailySummaryItem}
+              onDismissDailySummary={dismissDailySummary}
             />
           )}
           {view === "ai" && (
