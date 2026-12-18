@@ -14,6 +14,7 @@ export const ACTION_COPY = {
   topEvents: { label: "事件中心", description: "打开全部事件，筛选并回看片段" },
   productBounds: { label: "产品边界", description: "查看平台范围、角色权限与路线图" },
   navMonitor: { label: "监控工作台", description: "四路实时画面、快照与设备状态" },
+  navConnections: { label: "连接监控", description: "连接健康总览、链路曲线、日志与诊断包" },
   navAi: { label: "AI 值守", description: "场景、对话与实时判断叠层" },
   navEvents: { label: "事件中心", description: "筛选、回看、锁定与导出事件" },
   navDevices: { label: "设备管理", description: "配对、授权、诊断与移除本机记录" },

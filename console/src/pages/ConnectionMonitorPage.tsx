@@ -1,0 +1,821 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Activity, Bell, Clipboard, Download, RefreshCw, Search, X } from "lucide-react";
+import { stateLabel, describeError } from "../crossStatus";
+import {
+  CONDITION_COPY,
+  CONNECTION_LOG_CATEGORIES,
+  type ConnectionLog,
+  type ConnectionLogStore,
+  ConnectionProbeTracker,
+  LocalAlertNotifier,
+  MAX_DEVICES,
+  POLL_MS,
+  RTT_JITTER_MS,
+  STATE_TONE,
+  buildDiagnosticBundle,
+  makeLog,
+  median,
+  planProbeQueue,
+  redactText,
+  relativeAge,
+  retryCountdown,
+  summarizeFleet,
+  summarizeMissedEvents,
+  type ConnectionQuality,
+  type ConnectionState,
+  type DiagnosticBundle,
+  type MissedEventSummary,
+} from "../pcMonitor";
+import type { Device, SecurityEvent } from "../types";
+
+type SubView = "overview" | "monitor" | "logs";
+
+interface MetricPoint {
+  t: number;
+  rttMs: number | null;
+  bitrateKbps: number | null;
+  heartbeatAgeMs: number | null;
+}
+
+function downloadText(filename: string, text: string, mime: string) {
+  const blob = new Blob([text], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  anchor.click();
+  URL.revokeObjectURL(url);
+}
+
+function parseLatencyMs(latency: string): number | null {
+  const match = latency.match(/(\d+(?:\.\d+)?)/);
+  return match ? Number(match[1]) : null;
+}
+
+function deviceProbe(device: Device, now: number) {
+  const paused = device.state === "paused";
+  const masked = device.state === "masked" || Boolean(device.masked);
+  const ok = device.state === "online" || device.state === "paused" || device.state === "masked";
+  const stoppedReason = (device.stoppedReason ?? "none").toLowerCase();
+  return {
+    now,
+    ok,
+    rttMs: ok ? parseLatencyMs(device.latency) : null,
+    bitrateKbps: ok && device.frameSource === "stream" && device.streamFps ? Math.max(64, device.streamFps * 30) : ok ? 1200 : null,
+    errorCode: device.state === "auth_expired" ? "E_AUTH_EXPIRED" : device.state === "insecure" ? "E_FINGERPRINT_MISMATCH" : "E_TIMEOUT",
+    httpStatus: device.state === "auth_expired" ? 401 : null,
+    paused,
+    masked,
+    throttled: (device.thermal ?? 0) >= 2 || stoppedReason === "low_battery",
+    stoppedReason,
+    battery: device.battery ?? null,
+    thermal: device.thermal ?? null,
+    mode: device.deviceMode,
+  };
+}
+
+function StatusPill({ state, quality }: { state: ConnectionState; quality?: ConnectionQuality }) {
+  const tone = STATE_TONE[state];
+  return (
+    <span className={`pcm-pill tone-${tone}`}>
+      <span className="pcm-pill-dot" aria-hidden="true" />
+      {stateLabel(state)}
+      {state === "online" && quality === "jitter" ? " · 波动" : ""}
+    </span>
+  );
+}
+
+function MiniSpark({ values, tone }: { values: number[]; tone: string }) {
+  const max = Math.max(1, ...values);
+  const points = values.map((value, index) => `${(index / Math.max(1, values.length - 1)) * 100},${32 - (value / max) * 28}`).join(" ");
+  return (
+    <svg className="pcm-spark" viewBox="0 0 100 32" preserveAspectRatio="none" aria-hidden="true">
+      <polyline points={points} fill="none" stroke={`var(--${tone})`} strokeWidth="2" vectorEffect="non-scaling-stroke" />
+    </svg>
+  );
+}
+
+function TelemetryChart({
+  samples,
+  metric,
+  windowSec,
+  now,
+}: {
+  samples: MetricPoint[];
+  metric: "rttMs" | "bitrateKbps" | "heartbeatAgeMs";
+  windowSec: number;
+  now: number;
+}) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const dpr = window.devicePixelRatio || 1;
+    const width = canvas.clientWidth || 640;
+    const height = 220;
+    canvas.width = Math.round(width * dpr);
+    canvas.height = Math.round(height * dpr);
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+    const colors = getComputedStyle(document.documentElement);
+    const line = colors.getPropertyValue("--line").trim() || "#303736";
+    const muted = colors.getPropertyValue("--muted").trim() || "#8c9793";
+    const warn = colors.getPropertyValue("--warn").trim() || "#f4b860";
+    const danger = colors.getPropertyValue("--danger").trim() || "#ff6b6b";
+    const accent = colors.getPropertyValue("--accent").trim() || "#20c6a8";
+    const visible = samples.filter((s) => s.t >= now - windowSec * 1000 && s[metric] != null);
+    const values = visible.map((s) => s[metric] as number);
+    const maxVal = Math.max(1, ...values);
+    const yMax = maxVal * 1.25;
+    const left = 42;
+    const right = 12;
+    const top = 14;
+    const bottom = 24;
+    const plotW = width - left - right;
+    const plotH = height - top - bottom;
+    const y = (value: number) => top + plotH - (value / yMax) * plotH;
+    ctx.strokeStyle = line;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let i = 0; i <= 4; i += 1) {
+      const py = top + (plotH * i) / 4;
+      ctx.moveTo(left, py);
+      ctx.lineTo(width - right, py);
+    }
+    ctx.stroke();
+    if (metric === "rttMs") {
+      ctx.fillStyle = `${warn}22`;
+      if (150 < yMax) ctx.fillRect(left, y(150), plotW, top + plotH - y(150));
+      ctx.fillStyle = `${danger}22`;
+      if (400 < yMax) ctx.fillRect(left, y(400), plotW, top + plotH - y(400));
+    }
+    ctx.fillStyle = muted;
+    ctx.font = "11px system-ui, sans-serif";
+    ctx.fillText(metric === "rttMs" ? "ms" : metric === "bitrateKbps" ? "kbps" : "s", 4, top + 8);
+    ctx.fillText(String(Math.round(yMax)), 4, top + 20);
+    ctx.fillText("0", 4, top + plotH);
+    if (visible.length === 0) {
+      ctx.fillStyle = muted;
+      ctx.font = "14px system-ui, sans-serif";
+      ctx.fillText("等待样本", left + plotW / 2 - 28, top + plotH / 2);
+      return;
+    }
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    visible.forEach((sample, index) => {
+      const x = left + ((sample.t - (now - windowSec * 1000)) / (windowSec * 1000)) * plotW;
+      const py = y(sample[metric] as number);
+      if (metric === "heartbeatAgeMs") {
+        ctx.moveTo(x, top + plotH);
+        ctx.lineTo(x, py);
+      } else if (index === 0) ctx.moveTo(x, py);
+      else ctx.lineTo(x, py);
+    });
+    ctx.stroke();
+  }, [samples, metric, windowSec, now]);
+  const visibleValues = samples
+    .filter((s) => s.t >= now - windowSec * 1000 && s[metric] != null)
+    .map((s) => s[metric] as number);
+  const current = visibleValues.length ? visibleValues[visibleValues.length - 1] : null;
+  const p50 = median(visibleValues);
+  const max = visibleValues.length ? Math.max(...visibleValues) : null;
+  const unit = metric === "rttMs" ? "ms" : metric === "bitrateKbps" ? "kbps" : "s";
+  const scale = metric === "heartbeatAgeMs" ? 1000 : 1;
+  return (
+    <div className="pcm-chart">
+      <canvas ref={canvasRef} className="pcm-chart-canvas" aria-label={`实时链路曲线 ${metric}`} />
+      <div className="pcm-chart-stats">
+        <span>当前 <strong>{current != null ? Math.round(current / scale) : "—"}</strong> {unit}</span>
+        <span>P50 <strong>{p50 != null ? Math.round(p50 / scale) : "—"}</strong> {unit}</span>
+        <span>最大 <strong>{max != null ? Math.round(max / scale) : "—"}</strong> {unit}</span>
+      </div>
+    </div>
+  );
+}
+
+function UptimeBar({ cells }: { cells: Array<boolean | null> }) {
+  const padded: Array<boolean | null> = [...Array(Math.max(0, 60 - cells.length)).fill(null), ...cells].slice(-60);
+  return (
+    <div className="pcm-uptime" aria-label="最近 60 次探测">
+      {padded.map((cell, index) => (
+        <span key={index} className={`pcm-cell ${cell == null ? "empty" : cell ? "ok" : "fail"}`} />
+      ))}
+    </div>
+  );
+}
+
+function StateRibbon({ state, quality }: { state: ConnectionState; quality: ConnectionQuality }) {
+  const main: Array<{ key: ConnectionState; label: string }> = [
+    { key: "discovering", label: "发现" },
+    { key: "unpaired", label: "配对" },
+    { key: "connecting", label: "连接中" },
+    { key: "online", label: "在线" },
+  ];
+  const branches: Array<{ key: ConnectionState; label: string }> = [
+    { key: "reconnecting", label: "重连中" },
+    { key: "offline", label: "离线" },
+    { key: "paused", label: "已暂停" },
+    { key: "masked", label: "隐私遮罩" },
+    { key: "auth_expired", label: "授权过期" },
+  ];
+  const order = ["unknown", "discovering", "unpaired", "connecting", "online"];
+  const currentIdx = order.indexOf(state === "reconnecting" || state === "offline" ? "reconnecting" : state);
+  return (
+    <div className="pcm-ribbon" role="group" aria-label="连接状态机">
+      <div className="pcm-ribbon-main">
+        {main.map((node, index) => {
+          const reached = currentIdx >= index && currentIdx >= 0;
+          const active = node.key === state;
+          return (
+            <div key={node.key} className={`pcm-ribbon-node ${active ? "active" : ""} ${reached ? "reached" : ""}`}>
+              <span className="pcm-ribbon-dot" />
+              <span>{node.label}</span>
+            </div>
+          );
+        })}
+      </div>
+      <div className="pcm-ribbon-branches">
+        {quality === "jitter" && <span className="pcm-branch active">波动</span>}
+        {branches.map((node) => (
+          <span key={node.key} className={`pcm-branch ${node.key === state ? "active" : ""}`}>{node.label}</span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export interface ConnectionMonitorPageProps {
+  devices: Device[];
+  events: SecurityEvent[];
+  logStore: ConnectionLogStore;
+  onOpenEventCenter?: () => void;
+  onRetry?: (device: Device) => void;
+  onAudit?: (action: string, detail: string) => void;
+}
+
+/** 三期 PC 端连接监控：连接总览 / 连接监控 / 日志中心 + 设备详情抽屉。 */
+export function ConnectionMonitorPage({ devices, events, logStore, onOpenEventCenter, onRetry, onAudit }: ConnectionMonitorPageProps) {
+  const managed = useMemo(() => devices.filter((device) => !device.sample), [devices]);
+  const trackersRef = useRef<Map<number, ConnectionProbeTracker>>(new Map());
+  const lastSampleAtRef = useRef<Map<number, number>>(new Map());
+  const notifierRef = useRef<LocalAlertNotifier | null>(null);
+  const lastSeenEventAtRef = useRef<number>(Date.now());
+  const lastRecoveredRef = useRef<Map<number, number>>(new Map());
+  const [subView, setSubView] = useState<SubView>("overview");
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [drawerId, setDrawerId] = useState<number | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const [logsVersion, setLogsVersion] = useState(0);
+  const [missed, setMissed] = useState<MissedEventSummary | null>(null);
+  const [diagnostic, setDiagnostic] = useState<DiagnosticBundle | null>(null);
+  const [logLevel, setLogLevel] = useState<"ALL" | "INFO" | "WARN" | "ERROR">("ALL");
+  const [logDevice, setLogDevice] = useState<string>("");
+  const [logCategory, setLogCategory] = useState<string>("");
+  const [logKeyword, setLogKeyword] = useState("");
+  const [autoScroll, setAutoScroll] = useState(true);
+  const [expandedLog, setExpandedLog] = useState<ConnectionLog | null>(null);
+  const [chartMetric, setChartMetric] = useState<"rttMs" | "bitrateKbps" | "heartbeatAgeMs">("rttMs");
+  const [chartWindow, setChartWindow] = useState(60);
+  const searchRef = useRef<HTMLInputElement | null>(null);
+  const triggerRef = useRef<HTMLElement | null>(null);
+  const logListRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => logStore.subscribe(() => setLogsVersion((value) => value + 1)), [logStore]);
+  useEffect(() => {
+    if (!notifierRef.current) {
+      notifierRef.current = new LocalAlertNotifier((alert) => {
+        onAudit?.("本地异常通知", `${alert.deviceId} · ${alert.code}`);
+        if (typeof Notification !== "undefined" && Notification.permission === "granted") {
+          new Notification(alert.title, { body: alert.body });
+        }
+      });
+    }
+  }, [onAudit]);
+
+  const ensureTracker = useCallback((device: Device) => {
+    let tracker = trackersRef.current.get(device.id);
+    if (!tracker) {
+      tracker = new ConnectionProbeTracker(String(device.id), Date.now());
+      trackersRef.current.set(device.id, tracker);
+    }
+    return tracker;
+  }, []);
+
+  useEffect(() => {
+    const walk = () => {
+      const t = Date.now();
+      setNow(t);
+      for (const device of managed) {
+        const tracker = ensureTracker(device);
+        const last = lastSampleAtRef.current.get(device.id) ?? 0;
+        if (t - last < POLL_MS - 200) continue;
+        lastSampleAtRef.current.set(device.id, t);
+        const prevState = tracker.status.state;
+        const probe = deviceProbe(device, t);
+        tracker.record(probe, (entry) => logStore.add(entry));
+        if (tracker.status.recoveredAt && lastRecoveredRef.current.get(device.id) !== tracker.status.recoveredAt) {
+          lastRecoveredRef.current.set(device.id, tracker.status.recoveredAt);
+          const summary = summarizeMissedEvents(events, lastSeenEventAtRef.current);
+          if (summary && (prevState === "offline" || prevState === "reconnecting")) {
+            setMissed(summary);
+            logStore.add(makeLog(String(device.id), "INFO", "EVENT", "E_MISSED_SYNC", `重连后拉取到 ${summary.count} 条错过事件`, t));
+          }
+        }
+        notifierRef.current?.evaluate(String(device.id), tracker.status, t);
+      }
+      for (const event of events) {
+        const ms = event.occurredAtMs ?? Date.parse(event.occurredAt);
+        if (Number.isFinite(ms) && ms > lastSeenEventAtRef.current) lastSeenEventAtRef.current = ms;
+      }
+    };
+    walk();
+    const timer = window.setInterval(walk, 1000);
+    return () => window.clearInterval(timer);
+  }, [managed, events, ensureTracker, logStore]);
+
+  const trackers = managed.map((device) => ({ device, tracker: ensureTracker(device) }));
+  const fleet = summarizeFleet(trackers.map((item) => item.tracker), events, now);
+  const queue = planProbeQueue(managed.map((device) => ({ id: String(device.id), local: !device.real })));
+  const selected = selectedId != null ? managed.find((device) => device.id === selectedId) ?? managed[0] : managed[0];
+  const drawerDevice = drawerId != null ? managed.find((device) => device.id === drawerId) ?? null : null;
+  const drawerTracker = drawerDevice ? trackersRef.current.get(drawerDevice.id) ?? null : null;
+
+  const openDrawer = useCallback((device: Device, trigger?: HTMLElement | null) => {
+    triggerRef.current = trigger ?? null;
+    setDrawerId(device.id);
+    setSelectedId(device.id);
+  }, []);
+  const closeDrawer = useCallback(() => {
+    setDrawerId(null);
+    triggerRef.current?.focus();
+  }, []);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) return;
+      if (event.key === "Escape") {
+        if (expandedLog) setExpandedLog(null);
+        else if (drawerId != null) closeDrawer();
+      } else if (event.key === "1") setSubView("overview");
+      else if (event.key === "2") setSubView("monitor");
+      else if (event.key === "3") setSubView("logs");
+      else if (event.key === "/") {
+        event.preventDefault();
+        setSubView("logs");
+        searchRef.current?.focus();
+      } else if (event.key === "j" || event.key === "J" || event.key === "k" || event.key === "K") {
+        if (managed.length === 0) return;
+        const idx = Math.max(0, managed.findIndex((device) => device.id === selected?.id));
+        const next = event.key.toLowerCase() === "j" ? Math.min(managed.length - 1, idx + 1) : Math.max(0, idx - 1);
+        setSelectedId(managed[next].id);
+      } else if (event.key === "Enter" && subView === "monitor" && selected) {
+        openDrawer(selected);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [expandedLog, drawerId, closeDrawer, managed, selected, subView, openDrawer]);
+
+  const filteredLogs = useMemo(
+    () =>
+      logStore.filter({
+        level: logLevel,
+        deviceId: logDevice || undefined,
+        category: (logCategory || undefined) as never,
+        keyword: logKeyword,
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [logStore, logLevel, logDevice, logCategory, logKeyword, logsVersion],
+  );
+
+  useEffect(() => {
+    if (autoScroll && logListRef.current) logListRef.current.scrollTop = logListRef.current.scrollHeight;
+  }, [filteredLogs.length, autoScroll]);
+
+  const copyText = (text: string, label: string) => {
+    void navigator.clipboard?.writeText(redactText(text));
+    onAudit?.("复制日志", label);
+  };
+
+  const retry = (device: Device, tracker: ConnectionProbeTracker) => {
+    tracker.manualRetry(Date.now(), (entry) => logStore.add(entry));
+    onRetry?.(device);
+    setNow(Date.now());
+  };
+
+  const exportDiagnostic = (device: Device, tracker: ConnectionProbeTracker) => {
+    try {
+      const bundle = buildDiagnosticBundle(device, tracker, logStore.all(), Date.now());
+      setDiagnostic(bundle);
+      downloadText(`${bundle.filename}.md`, bundle.markdown, "text/markdown;charset=utf-8");
+      downloadText(`${bundle.filename}.json`, bundle.json, "application/json;charset=utf-8");
+      onAudit?.("导出诊断包", bundle.filename);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "导出失败";
+      logStore.add(makeLog(String(device.id), "ERROR", "STATE", "E_INTERNAL", message));
+    }
+  };
+
+  if (managed.length === 0) {
+    return (
+      <section className="pcm-empty panel">
+        <Activity size={28} aria-hidden="true" />
+        <h2>还没有可监控的设备</h2>
+        <p>在「设备管理」添加局域网设备后，这里会展示连接状态、实时链路曲线与日志中心。</p>
+      </section>
+    );
+  }
+
+  const selectedTracker = selected ? trackersRef.current.get(selected.id) : null;
+
+  return (
+    <section className="pcm" aria-label="PC 端连接监控">
+      <div className="pcm-toolbar">
+        <div className="pcm-tabs" role="tablist" aria-label="连接监控视图">
+          <button type="button" role="tab" aria-selected={subView === "overview"} className={subView === "overview" ? "active" : ""} onClick={() => setSubView("overview")}>总览</button>
+          <button type="button" role="tab" aria-selected={subView === "monitor"} className={subView === "monitor" ? "active" : ""} onClick={() => setSubView("monitor")}>连接监控</button>
+          <button type="button" role="tab" aria-selected={subView === "logs"} className={subView === "logs" ? "active" : ""} onClick={() => setSubView("logs")}>日志中心</button>
+        </div>
+        <div className="pcm-toolbar-right">
+          <span className="pcm-capacity">
+            设备 {managed.length}/{MAX_DEVICES} · 并发探测 {queue.active.length}/{Math.min(managed.length, 4)}
+            {queue.overCapacity ? " · 已达设备上限" : ""}
+          </span>
+          {typeof Notification !== "undefined" && Notification.permission !== "granted" && (
+            <button type="button" className="btn secondary" onClick={() => void Notification.requestPermission()}>
+              <Bell size={14} aria-hidden="true" /> 启用本地通知
+            </button>
+          )}
+        </div>
+      </div>
+
+      {missed && (
+        <div className="pcm-missed notice" role="status">
+          <div>
+            <strong>错过事件摘要：{missed.count} 条</strong>
+            <span>
+              {new Date(missed.from).toLocaleTimeString("zh-CN", { hour12: false })} – {new Date(missed.to).toLocaleTimeString("zh-CN", { hour12: false })}
+            </span>
+            <ul>
+              {missed.top.map((item) => (
+                <li key={item.id}>{item.title} · {item.occurredAt}</li>
+              ))}
+            </ul>
+          </div>
+          <div className="pcm-missed-actions">
+            <button type="button" className="btn secondary" onClick={() => onOpenEventCenter?.()}>查看事件中心</button>
+            <button type="button" className="btn ghost" aria-label="关闭错过事件摘要" onClick={() => setMissed(null)}><X size={14} /></button>
+          </div>
+        </div>
+      )}
+
+      {subView === "overview" && (
+        <>
+          <div className="pcm-kpis">
+            <div className="pcm-kpi panel">
+              <span className="pcm-kpi-title">在线设备</span>
+              <strong>{fleet.online}<small>/{fleet.total}</small></strong>
+              <span className="pcm-kpi-sub">全局状态：{fleet.online === 0 ? "全部离线" : `在线 ${fleet.online}/${fleet.total}`}</span>
+              <MiniSpark values={fleet.successSeries} tone="accent" />
+            </div>
+            <div className="pcm-kpi panel">
+              <span className="pcm-kpi-title">平均延迟 P50</span>
+              <strong>{fleet.avgLatencyP50 != null ? Math.round(fleet.avgLatencyP50) : "—"}<small>ms</small></strong>
+              <span className="pcm-kpi-sub">近 60 秒成功探测中位数</span>
+              <MiniSpark values={fleet.latencySeries} tone="ok" />
+            </div>
+            <div className="pcm-kpi panel">
+              <span className="pcm-kpi-title">探测成功率</span>
+              <strong>{fleet.probeSuccessRate != null ? Math.round(fleet.probeSuccessRate * 100) : "—"}<small>%</small></strong>
+              <span className="pcm-kpi-sub">最近 {fleet.probeSuccessPoints} 个探测点汇总</span>
+              <MiniSpark values={fleet.successSeries} tone="warn" />
+            </div>
+            <div className="pcm-kpi panel">
+              <span className="pcm-kpi-title">最近 24h 事件</span>
+              <strong>{fleet.events24h}<small>条</small></strong>
+              <span className="pcm-kpi-sub">取本地事件缓存</span>
+              <MiniSpark values={fleet.successSeries.map((v) => v / 10)} tone="danger" />
+            </div>
+          </div>
+
+          <div className="pcm-overview-grid">
+            <div className="pcm-cards">
+              {trackers.map(({ device, tracker }) => (
+                <article
+                  key={device.id}
+                  tabIndex={0}
+                  className={`pcm-card panel tone-${STATE_TONE[tracker.status.state]} ${selected?.id === device.id ? "selected" : ""}`}
+                  onClick={(event) => openDrawer(device, event.currentTarget)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") openDrawer(device, event.currentTarget);
+                  }}
+                  aria-label={`${device.name} ${stateLabel(tracker.status.state)}`}
+                >
+                  <header>
+                    <div>
+                      <h3>{device.name}</h3>
+                      <span className="pcm-meta">{device.real ? "局域网设备" : "演示设备"} · {device.role}</span>
+                    </div>
+                    <StatusPill state={tracker.status.state} quality={tracker.status.quality} />
+                  </header>
+                  <div className="pcm-card-metrics">
+                    <div><span>延迟</span><strong>{tracker.status.lastRttMs != null ? `${Math.round(tracker.status.lastRttMs)} ms` : "—"}</strong></div>
+                    <div><span>码率</span><strong>{tracker.status.lastBitrateKbps != null ? `${Math.round(tracker.status.lastBitrateKbps)} kbps` : "—"}</strong></div>
+                    <div><span>电量</span><strong>{tracker.status.lastSample?.battery != null ? `${tracker.status.lastSample.battery}%` : "—"}</strong></div>
+                  </div>
+                  <div className="pcm-badges">
+                    {tracker.status.condition !== "normal" && <span className="pcm-badge warn">{CONDITION_COPY[tracker.status.condition].label}</span>}
+                    {tracker.status.quality === "jitter" && <span className="pcm-badge warn">波动</span>}
+                    {tracker.status.lowFrequency && <span className="pcm-badge muted">低频探测</span>}
+                    {queue.queued.includes(String(device.id)) && <span className="pcm-badge muted">排队中</span>}
+                    {tracker.status.state !== "online" && tracker.status.lastOkAt != null && (
+                      <span className="pcm-badge muted">数据截至 {new Date(tracker.status.lastOkAt).toLocaleTimeString("zh-CN", { hour12: false })}</span>
+                    )}
+                  </div>
+                  <UptimeBar cells={tracker.status.uptime} />
+                  <footer>
+                    <span>最近心跳 {tracker.status.lastHeartbeatAgeMs != null ? relativeAge(tracker.status.lastHeartbeatAgeMs, now) + "前" : "—"}</span>
+                    <button
+                      type="button"
+                      className="btn ghost"
+                      aria-label={`立即重试 ${device.name}`}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        retry(device, tracker);
+                      }}
+                    >
+                      <RefreshCw size={14} aria-hidden="true" /> 立即重试
+                    </button>
+                  </footer>
+                </article>
+              ))}
+            </div>
+            <div className="panel pcm-chart-panel">
+              <div className="pcm-chart-head">
+                <h3>实时链路曲线</h3>
+                <div className="pcm-chips">
+                  {(["rttMs", "bitrateKbps", "heartbeatAgeMs"] as const).map((metric) => (
+                    <button key={metric} type="button" className={chartMetric === metric ? "active" : ""} onClick={() => setChartMetric(metric)}>
+                      {metric === "rttMs" ? "延迟 ms" : metric === "bitrateKbps" ? "码率 kbps" : "心跳年龄 s"}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <TelemetryChart
+                samples={selectedTracker?.getSamples() ?? []}
+                metric={chartMetric}
+                windowSec={chartWindow}
+                now={now}
+              />
+              <div className="pcm-chips">
+                {[60, 300, 900].map((sec) => (
+                  <button key={sec} type="button" className={chartWindow === sec ? "active" : ""} onClick={() => setChartWindow(sec)}>
+                    {sec === 60 ? "60 秒" : sec === 300 ? "5 分钟" : "15 分钟"}
+                  </button>
+                ))}
+                <span className="pcm-meta">{selected?.name ?? "未选择"} · 阈值 {RTT_JITTER_MS} ms</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="panel pcm-latest-logs">
+            <h3>最新日志</h3>
+            {logStore.all().slice(-8).reverse().map((entry) => (
+              <div key={entry.id} className={`pcm-log-row level-${entry.level}`}>
+                <span>{new Date(entry.t).toLocaleTimeString("zh-CN", { hour12: false })}</span>
+                <span>{entry.level}</span>
+                <span>{entry.category}</span>
+                <span>{entry.code}</span>
+                <span>{entry.message}</span>
+              </div>
+            ))}
+            {logStore.all().length === 0 && <p className="pcm-meta">等待探测日志。</p>}
+          </div>
+        </>
+      )}
+
+      {subView === "monitor" && selected && selectedTracker && (
+        <div className="pcm-monitor-grid">
+          <aside className="panel pcm-device-list" aria-label="设备选择列表">
+            {trackers.map(({ device, tracker }) => (
+              <button
+                key={device.id}
+                type="button"
+                className={`pcm-device-item ${selected.id === device.id ? "active" : ""}`}
+                onClick={() => setSelectedId(device.id)}
+                onDoubleClick={() => openDrawer(device)}
+              >
+                <span>{device.name}</span>
+                <StatusPill state={tracker.status.state} quality={tracker.status.quality} />
+              </button>
+            ))}
+          </aside>
+          <div className="pcm-monitor-main">
+            <div className="panel pcm-state-panel">
+              <div className="pcm-chart-head">
+                <h3>{selected.name} · 连接状态机</h3>
+                <button type="button" className="btn secondary" onClick={() => openDrawer(selected)}>设备详情</button>
+              </div>
+              <StateRibbon state={selectedTracker.status.state} quality={selectedTracker.status.quality} />
+              {(selectedTracker.status.state === "reconnecting" || selectedTracker.status.state === "offline") && (
+                <div className="pcm-retry-panel">
+                  <strong>
+                    {selectedTracker.status.lowFrequency
+                      ? "已转 30 秒低频探测"
+                      : `第 ${selectedTracker.status.attempts} 次重试 · ${retryCountdown(selectedTracker.status, now)}后`}
+                  </strong>
+                  <span>退避 {selectedTracker.status.retryDelayMs} ms · 连续 miss {selectedTracker.status.consecutiveMiss}</span>
+                  <button type="button" className="btn primary" onClick={() => retry(selected, selectedTracker)}>立即重试</button>
+                </div>
+              )}
+            </div>
+            <div className="panel pcm-info-panel">
+              <h3>连接信息与状态字段</h3>
+              <dl className="pcm-info-grid">
+                <div><dt>主机</dt><dd>{selected.host}</dd></div>
+                <div><dt>HTTP 端口</dt><dd>{selected.port}</dd></div>
+                <div><dt>证书指纹（前 12 位）</dt><dd>{selected.fingerprint ? selected.fingerprint.slice(0, 12) : "—"}</dd></div>
+                <div><dt>角色</dt><dd>{selected.role}</dd></div>
+                <div><dt>安全模式</dt><dd>{selected.securityMode === "https-pinned" ? "HTTPS + pin" : "HTTP-only（不安全）"}</dd></div>
+                <div><dt>当前工况</dt><dd>{CONDITION_COPY[selectedTracker.status.condition].label} · {CONDITION_COPY[selectedTracker.status.condition].action}</dd></div>
+                <div><dt>延迟 / 码率</dt><dd>{selectedTracker.status.lastRttMs != null ? `${Math.round(selectedTracker.status.lastRttMs)} ms` : "—"} / {selectedTracker.status.lastBitrateKbps != null ? `${Math.round(selectedTracker.status.lastBitrateKbps)} kbps` : "—"}</dd></div>
+                <div><dt>最近心跳年龄</dt><dd>{selectedTracker.status.lastHeartbeatAgeMs != null ? relativeAge(selectedTracker.status.lastHeartbeatAgeMs, now) : "—"}</dd></div>
+                <div><dt>电量 / 温度</dt><dd>{selectedTracker.status.lastSample?.battery ?? "—"}% / {selectedTracker.status.lastSample?.thermal ?? "—"}</dd></div>
+                <div><dt>观看连接</dt><dd>{selectedTracker.status.lastSample?.viewers ?? "—"}</dd></div>
+                <div><dt>最近事件</dt><dd>{events.filter((e) => e.deviceId === selected.id).slice(0, 3).map((e) => e.title).join("、") || "—"}</dd></div>
+                <div><dt>数据时间</dt><dd>{selectedTracker.status.lastAttemptAt ? new Date(selectedTracker.status.lastAttemptAt).toLocaleTimeString("zh-CN", { hour12: false }) : "—"}</dd></div>
+              </dl>
+            </div>
+            <div className="panel pcm-timeline">
+              <h3>最近状态迁移时间线</h3>
+              {selectedTracker.status.transitions.length === 0 ? (
+                <p className="pcm-meta">暂无状态迁移。</p>
+              ) : (
+                <ol>
+                  {selectedTracker.status.transitions.map((tr, index) => (
+                    <li key={index}>
+                      <span>{new Date(tr.t).toLocaleTimeString("zh-CN", { hour12: false })}</span>
+                      <span>{stateLabel(tr.from)} → {stateLabel(tr.to)}</span>
+                      <code>{tr.code}</code>
+                      <span>{describeError(tr.code).recovery}</span>
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {subView === "logs" && (
+        <div className="panel pcm-logs">
+          <div className="pcm-log-filters">
+            {(["ALL", "INFO", "WARN", "ERROR"] as const).map((level) => (
+              <button key={level} type="button" className={`pcm-chip ${logLevel === level ? "active" : ""}`} onClick={() => setLogLevel(level)}>
+                {level === "ALL" ? "全部" : level}
+              </button>
+            ))}
+            <select aria-label="设备筛选" value={logDevice} onChange={(event) => setLogDevice(event.target.value)}>
+              <option value="">全部设备</option>
+              {managed.map((device) => (
+                <option key={device.id} value={String(device.id)}>{device.name}</option>
+              ))}
+            </select>
+            <select aria-label="类别筛选" value={logCategory} onChange={(event) => setLogCategory(event.target.value)}>
+              <option value="">全部类别</option>
+              {CONNECTION_LOG_CATEGORIES.map((category) => (
+                <option key={category} value={category}>{category}</option>
+              ))}
+            </select>
+            <label className="pcm-search">
+              <Search size={14} aria-hidden="true" />
+              <input ref={searchRef} type="search" aria-label="搜索日志" placeholder="搜索消息或原因码 (/)" value={logKeyword} onChange={(event) => setLogKeyword(event.target.value)} />
+            </label>
+            <label className="pcm-check">
+              <input type="checkbox" checked={autoScroll} onChange={(event) => setAutoScroll(event.target.checked)} /> 自动滚动
+            </label>
+            <button
+              type="button"
+              className="btn secondary"
+              onClick={() => copyText(filteredLogs.slice(-500).map((entry) => `${new Date(entry.t).toISOString()} [${entry.level}] [${entry.category}] ${entry.code} ${entry.message}`).join("\n"), `筛选项 ${filteredLogs.length} 条`)}
+            >
+              <Clipboard size={14} aria-hidden="true" /> 复制筛选结果
+            </button>
+          </div>
+          <div className="pcm-log-list" ref={logListRef} role="log" aria-label="连接日志">
+            {filteredLogs.length === 0 && <p className="pcm-empty-inline">没有匹配的日志。</p>}
+            {filteredLogs.slice(-1000).map((entry, index, arr) => (
+              <div
+                key={entry.id}
+                className={`pcm-log-row level-${entry.level} ${index === arr.length - 1 ? "fresh" : ""}`}
+                onClick={() => setExpandedLog(entry)}
+                tabIndex={0}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") setExpandedLog(entry);
+                }}
+              >
+                <span>{new Date(entry.t).toLocaleTimeString("zh-CN", { hour12: false })}</span>
+                <span className="pcm-log-level">{entry.level}</span>
+                <span>{entry.deviceId}</span>
+                <span>{entry.category}</span>
+                <strong>{entry.code}</strong>
+                <span className="pcm-log-msg">{entry.message}</span>
+                <button
+                  type="button"
+                  className="btn ghost"
+                  aria-label="复制单条日志"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    copyText(`${new Date(entry.t).toISOString()} [${entry.level}] [${entry.category}] ${entry.code} ${entry.message}`, entry.code);
+                  }}
+                >
+                  <Clipboard size={13} />
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {drawerDevice && drawerTracker && (
+        <div className="pcm-drawer-overlay" onClick={closeDrawer}>
+          <aside
+            className="pcm-drawer"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`${drawerDevice.name} 设备详情`}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <header>
+              <div>
+                <h2>{drawerDevice.name}</h2>
+                <StatusPill state={drawerTracker.status.state} quality={drawerTracker.status.quality} />
+              </div>
+              <button type="button" className="btn ghost" aria-label="关闭设备详情" onClick={closeDrawer}><X size={18} /></button>
+            </header>
+            <div className="pcm-drawer-body">
+              <h3>连接信息</h3>
+              <dl className="pcm-info-grid">
+                <div><dt>主机</dt><dd>{drawerDevice.host}</dd></div>
+                <div><dt>HTTP 端口</dt><dd>{drawerDevice.port}</dd></div>
+                <div><dt>TLS 端口</dt><dd>{drawerDevice.real ? "8443（按设备发现）" : "—"}</dd></div>
+                <div><dt>证书指纹前 12 位</dt><dd>{drawerDevice.fingerprint ? drawerDevice.fingerprint.slice(0, 12) : "—"}</dd></div>
+                <div><dt>角色</dt><dd>{drawerDevice.role}</dd></div>
+                <div><dt>发现方式</dt><dd>{drawerDevice.real ? "已有记录 / 手动或 mDNS" : "本地演示"}</dd></div>
+                <div><dt>安全模式</dt><dd>{drawerDevice.securityMode === "https-pinned" ? "HTTPS + pin" : "HTTP-only"}</dd></div>
+                <div><dt>当前工况</dt><dd>{CONDITION_COPY[drawerTracker.status.condition].label}</dd></div>
+              </dl>
+              {drawerTracker.status.state !== "online" && drawerTracker.status.lastOkAt != null && (
+                <p className="pcm-meta">数据截至 {new Date(drawerTracker.status.lastOkAt).toLocaleTimeString("zh-CN", { hour12: false })}</p>
+              )}
+              <h3>最近事件</h3>
+              <ul>
+                {events.filter((event) => event.deviceId === drawerDevice.id).slice(0, 3).map((event) => (
+                  <li key={event.id}>{event.title} · {event.occurredAt}</li>
+                ))}
+                {events.filter((event) => event.deviceId === drawerDevice.id).length === 0 && <li>暂无事件</li>}
+              </ul>
+              <h3>状态迁移与连接时间线</h3>
+              <ol className="pcm-drawer-timeline">
+                {drawerTracker.status.transitions.map((tr, index) => (
+                  <li key={index}>
+                    {new Date(tr.t).toLocaleTimeString("zh-CN", { hour12: false })} · {stateLabel(tr.from)} → {stateLabel(tr.to)} · {tr.code}
+                  </li>
+                ))}
+                {drawerTracker.status.transitions.length === 0 && <li>暂无迁移</li>}
+              </ol>
+              {missed && <div className="notice">错过事件：{missed.count} 条</div>}
+              {diagnostic && diagnostic.filename.includes(drawerDevice.name.replace(/[^\w\u4e00-\u9fa5-]+/g, "_")) && (
+                <p className="pcm-meta">已生成脱敏诊断包：{diagnostic.filename}（Markdown + JSON）</p>
+              )}
+            </div>
+            <footer className="pcm-drawer-footer">
+              <button type="button" className="btn secondary" onClick={() => retry(drawerDevice, drawerTracker)}><RefreshCw size={14} /> 立即重试</button>
+              <button type="button" className="btn secondary" onClick={() => copyText(`${drawerDevice.host}:${drawerDevice.port}`, "设备地址")}>复制地址</button>
+              <button type="button" className="btn primary" onClick={() => exportDiagnostic(drawerDevice, drawerTracker)}><Download size={14} /> 导出诊断包</button>
+            </footer>
+          </aside>
+        </div>
+      )}
+
+      {expandedLog && (
+        <div className="pcm-modal-overlay" onClick={() => setExpandedLog(null)}>
+          <div className="pcm-modal panel" role="dialog" aria-modal="true" aria-label="日志详情" onClick={(event) => event.stopPropagation()}>
+            <header>
+              <h3>{expandedLog.code}</h3>
+              <button type="button" className="btn ghost" aria-label="关闭日志详情" onClick={() => setExpandedLog(null)}><X size={16} /></button>
+            </header>
+            <p>设备：{expandedLog.deviceId} · 时间：{new Date(expandedLog.t).toLocaleString("zh-CN", { hour12: false })} · 级别：{expandedLog.level} · 类别：{expandedLog.category}</p>
+            <p>完整消息：{expandedLog.message}</p>
+            <p>建议：{describeError(expandedLog.code).recovery}</p>
+            <button type="button" className="btn secondary" onClick={() => copyText(`${expandedLog.code} ${expandedLog.message}`, "日志详情")}>复制日志</button>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}

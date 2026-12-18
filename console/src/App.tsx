@@ -89,6 +89,7 @@ import { eventInRange, type EventTimeRange } from "./eventFilter";
 import { canExportSnapshot, MAX_MANAGED_DEVICES, managedDeviceCount, roleCan } from "./domain";
 import { clearLegalStatus, readLegalStatus, saveLegalStatus, type LegalStatus } from "./firstRun";
 import {
+  Activity,
   ArrowLeft,
   Ban,
   Bell,
@@ -123,6 +124,8 @@ import { DevicesPage } from "./pages/DevicesPage";
 import { EventsPage } from "./pages/EventsPage";
 import { assertNoPlaintextSecrets, toPersistedDeviceRecord } from "./monitor/secretStorageGuard";
 import { MonitorPage, type MonitorLayout } from "./pages/MonitorPage";
+import { ConnectionMonitorPage } from "./pages/ConnectionMonitorPage";
+import { ConnectionLogStore } from "./pcMonitor";
 import { SettingsPage } from "./pages/SettingsPage";
 import { ACTION_COPY } from "./ui/actions";
 import { IconButton } from "./ui/IconButton";
@@ -201,10 +204,10 @@ function saveRealDevices(devices: Device[]) {
   }
 }
 
-type View = "monitor" | "ai" | "events" | "devices" | "settings" | "update";
+type View = "monitor" | "connections" | "ai" | "events" | "devices" | "settings" | "update";
 
 /** 全部合法视图，用于 hash 深链校验。 */
-const VALID_VIEWS: readonly View[] = ["monitor", "ai", "events", "devices", "settings", "update"];
+const VALID_VIEWS: readonly View[] = ["monitor", "connections", "ai", "events", "devices", "settings", "update"];
 
 /** 从 URL hash 读取初始视图（如 #events），非法值回退监控页。 */
 export function readViewFromHash(hash: string = window.location.hash): View {
@@ -225,6 +228,7 @@ type ModalState =
 
 const viewTitles: Record<View, string> = {
   monitor: "监控工作台",
+  connections: "连接监控",
   ai: "AI 值守",
   events: "事件中心",
   devices: "设备管理",
@@ -470,6 +474,7 @@ export default function App() {
   }, [aiRuntime]);
 
   // 作业陪伴统计与提醒（T09075）：只处理作业场景观察，统计在座/离桌；不识别内容、不录音。
+  const [connectionLogStore] = useState(() => new ConnectionLogStore());
   const [localApi] = useState(() => new LocalReadonlyApi({ storage: defaultAiStorage() }));
   const handleLocalApiEvent = useCallback(
     (action: string, detail: string) => pushAudit(action, "成功", detail),
@@ -1698,6 +1703,15 @@ export default function App() {
               }}
             />
           )}
+          {view === "connections" && (
+            <ConnectionMonitorPage
+              devices={devices}
+              events={events}
+              logStore={connectionLogStore}
+              onOpenEventCenter={() => navigate("events")}
+              onAudit={(action, detail) => pushAudit(action, "成功", detail)}
+            />
+          )}
           {view === "events" && (
             <EventsPage
               devices={devices}
@@ -1991,6 +2005,7 @@ function Sidebar({
       </div>
       <nav className="nav" aria-label="工作区页面">
         <NavButton icon={Monitor} label={ACTION_COPY.navMonitor.label} description={ACTION_COPY.navMonitor.description} count={deviceCount} active={view === "monitor"} onClick={() => go("monitor")} />
+        <NavButton icon={Activity} label={ACTION_COPY.navConnections.label} description={ACTION_COPY.navConnections.description} active={view === "connections"} onClick={() => go("connections")} />
         <NavButton icon={Sparkles} label={ACTION_COPY.navAi.label} description={ACTION_COPY.navAi.description} active={view === "ai"} onClick={() => go("ai")} />
         <NavButton icon={Clock} label={ACTION_COPY.navEvents.label} description={ACTION_COPY.navEvents.description} count={unreadCount} active={view === "events"} onClick={() => go("events")} />
         <NavButton icon={Smartphone} label={ACTION_COPY.navDevices.label} description={ACTION_COPY.navDevices.description} count={deviceCount} active={view === "devices"} onClick={() => go("devices")} />
