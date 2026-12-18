@@ -1,10 +1,10 @@
 # QuietSentry 三期 · PC 端监控产品需求文档
 
-> 版本：v1.2（内部评审定稿 · 二次全面评审核对与 Chrome/Edge 走查）
-> 日期：2026-12-17（T09027 内部评审定稿 2026-12-18）
-> 任务号：T09025（v1.0 初稿 / v1.1 评审修订 / v1.2 二次评审核对既有代码契约）
+> 版本：v1.3（内部评审定稿 · 架构口径与实现状态对齐）
+> 日期：2026-12-18
+> 任务号：T09025（v1.0 初稿 / v1.1 评审修订 / v1.2 二次评审核对既有代码契约 / v1.3 对齐仓库实际实现与遗漏清单）
 > 关联基线：[`PRD-QuietSentry.md`](PRD-QuietSentry.md)（Android 摄像头端）、[`PRD-QuietSentry-PC.md`](PRD-QuietSentry-PC.md)（一期 PC Console）、[`14-AI增强PRD.md`](14-AI增强PRD.md)（二期 AI 值守）、[`PRD-QuietSentry-PC-MONITOR-DEMO.html`](PRD-QuietSentry-PC-MONITOR-DEMO.html)（配套单文件离线 Demo）
-> 修订记录：评审发现与逐条处置见附录 B（含 v1.1 修订记录与 v1.2 二次评审核对记录 F-13~F-33）。
+> 修订记录：评审发现与逐条处置见附录 B（含 v1.1 修订记录、v1.2 二次评审核对记录 F-13~F-33 与 v1.3 实现状态对齐记录）；实现核对与遗漏开发清单见附录 C（关联待办 T09161~T09169）。
 
 ## 0 一页结论
 
@@ -289,13 +289,14 @@ flowchart LR
             TRANS[transport.rs<br/>HTTPS 请求与超时 1.5s]
             RDEV[real_device.rs<br/>/api/status /api/events 等]
             RECON[reconnect.rs<br/>退避 500ms×2^n 封顶 8s]
-            MON[connection_monitor.rs（新增）<br/>2s 探测调度 / 阈值判定 / 样本环形缓冲]
-            CAM[pc_camera.rs（新增）<br/>本机摄像头采集 / MJPEG 编码 / 隐私遮罩 / 数字变焦]
-            CAMSRV[pc_camera_server.rs（新增）<br/>HTTP/HTTPS + mDNS + 配对 + 观看名额 + 控制 API]
-            DIAG[diagnostics.rs（扩展）<br/>脱敏诊断包]
-            NOTI[notifications.rs<br/>本地通知与冷却]
+            MON[connection_monitor.rs<br/>2s 探测运行时 / 阈值判定 / 样本环形缓冲]
+            CAM[pc_camera.rs<br/>本机摄像头采集 / MJPEG 编码 / 隐私遮罩 / 数字变焦]
+            CAMSRV[pc_camera_server.rs<br/>HTTP/HTTPS + mDNS + 配对 + 观看名额 + 控制 API]
+            DIAG[console/src/diagnostics.ts + pcMonitor.ts<br/>脱敏诊断包]
+            NOTI[notifications.rs + console/src/notifications.ts<br/>本地通知与冷却]
         end
-        subgraph React["React + TypeScript UI"]
+        subgraph React["React + TypeScript UI 与逻辑层"]
+            TSMON[monitor/*.ts + pcMonitor.ts<br/>状态机 / 阈值 / NFR 纯逻辑 / 运行时桥接]
             OV[总览 Overview]
             CONN[连接监控 Connection]
             CAMV[PC 摄像头 Camera]
@@ -322,8 +323,9 @@ flowchart LR
     MON --> DB
     MON --> NOTI
     MON --> React
+    React --> TSMON
     React -- Tauri invoke / 事件订阅 --> Rust
-    DIAG --> DB
+    TSMON --> DB
 ```
 
 **数据流向与「服务端逻辑」说明：**
@@ -339,14 +341,14 @@ flowchart LR
 | --- | --- | --- | --- |
 | `DeviceServer` | Android（已有） | 鉴权、状态/事件/媒体/镜头控制接口 | 不改接口（PC 观看端与 PC 相机节点复用其 API 语义） |
 | `real_device.rs` | Rust（已有） | 调 `/api/info`、`/api/status`、`/api/events`、`/api/pair` 等 | 复用；状态探测周期由 App 层调度改为 2 s；**补齐 `DeviceStatus` 缺失的 `version`、`lastEventAt`、`camera` 三个字段**（现结构体仅 18 字段，PCM-FR-06「字段全量」与 §6.2 `since` 基准依赖它们）；补 `/api/camera` 读取（P1 PC 端镜头控制 UI 需要）；HTTP 客户端由 `curl --insecure` 改为带真实证书 pin（见 §6.3、附录 B F-13） |
-| `connection_monitor.rs` | Rust（新增规划） | 2 s 调度单设备探测、RTT 统计、阈值判定、状态迁移、样本环形缓冲、日志事件生成 | 新增 |
-| `reconnect.rs` / `reconnectStore.ts` | Rust + TS（已有） | 断连分类与退避策略 | 复用现有 `nextBackoff`，增加「低频恢复探测」阶段；`classifyDisconnect` 须按 HTTP 状态区分 401 与 403（§6.1） |
-| `pc_camera.rs` | Rust（新增规划） | 枚举/打开本机摄像头、取帧、MJPEG 帧缓存、主/子码流缩放、数字变焦裁切、隐私遮罩（整幅涂黑黑帧）、暂停/本机恢复、设备拔出/热插拔监测 | 新增 |
-| `pc_camera_server.rs` | Rust（新增规划） | 本机相机节点的本地 HTTP/HTTPS 监听（HTTP 8081–8099 起 / HTTPS 8443–8462 取空闲端口并**持久化**）、自签证书与 TLS 指纹、**配对身份密钥对（secp256r1）与配对身份指纹**、mDNS 广播、`quietsentry://pair` 二维码内容、6 位配对码（失败冷却）与授权表（令牌哈希存储）、观看并发上限 5、兼容 §5.7 的接口与错误码 | 新增 |
-| `connectionStore.ts` | TS（新增规划） | 多设备连接状态、指标、日志的内存状态与订阅 | 新增 |
-| 总览 / 连接监控 / PC 摄像头 / 日志中心 | React（新增规划） | 四视图 + 设备详情抽屉 | 新增 |
-| `diagnostics.rs` | Rust（已有，扩展） | 汇总状态、样本、日志、PC 摄像头节点状态并做脱敏 | 扩展字段 |
-| `notifications.rs` | Rust（已有） | Windows 本地通知、60 s 冷却去重 | 扩展异常类型与摄像头异常 |
+| `connection_monitor.rs` | Rust（已有，T09161） | 运行期 2 s 探测调度、RTT/心跳/工况阈值判定、状态迁移、样本环形缓冲（1800）与日志环形缓冲（5000）；经 Tauri 命令 `connection_monitor_*` 暴露给前端，由 `console/src/monitor/runtime.ts` 通过 IPC 白名单调用 | 已实现；不直接绘制 UI、不承载路由/页面状态 |
+| `reconnect.rs` / `reconnectStore.ts` | Rust + TS（已有） | 断连分类与退避策略 | 复用现有 `nextBackoff`，增加「低频恢复探测」阶段；`classifyDisconnect` 按 HTTP 状态区分 401 与 403（§6.1，T09166 回归） |
+| `pc_camera.rs` | Rust（已有，T09163） | 枚举/打开本机摄像头、取帧、JPEG 帧缓存、数字变焦裁切、隐私遮罩（整幅涂黑黑帧）、暂停/本机恢复、设备选择，经 Tauri 事件推帧（≤15 fps，本机不回环） | 已实现 P0 单摄像头/变焦/遮罩/暂停；多摄像头切换属 P1 |
+| `pc_camera_server.rs` | Rust（已有，T09164） | 本机相机节点本地 HTTP/HTTPS 监听（HTTP 8081–8099 起 / HTTPS 8443–8462 取空闲端口并**持久化**）、自签证书与 TLS 指纹、**配对身份密钥对（secp256r1）与配对身份指纹**、mDNS 广播、`quietsentry://pair` 二维码内容、6 位配对码（失败冷却）与授权表（令牌哈希存储）、观看并发上限 5、兼容 §5.7 的接口与错误码 | 已实现本机节点与配对/控制 API（T09164 端到端测试通过） |
+| `console/src/monitor/*` + `pcMonitor.ts` | TS 逻辑层（已有，T09161/T09165/T09168） | `ConnectionProbeTracker` 状态机、退避/阈值/日志/通知/诊断纯逻辑，以及 `localBoundary`/`ipcAllowlist`/`fingerprintFuse`/`frameVault`/`permissionIsolation`/`renderPerf`/`resourceRelease`/`coldStart`/`soakVerifier`；经 `monitor/runtime.ts` 与 `monitor/runtimeBridge.ts` 接入真实链路 | 已实现；UI 只消费该层状态与事件 |
+| 总览 / 连接监控 / PC 摄像头 / 日志中心 | React（已有，T09162/T09165） | `App.tsx` 中的四视图状态与侧栏入口 + `pages/ConnectionMonitorPage.tsx` + `pages/PcCameraPage.tsx`（设备详情抽屉、日志中心、诊断导出、系统通知、漏收事件摘要） | 已实现；页面不重复实现阈值/状态机 |
+| 诊断包 | TS + Rust 协作（已有，T09167） | `console/src/diagnostics.ts`（500 条日志 + 180 条采样 + 二次脱敏扫描）与 `pcMonitor.ts::buildDiagnosticBundle`（按设备导出 + PC 节点摘要/CAMERA 日志）；Rust 侧不单独维护 `diagnostics.rs` | 已实现；不含画面/令牌/配对码 |
+| 本地通知 | Rust + TS 协作（已有，T09167） | `notifications.rs` 负责 Windows Toast 投递与文本转义；`console/src/notifications.ts` 负责开关、免打扰、60 s 冷却与失败降级；`pcMonitor.ts::LocalAlertNotifier` 负责异常触发码与抑制记录 | 已实现；应用未运行不发通知 |
 
 ### 4.3 数据同步机制
 
@@ -721,7 +723,7 @@ interface PcCameraNodeStatus {
 | PCM-FR-02 | 设备连接状态卡片与指示器（P0） | 每台设备一张卡：名称/型号/角色、状态胶囊（色 + 图标 + 文字，不单靠颜色）、延迟 RTT、码率、电量、温度、最近心跳年龄、最近 60 次探测小方块条（成功 `--ok`、失败 `--danger`、无数据 `--line`）、波动/工况角标；点击卡片打开详情抽屉；卡片内提供「立即重试」图标按钮 | 各状态视觉与 5.4 字典一致；状态切换有 220 ms 过渡；「立即重试」在 100 ms 内给出按下态并在完成后更新卡片 |
 | PCM-FR-03 | 实时链路曲线（P0） | 1 s 刷新；指标切换「延迟 ms / 码率 kbps / 心跳年龄 s」；时间窗 60 s（默认）/ 5 min / 15 min；阈值色带：延迟 150 ms 起 `--warn`、400 ms 起 `--danger`；显示当前值、P50、最大值；无数据时画基线网格与「等待样本」文案 | 60 s 窗口保留 30 点以上；切换指标/窗口 ≤ 100 ms 完成重绘；曲线不越出容器，高 DPI 屏幕不模糊 |
 | PCM-FR-04 | 连接状态机与重连可视化（P0） | 横向状态条：`发现 → 配对 → 连接中 → 在线` 主干，旁支展示 `波动 / 重连中 / 离线` 与 `已暂停 / 隐私遮罩 / 授权过期`；高亮当前状态，已完成节点实色；右侧「最近状态迁移时间线」列出最近 10 条（时间、从→到、原因码、耗时）；重连中显示「第 n 次重试 · 下次 x 秒后」与进度环，附「立即重试」按钮 | 状态迁移与后端日志逐条一致；倒计时每秒更新；退避序列与 6.1 完全一致 |
-| PCM-FR-05 | 实时日志中心（P0） | 级别筛选（全部/INFO/WARN/ERROR）、设备筛选、类别筛选（发现/配对/TLS/心跳/流/事件/鉴权/状态）、关键词搜索；自动滚动可暂停/恢复；单条点击展开详情（原因码、设备、时间、完整消息、建议）；支持复制单条与「复制当前筛选结果」（最多 500 条）；新日志滑入高亮 1.5 s | 5000 条日志下筛选 ≤ 200 ms、滚动流畅；空结果显示空态；导出/复制内容已脱敏 |
+| PCM-FR-05 | 实时日志中心（P0） | 级别筛选（全部/INFO/WARN/ERROR）、设备筛选、类别筛选（发现/配对/TLS/心跳/流/事件/鉴权/状态/摄像头 CAMERA，与 PCM-FR-22 一致）、关键词搜索；自动滚动可暂停/恢复；单条点击展开详情（原因码、设备、时间、完整消息、建议）；支持复制单条与「复制当前筛选结果」（最多 500 条）；新日志滑入高亮 1.5 s | 5000 条日志下筛选 ≤ 200 ms、滚动流畅；空结果显示空态；导出/复制内容已脱敏 |
 | PCM-FR-06 | 设备详情抽屉（P0） | 右侧抽屉 480 px：连接信息（主机、HTTP 端口、TLS 端口、证书指纹前 12 位、角色、发现方式 mDNS/手动、安全模式 HTTPS + pin）、`/api/status` 全量字段的中文解释、当前工况、最近事件 3 条、连接与状态迁移时间线；离线时标注「数据截至 HH:mm:ss」 | 点击卡片 1 次可达；Esc 关闭并把焦点还给来源卡片；打开时焦点落入抽屉 |
 | PCM-FR-07 | 本地异常通知（P0） | 触发条件：离线 ≥ 15 s、`auth_expired`、`E_FINGERPRINT_MISMATCH`、`stoppedReason` 为 `heat_stop`/`low_battery_stop`、`heartbeatAgeMs > 180 s`；同一设备同一原因码 60 s 冷却去重；仅应用运行期间发送 Windows 本地通知，同时托盘图标显示异常徽标；通知点击打开对应设备详情 | 100 次故障注入中通知与冷却命中正确；通知内容不含敏感字段；应用未运行时无通知 |
 | PCM-FR-08 | 重连后错过事件摘要（P0） | 按 §6.2 拉取并生成摘要卡（错过条数、时间范围、最近 3 条）；显示在总览顶部与设备详情；点击跳转事件中心对应筛选 | 构造离线 2 分钟并产生 3 条事件，恢复后摘要显示 3 条；无新增事件时不显示摘要卡 |
@@ -1016,7 +1018,7 @@ interface PcCameraNodeStatus {
 
 | 交付物 | 路径 |
 | --- | --- |
-| 三期 PC 端监控 PRD（v1.2） | `docs/16-PC端监控PRD.md` |
+| 三期 PC 端监控 PRD（v1.3） | `docs/16-PC端监控PRD.md` |
 | 单文件交互式 Demo（含 PC 摄像头视图，v1.2） | `docs/PRD-QuietSentry-PC-MONITOR-DEMO.html` |
 | 文档索引登记 | `docs/README.md` |
 | 既有缺陷前置修复（F-03，v1.2 随附） | `console/src-tauri/src/stream.rs`、`console/src/streamStore.ts`、`console/src/streamStore.test.ts` |
@@ -1151,7 +1153,7 @@ interface PcCameraNodeStatus {
 | F-23 | 中 | 接口细节残留：`/api/revoke` 的 `all`/`token`/`fingerprint` 与 `missing_target`；`/api/pause` 409/503；`switch|zoom` 409 `not_running`/400 `bad_json`；未采集/暂停/遮罩下 zoom、switch、pause 行为未定义 | §5.1/§5.7.2 补齐错误码与未采集语义（409 `not_running`；已暂停 pause 幂等 200） |
 | F-24 | 中 | 令牌哈希存储与按令牌撤销冲突（`/api/leave`、`revoke{token}` 以令牌原文定位） | §5.7.1「令牌」：来令牌求 SHA-256 哈希定位、常量时间比对、按客户端公钥指纹索引 |
 | F-25 | 中 | 未声明 PC 节点不复制安卓的 Basic 集成通道（集成开启时 `/api/live`、`/api/snapshot` 可无令牌 Basic） | §5.1「不提供的鉴权通道」、§5.7.2、§6.3、TC-34 |
-| F-26 | 中 | `real_device.rs::DeviceStatus` 仅 18 字段，缺 `version`/`lastEventAt`/`camera`；§4.2 只登记了 `/api/camera` | §4.2 明确补齐三个字段并列为 PCM-FR-06/§6.2 前置 |
+| F-26 | 中 | `real_device.rs::DeviceStatus` 仅 18 字段，缺 `version`/`lastEventAt`/`camera`；§4.2 只登记了 `/api/camera` | §4.2 明确补齐三个字段并列为 PCM-FR-06/§6.2 前置；**v1.3 已实施（T09166，commit `ac10e57`）**：`DeviceStatus` 扩为 21 字段并新增 `real_device_camera` 命令，`info` 已配对走 pin 校验 |
 | F-27 | 中 | 2 s 轮询的连接预算缺失（设备端每连接串行排队，T07198；`MAX_CLIENTS=32`） | §11.1 NFR-PCM-01 给出预算（2 次/秒短连接、约占 3%），新增 NFR-PCM-13 退让（回落 3 s 并标「已降频」）；§14 同步 |
 | F-28 | 中 | 自发现回环未定义（本机会发现自己的节点，可能重复添加或自我配对） | §4.3 发现加自发现过滤；TC-26/TC-33 |
 | F-29 | 低 | KPI 探测成功率口径不一致（PCM-FR-01 写「近 60 次成功数/60」，Demo 为全部设备 × 60 点汇总） | PCM-FR-01 统一为「近 60 个周期内全部设备探测点成功数/总点数」，与 Demo 一致 |
@@ -1165,3 +1167,37 @@ interface PcCameraNodeStatus {
 Chrome 158.0.8127.109 与 Edge 159.0.4402.55 无头 CDP 走查通过：四视图切换、日志搜索/筛选/复制/详情弹窗、快捷键 `1/2/3/4/J/K/Esc//`、设备抽屉焦点归还、Toast 通知、“模拟断网 10 秒”完整呈现「在线·波动 → 重连中（退避）→ 离线 → 恢复并弹出错过事件摘要」；0 控制台错误、0 外部网络请求。Firefox/Safari 本机未安装（按 TC-20 为加分项，不阻塞）。评审无阻塞项，仅修复 Demo 头部注释 v1.1→v1.2 笔误。评审记录见 `docs/evidence/t09027/report-review-2026-12-18.md`。本 PRD 状态更新为**内部评审定稿 v1.2**。
 
 **v1.2 结论**：连接监控主线与 Demo 保持可用；PC 摄像头节点的对外契约已与 Android 既有客户端的指纹、配对、遮罩、变焦、端口与扫码实现逐条对齐，可作为 PCM-FR-18~22 的实施依据。F-13（真实证书 pin）、F-26（`DeviceStatus` 补字段）与 F-21（401/403 分类）属既有 Console 代码修复，已列为实施前置项，本文档不改动其代码。
+
+### v1.3 实现状态对齐记录（2026-12-18，T09169）
+
+> 对照仓库实际文件（`console/src-tauri/src/{connection_monitor,pc_camera,pc_camera_server,notifications,real_device}.rs`、`console/src/monitor/*`、`console/src/{pcMonitor,diagnostics,notifications}.ts`、`console/src/pages/*`）核对 v1.2 文档口径，消除「规划文件名与仓库实际不符」问题，并登记遗漏开发项闭环状态。
+
+| 编号 | 级别 | 发现（证据） | 处置（v1.3） |
+| --- | --- | --- | --- |
+| F-34 | 中 | §4.1/§4.2 仍把 `connection_monitor.rs`/`pc_camera.rs`/`pc_camera_server.rs` 标为「新增规划」，且列出不存在的 `diagnostics.rs` 与 `connectionStore.ts`，与仓库已落地文件冲突 | §4.1 架构图与 §4.2 职责表改为实际文件与职责边界：Rust 运行时/IPC + TS 逻辑层 + React 页面三层；诊断改由 `console/src/diagnostics.ts` + `pcMonitor.ts` 实现；状态存储由 `pcMonitor.ts`/`monitor/*` + `App.tsx` 承载 |
+| F-35 | 低 | PCM-FR-05 日志类别筛选未包含 `CAMERA`，与 PCM-FR-22「日志中心新增 CAMERA 类别」不一致 | PCM-FR-05 类别枚举补充「摄像头 CAMERA」并与 PCM-FR-22 对齐 |
+| F-36 | 中 | 代码审计发现 T09161~T09168 存在实现遗漏（Rust 运行时、页面视图、原生采集、节点服务、PC 页面、21 字段融合、诊断/通知/漏收补偿、NFR 接线） | 新建 MTask 待办 T09161~T09169 并按序闭环，详见附录 C；T09164~T09168 已实施并提交 |
+| F-37 | 中 | NFR 纯逻辑模块此前仅在单测中调用，无运行期证据 | T09168 通过 `monitor/runtimeBridge.ts` 与页面/启动链路接线，并归档 `docs/evidence/T09168/report-T09168.md`；真机/长稳项登记环境缺口 |
+| F-38 | 低 | `docs/README.md` 仍描述 v1.2 且缺少 T09168 证据入口 | 同步 README 版本描述与证据索引 |
+
+## 附录 C：代码实现核对与遗漏开发清单（T09161~T09169）
+
+> 来源：v1.2 与仓库 `3a1b7e4` 核对后形成的遗漏开发单，均在 QuietSentry 二期项目内跟踪。状态截至 2026-12-18。
+
+| 待办 | 标题 | 范围 | 状态 |
+| --- | --- | --- | --- |
+| T09161 | [PRD-16] 实现 Rust 连接监控运行时并接线现有 monitor 逻辑模块 | `connection_monitor.rs` 运行时、IPC 命令与前端 monitor 逻辑接线 | 已完成（`done + verified`） |
+| T09162 | [PRD-16] 落地总览、连接监控、日志中心视图与设备详情抽屉 | 四视图/抽屉、KPI、曲线、日志筛选与脱敏复制 | 已完成（`done + verified`） |
+| T09163 | [PRD-16] 实现本机 PC 摄像头原生采集模块 pc_camera.rs | 枚举/打开/取帧/JPEG/变焦/遮罩/暂停与推帧事件 | 已完成（`done + verified`） |
+| T09164 | [PRD-16] 实现 PC 摄像头节点服务 pc_camera_server.rs 与配对/API | HTTP/HTTPS 节点、mDNS、身份/TLS 指纹、配对码/授权、观看名额与控制 API | 已完成（`done + verified`） |
+| T09165 | [PRD-16] 实现 PC 摄像头页面 UI 与远程接入控制 | 本机预览、设备选择、节点启停、配对码/二维码、观看端列表、CAMERA 日志 | 已完成（`done + verified`） |
+| T09166 | [PRD-16] 补齐 DeviceStatus F-26 字段与 PC 摄像头设备融合 | 21 字段、`camera` 命令/字段、本机 PC 摄像头作为第 5 台设备卡片 | 已完成（`done + verified`） |
+| T09167 | [PRD-16] 接入诊断包、系统通知与漏收事件汇总 | 诊断导出接线与节点摘要、免打扰/冷却/失败降级、重连按 since 拉取漏收事件、敏感信息清理 | 已完成（`done + verified`） |
+| T09168 | [PRD-16] 完成 NFR 模块接线与性能安全验收 | 9 个 NFR 模块运行期接线、IPC/权限核对、验证报告与缺口登记 | 已完成（`done + verified`，真机/长稳缺口已登记） |
+| T09169 | [PRD-16] 同步修订 PRD 架构口径与日志类别（v1.3） | PRD 架构/日志类别/F-26/附录 C 与 README 同步 | 本单交付（文档修订） |
+
+### 后续实施/环境缺口（仅登记，不伪造实测）
+
+- 24h soak（NFR-PCM-05）、冷启动 30 次 P95（NFR-PCM-03）、4 设备 30 分钟资源采样（NFR-PCM-04）需在空载宿主与模拟/真机设备上补测；
+- 真机摄像头 50 次连续启停（NFR-PCM-11）、安卓/PC 远程观看首帧 P95 与 5 路并发（NFR-PCM-10）、USB/权限/休眠故障注入（NFR-PCM-12）需真机环境；
+- 详见 `docs/evidence/T09168/report-T09168.md`。

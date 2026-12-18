@@ -36,7 +36,7 @@
 | --- | --- |
 | [`08-体验与UI优化PRD.md`](08-体验与UI优化PRD.md) | 当前体验需求、竞品依据与下一轮验收指标 |
 | [`14-AI增强PRD.md`](14-AI增强PRD.md) | AI 值守 P0/P1 范围、14 条 FR、规则 DSL、对话白名单、Console 架构与验收口径（v0.2 评审稿，含首轮全面评审修订） |
-| [`16-PC端监控PRD.md`](16-PC端监控PRD.md) | 三期 PC 端连接监控 PRD（v1.2 内部评审定稿，T09025/T09027）：全面评审结论与 v1.1/v1.2 修订记录、竞品与技术调研、架构、异常处理、P0/P1/P2 功能（含 PC 摄像头本机监控与安卓/PC 远程接入契约：身份/TLS 指纹、扫码配对、遮罩与变焦口径对齐）、UI/UX 规范、NFR、TC-01~34 测试用例与 Demo 元素映射 |
+| [`16-PC端监控PRD.md`](16-PC端监控PRD.md) | 三期 PC 端连接监控 PRD（v1.3 对齐仓库实现口径，T09025/T09027/T09169）：全面评审结论与 v1.1/v1.2/v1.3 修订记录、竞品与技术调研、Rust 运行时/TS 逻辑层/React 页面职责边界、架构、异常处理、P0/P1/P2 功能（含 PC 摄像头本机监控与安卓/PC 远程接入契约：身份/TLS 指纹、扫码配对、遮罩与变焦口径对齐）、UI/UX 规范、NFR、TC-01~34 测试用例、Demo 元素映射与附录 C 遗漏开发清单（T09161~T09169） |
 | [`PRD-QuietSentry-PC-MONITOR-DEMO.html`](PRD-QuietSentry-PC-MONITOR-DEMO.html) | 16 号 PRD 配套的单文件离线交互 Demo（总览 / 连接监控 / PC 摄像头 / 日志中心 / 设备详情抽屉，无外部 CDN；含本机摄像头预览与浏览器真实摄像头授权回落、节点服务/配对二维码/双指纹/观看端模拟接入、远程变焦（含越界拒绝）与暂停、遮罩黑帧语义，JS 模拟数据波动与状态切换） |
 
 > 真正的未实现/待验收项，以 [`11-质量与验证记录.md`](11-质量与验证记录.md) §7 与 `docs/05` §1.1 为准。
@@ -64,6 +64,7 @@
 | T09028 | [`evidence/t09028/report-blocker-2026-12-18.md`](evidence/t09028/report-blocker-2026-12-18.md) | 三期连接监控异常链路真机联调阻塞记录（无 Android 真机，待补验步骤） |
 | T09027 | [`evidence/t09027/report-review-2026-12-18.md`](evidence/t09027/report-review-2026-12-18.md)、[`img-demo-overview-chrome-2026-12-18.png`](evidence/t09027/img-demo-overview-chrome-2026-12-18.png)、[`img-demo-overview-edge-2026-12-18.png`](evidence/t09027/img-demo-overview-edge-2026-12-18.png) | 16 号 PRD 与单文件 Demo 内部评审及 Chrome/Edge 走查（四视图/日志/抽屉/模拟断网） |
 | T08569 | [`evidence/t08569/report-ai-functional-2026-12-18.md`](evidence/t08569/report-ai-functional-2026-12-18.md) | 三期 AI 功能验收复测（离线 AI 287 项、全量 Console 548 项、真实云 VLM 单帧/5 路/2 路并发与 P95 风险） |
+| T09168 | [`evidence/T09168/report-T09168.md`](evidence/T09168/report-T09168.md) | 三期 PC 监控 NFR 模块运行期接线证据与环境缺口登记（24h soak、冷启动、真机启停/远程观看待补测） |
 
 ## 6 文档维护规则
 
