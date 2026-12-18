@@ -11,6 +11,8 @@ export interface FeedbackBarProps {
   existing?: AiFeedback;
   onSubmit: (type: FeedbackType, reason?: FeedbackReason) => void;
   onUndo?: () => void;
+  /** AI 关闭/暂停后历史观察只读：仅展示已有反馈，不再提供提交与撤销操作。 */
+  readOnly?: boolean;
 }
 
 const REASONS: Array<{ value: FeedbackReason; label: string }> = [
@@ -28,9 +30,27 @@ function doneLabel(type: FeedbackType): string {
 }
 
 /** 误报/漏报反馈条：一次点击记录，原因可选；调参建议需回到场景编辑确认。 */
-export function FeedbackBar({ observationId, sceneId, stats, existing, onSubmit, onUndo }: FeedbackBarProps) {
+export function FeedbackBar({ observationId, sceneId, stats, existing, onSubmit, onUndo, readOnly = false }: FeedbackBarProps) {
   const [askReason, setAskReason] = useState(false);
   const [done, setDone] = useState<string | null>(existing ? doneLabel(existing.type) : null);
+
+  if (readOnly) {
+    return (
+      <div className="ai-feedback-wrap">
+        <div className="ai-feedback ai-feedback-readonly" role="note">
+          <span>
+            {existing ? doneLabel(existing.type) : "AI 值守已关闭，历史观察只读保留"}
+          </span>
+          <span className="ai-feedback-readonly-hint">只读：重新开启 AI 值守后才能修改反馈</span>
+        </div>
+        {stats && stats.total > 0 && (
+          <p className="ai-feedback-stats">
+            本场景统计：准确率 {(stats.accuracy * 100).toFixed(0)}% · 误报 {stats.falsePositive} 次 · 漏报 {stats.missed} 次
+          </p>
+        )}
+      </div>
+    );
+  }
 
   const submit = (type: FeedbackType, reason?: FeedbackReason) => {
     onSubmit(type, reason);

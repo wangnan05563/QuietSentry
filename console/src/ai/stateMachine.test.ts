@@ -22,7 +22,7 @@ describe("AI 状态机", () => {
     expect(sm.canReadFrames()).toBe(false);
     expect(sm.healthOk()).toBe(true);
     expect(sm.phase).toBe("ready");
-    expect(sm.statusText()).toBe("AI 值守中 · 本地 · 画面不出局域网");
+    expect(sm.statusText()).toBe("AI 值守中 · 按当前模型策略读取画面");
     expect(sm.canReadFrames()).toBe(true);
   });
 

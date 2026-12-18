@@ -80,7 +80,7 @@ describe("AI 工作区组件", () => {
   it("监控/设置页快捷开关展示隐私与最近分析时间", () => {
     const machine = new AiStateMachine(() => NOW);
     const onToggle = vi.fn();
-    const container = render(<AiQuickStatus machine={machine} compact onToggle={onToggle} />);
+    const container = render(<AiQuickStatus machine={machine} compact onToggle={onToggle} onboardingStorage={{ getItem: () => "1", setItem: () => undefined }} />);
     expect(container.textContent).toContain("已关闭");
     expect(container.textContent).toContain("本地 · 画面不出局域网");
     expect(container.textContent).toContain("最近分析 尚未分析");

@@ -17,7 +17,7 @@ export interface AiStateSnapshot {
 const LABELS: Record<AiPhase, string> = {
   off: "AI 值守已关闭；监控与录像正常",
   connecting: "正在连接本地模型…",
-  ready: "AI 值守中 · 本地 · 画面不出局域网",
+  ready: "AI 值守中 · 按当前模型策略读取画面",
   analyzing: "正在理解画面…",
   degraded: "AI 暂时不可用，监控继续；事件已保留",
   paused: "隐私暂停：AI 不读取画面",
@@ -133,8 +133,9 @@ export class AiStateMachine {
     return this.snapshot.phase === "ready" || this.snapshot.phase === "analyzing";
   }
 
-  statusText(sceneName?: string): string {
+  statusText(sceneName?: string, privacyLabel?: string): string {
     if (this.snapshot.phase === "analyzing" && sceneName) return `正在理解：${sceneName}`;
+    if (this.snapshot.phase === "ready" && privacyLabel) return `AI 值守中 · ${privacyLabel}`;
     return LABELS[this.snapshot.phase];
   }
 }

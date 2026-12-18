@@ -6,6 +6,7 @@ import type { AiStateMachine } from "../ai/stateMachine";
 import { AiKeySettings } from "../ai/ui/AiKeySettings";
 import { AiAlertSettings } from "../ai/ui/AiAlertSettings";
 import type { AiAlertPreferences } from "../ai/alerting";
+import type { PrivacySummary } from "../ai/privacyStatus";
 import { AiModelSettings } from "../ai/ui/AiModelSettings";
 import { AiQuickStatus } from "../ai/ui/AiQuickStatus";
 import { evaluateCacheQuota } from "../cacheQuota";
@@ -34,6 +35,7 @@ export function SettingsPage({
   cloudTesting,
   aiAlertPrefs,
   onAiAlertPrefsChange,
+  aiPrivacy,
 }: {
   prefs: Preferences;
   auditCount: number;
@@ -52,6 +54,7 @@ export function SettingsPage({
   cloudTesting: boolean;
   aiAlertPrefs: AiAlertPreferences;
   onAiAlertPrefsChange: (next: AiAlertPreferences) => void;
+  aiPrivacy?: PrivacySummary;
 }) {
   const quotaStatus = evaluateCacheQuota(prefs.cacheUsedGb, prefs.cacheQuotaGb, prefs.protectedGb ?? 0);
   const [perf, setPerf] = useState(() => buildPerformanceReport());
@@ -67,7 +70,7 @@ export function SettingsPage({
         </div>
       </div>
       <div className="settings-ai">
-        <AiQuickStatus machine={aiMachine} onToggle={onAiToggle} />
+        <AiQuickStatus machine={aiMachine} onToggle={onAiToggle} privacy={aiPrivacy} />
       </div>
       <div className="settings-grid">
         <section className="panel settings-card" aria-labelledby="generalSettingsTitle">

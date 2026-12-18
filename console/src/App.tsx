@@ -6,6 +6,7 @@ import { AiStateMachine } from "./ai/stateMachine";
 import { AiRuntime } from "./ai/aiRuntime";
 import type { CloudConsentInfo } from "./ai/aiRuntime";
 import { describeActiveModel, loadModels } from "./ai/modelConfig";
+import { describePrivacyMode } from "./ai/privacyStatus";
 import { createDefaultVault, readModelKey } from "./ai/keyStore";
 import { testCloudModel } from "./ai/cloudTest";
 import { createWorkspaceOrchestrator, eventTimestamp, type WorkspaceEvent } from "./ai/workspaceData";
@@ -367,6 +368,7 @@ export default function App() {
     eventsRef.current = events;
   }, [events]);
   const [aiModelLabel, setAiModelLabel] = useState(() => describeActiveModel(loadModels()));
+  const [aiPrivacy, setAiPrivacy] = useState(() => describePrivacyMode(loadModels()));
   const [aiVault] = useState(() => createDefaultVault());
   const [cloudConsent, setCloudConsent] = useState<CloudConsentRequest | null>(null);
   const [cloudTestResult, setCloudTestResult] = useState<string | null>(null);
@@ -1375,6 +1377,7 @@ export default function App() {
               onAiToggle={(enabled) => pushAudit("AI 值守开关", enabled ? "开启" : "关闭")}
               aiObservations={aiObservations}
               aiScenes={aiScenes}
+              aiPrivacy={aiPrivacy}
               aiEventDeviceMap={Object.fromEntries(
                 aiEvents.map((event) => [String(event.eventId), String(event.deviceId)]),
               )}
@@ -1568,10 +1571,14 @@ export default function App() {
               }}
               aiMachine={aiMachine}
               onAiToggle={(enabled) => pushAudit("AI 值守开关", enabled ? "开启" : "关闭")}
-              onAiModelsSaved={(models) => setAiModelLabel(describeActiveModel(models))}
+              onAiModelsSaved={(models) => {
+                setAiModelLabel(describeActiveModel(models));
+                setAiPrivacy(describePrivacyMode(models));
+              }}
               onTestCloud={(modelId) => void handleTestCloud(modelId)}
               cloudTestResult={cloudTestResult}
               cloudTesting={cloudTesting}
+              aiPrivacy={aiPrivacy}
             />
           )}
           {view === "update" && (
@@ -1630,6 +1637,7 @@ export default function App() {
               sceneId={eventObservation?.sceneId}
               feedback={eventFeedback}
               feedbackStats={feedbackStats(aiFeedback, eventObservation?.sceneId)}
+              readOnly={aiMachine.phase === "off" || aiMachine.phase === "paused"}
               onClose={() => setModal(null)}
               onToggleLock={() => toggleLock(modal.event)}
               onFeedback={(type, reason) => {
@@ -2312,6 +2320,7 @@ function EventDialog({
   sceneId,
   feedback,
   feedbackStats,
+  readOnly = false,
   onClose,
   onToggleLock,
   onExport,
@@ -2325,6 +2334,7 @@ function EventDialog({
   sceneId?: string;
   feedback?: AiFeedback;
   feedbackStats?: FeedbackStats;
+  readOnly?: boolean;
   onClose: () => void;
   onToggleLock: () => void;
   onExport: () => void;
@@ -2465,6 +2475,7 @@ function EventDialog({
               existing={feedback}
               onSubmit={onFeedback}
               onUndo={onUndoFeedback}
+              readOnly={readOnly}
             />
           ) : (
             <p className="ai-muted" role="status">

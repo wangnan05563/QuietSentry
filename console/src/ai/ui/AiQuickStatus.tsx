@@ -3,6 +3,13 @@ import { Power, PowerOff } from "lucide-react";
 import { IconButton } from "../../ui/IconButton";
 import type { AiStateMachine } from "../stateMachine";
 import type { AiPhase } from "../types";
+import {
+  hasCompletedAiOnboarding,
+  markAiOnboardingDone,
+  onboardingCopy,
+  type PrivacySummary,
+  type SimpleStorage,
+} from "../privacyStatus";
 
 const phaseLabel: Record<AiPhase, string> = {
   off: "已关闭",
@@ -22,16 +29,34 @@ const tone: Record<AiPhase, string> = {
   paused: "warn",
 };
 
+const DEFAULT_PRIVACY: PrivacySummary = {
+  key: "local",
+  label: "本地 · 画面不出局域网",
+  detail: "当前仅启用本地模型：画面只在本机/局域网内交给模型，不会上传云端。",
+};
+
 export interface AiQuickStatusProps {
   machine: AiStateMachine;
   lastAnalyzedAt?: number;
   compact?: boolean;
   onToggle?: (enabled: boolean) => void;
+  /** 当前模型策略推导出的隐私状态；缺省按本地展示。 */
+  privacy?: PrivacySummary;
+  /** 首次开启引导的存储（测试可注入）。 */
+  onboardingStorage?: SimpleStorage | null;
 }
 
 /** 监控页 / 设置页共用：总开关、状态胶囊、模型隐私与最近分析时间。 */
-export function AiQuickStatus({ machine, lastAnalyzedAt, compact = false, onToggle }: AiQuickStatusProps) {
+export function AiQuickStatus({
+  machine,
+  lastAnalyzedAt,
+  compact = false,
+  onToggle,
+  privacy = DEFAULT_PRIVACY,
+  onboardingStorage,
+}: AiQuickStatusProps) {
   const [state, setState] = useState(machine.state);
+  const [onboarding, setOnboarding] = useState(false);
 
   useEffect(() => machine.subscribe(setState), [machine]);
 
@@ -39,15 +64,31 @@ export function AiQuickStatus({ machine, lastAnalyzedAt, compact = false, onTogg
   const lastLabel = lastAnalyzedAt
     ? new Date(lastAnalyzedAt).toLocaleTimeString("zh-CN", { hour12: false })
     : "尚未分析";
+  const copy = onboardingCopy(privacy);
+
+  const enableNow = () => {
+    const changed = machine.enable();
+    if (changed) onToggle?.(true);
+  };
 
   const toggle = () => {
     if (canEnable) {
-      const changed = machine.enable();
-      if (changed) onToggle?.(true);
+      // 首次开启先展示 1 屏说明，确认后才真正启用。
+      if (!hasCompletedAiOnboarding(onboardingStorage)) {
+        setOnboarding(true);
+        return;
+      }
+      enableNow();
       return;
     }
     const changed = machine.disable();
     if (changed) onToggle?.(false);
+  };
+
+  const confirmOnboarding = () => {
+    markAiOnboardingDone(onboardingStorage);
+    setOnboarding(false);
+    enableNow();
   };
 
   return (
@@ -62,9 +103,9 @@ export function AiQuickStatus({ machine, lastAnalyzedAt, compact = false, onTogg
           <div className="ai-quick-title">
             AI 值守
             <span className="ai-badge">{phaseLabel[state.phase]}</span>
-            <span className="ai-quick-privacy">本地 · 画面不出局域网</span>
+            <span className="ai-quick-privacy" data-privacy-mode={privacy.key}>{privacy.label}</span>
           </div>
-          <p className="ai-status-text">{machine.statusText()}</p>
+          <p className="ai-status-text">{machine.statusText(undefined, privacy.label)}</p>
           <p className="ai-status-meta">最近分析 {lastLabel}</p>
         </div>
       </div>
@@ -73,13 +114,45 @@ export function AiQuickStatus({ machine, lastAnalyzedAt, compact = false, onTogg
         label={canEnable ? "开启 AI 值守" : "停止 AI 值守"}
         description={
           canEnable
-            ? "启用本地 AI 值守，画面不出局域网"
+            ? `启用 AI 值守（${privacy.label}）`
             : "停止 AI 值守，结束本地画面分析"
         }
         tone={canEnable ? "primary" : "ghost"}
         className="ai-quick-toggle"
         onClick={toggle}
       />
+      {onboarding && (
+        <div
+          className="ai-onboarding-backdrop"
+          role="presentation"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setOnboarding(false);
+          }}
+        >
+          <div
+            className="ai-onboarding"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="aiOnboardingTitle"
+            aria-describedby="aiOnboardingDesc"
+          >
+            <h2 id="aiOnboardingTitle">{copy.title}</h2>
+            <ul id="aiOnboardingDesc">
+              <li>{copy.readScope}</li>
+              <li>{copy.privacy}</li>
+              <li>{copy.closeImpact}</li>
+            </ul>
+            <div className="ai-onboarding-actions">
+              <button type="button" className="ai-btn" onClick={() => setOnboarding(false)}>
+                取消
+              </button>
+              <button type="button" className="ai-btn ai-btn-primary" onClick={confirmOnboarding}>
+                确认并开启
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

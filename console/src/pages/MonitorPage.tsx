@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import type { AiStateMachine } from "../ai/stateMachine";
 import type { Observation, SceneRule } from "../ai/types";
+import type { PrivacySummary } from "../ai/privacyStatus";
 import { AiQuickStatus } from "../ai/ui/AiQuickStatus";
 import { OverlayLayer, type OverlayBox } from "../ai/ui/OverlayLayer";
 import { CameraScene } from "../CameraScene";
@@ -61,6 +62,7 @@ export function MonitorPage({
   aiScenes = [],
   aiEventDeviceMap = {},
   onOpenObservation,
+  aiPrivacy,
   aiNow,
 }: {
   devices: Device[];
@@ -90,6 +92,8 @@ export function MonitorPage({
   aiEventDeviceMap?: Record<string, string>;
   /** 点击叠层框时打开对应观察卡片。 */
   onOpenObservation?: (observation: Observation) => void;
+  /** 当前模型策略推导出的隐私状态（动态展示 本地/云端/混合）。 */
+  aiPrivacy?: PrivacySummary;
   /** 测试注入的当前时刻（用于 >10s 淡出判断）。 */
   aiNow?: number;
 }) {
@@ -113,7 +117,7 @@ export function MonitorPage({
           <p>四路本地画面，事件与控制状态在同一处可见。</p>
         </div>
         <div className="head-actions">
-          <AiQuickStatus machine={aiMachine} compact onToggle={onAiToggle} />
+          <AiQuickStatus machine={aiMachine} compact onToggle={onAiToggle} privacy={aiPrivacy} />
           <IconButton
             icon={Plus}
             label={ACTION_COPY.monitorAdd.label}

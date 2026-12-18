@@ -164,6 +164,7 @@ export function AiWorkspace(props: AiWorkspaceProps) {
                   stats={sceneStats}
                   onSubmit={(type, reason) => props.onFeedback?.(latest.id, latest.sceneId, type, reason)}
                   onUndo={props.onUndoFeedback ? () => props.onUndoFeedback?.(latest.id) : undefined}
+                  readOnly={props.machine.phase === "off" || props.machine.phase === "paused"}
                 />
               </div>
             ) : (
