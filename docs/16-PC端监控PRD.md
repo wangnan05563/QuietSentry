@@ -1,7 +1,7 @@
 # QuietSentry 三期 · PC 端监控产品需求文档
 
-> 版本：v1.2（二次全面评审核对 · 契约与既有实现对齐）
-> 日期：2026-12-17
+> 版本：v1.2（内部评审定稿 · 二次全面评审核对与 Chrome/Edge 走查）
+> 日期：2026-12-17（T09027 内部评审定稿 2026-12-18）
 > 任务号：T09025（v1.0 初稿 / v1.1 评审修订 / v1.2 二次评审核对既有代码契约）
 > 关联基线：[`PRD-QuietSentry.md`](PRD-QuietSentry.md)（Android 摄像头端）、[`PRD-QuietSentry-PC.md`](PRD-QuietSentry-PC.md)（一期 PC Console）、[`14-AI增强PRD.md`](14-AI增强PRD.md)（二期 AI 值守）、[`PRD-QuietSentry-PC-MONITOR-DEMO.html`](PRD-QuietSentry-PC-MONITOR-DEMO.html)（配套单文件离线 Demo）
 > 修订记录：评审发现与逐条处置见附录 B（含 v1.1 修订记录与 v1.2 二次评审核对记录 F-13~F-33）。
@@ -1024,6 +1024,7 @@ interface PcCameraNodeStatus {
 ### 13.4 验证声明
 
 - 本任务为文档与原型 Demo 交付：Demo 通过 `node --check` 脚本语法检查、无外链检查与 Chrome 无头渲染（0 控制台错误，关键 DOM 断言：5 张设备卡、KPI 有值、日志预览 8 行、PC 摄像头视图/模拟接入/遮罩/变焦越界）。v1.1 自检记录的 Edge 交互路径在 v1.2 未重复复核；Firefox/Safari 未验证。
+- T09027 Chrome/Edge 走查补充（2026-12-18）：Chrome 158.0.8127.109 / Edge 159.0.4402.55 对 Demo 做 CDP 交互走查，四视图/日志/抽屉焦点/Esc/快捷键/模拟断网全链/错过事件摘要/Toast 均通过，0 控制台错误、0 外部请求；Firefox/Safari 本机未安装未走查（TC-20 加分项）。证据：`docs/evidence/t09027/report-review-2026-12-18.md` 与同目录截图。
 - F-03 修复：`vitest`（`streamStore.test.ts`，含边界与端点断言）通过、`tsc --noEmit` 通过；Rust 侧 `stream.rs` 单测已同步更新并在代码层面与 `REAL_DEVICE_BOUNDARY` 对齐，但本机未安装 Rust 工具链，`cargo test` 未能在本次执行（需在具备工具链的环境或 CI 复跑）。真实摄像头授权路径、真机安卓接入、Windows 本地通知、性能与长稳指标属于后续实施任务的验收范围，本文档不声称已实测。
 
 ---
@@ -1158,5 +1159,9 @@ interface PcCameraNodeStatus {
 | F-31 | 低 | 端口起点：Android 从 8081 起（避开 8080），PRD 写「8080 起按序取空闲」 | §5.7.1/§11.3/§11.4 改为「8080–8099 段、从 8081 起顺延」 |
 | F-32 | 低 | 令牌有效期未定义 | §5.7.1：owner/member `expiresAt=0` 永不过期，仅持久化在本机，可撤销；邀请（P1）才带过期 |
 | F-33 | 中 | F-03 既有代码缺陷（`stream.rs` 旧端点/错误 Content-Type、`streamStore.ts` 边界 `qs-frame`） | **本次已修复**：`stream.rs` 生成 `/api/live?quality={main|sub|auto}`、Content-Type `boundary=quietsentry-frame`；`streamStore.ts` `BOUNDARY="quietsentry-frame"`；TS 单测与类型检查通过，Rust 单测已更新（本机无 cargo，待 CI 复跑） |
+
+### 内部评审定稿记录（T09027，2026-12-18）
+
+Chrome 158.0.8127.109 与 Edge 159.0.4402.55 无头 CDP 走查通过：四视图切换、日志搜索/筛选/复制/详情弹窗、快捷键 `1/2/3/4/J/K/Esc//`、设备抽屉焦点归还、Toast 通知、“模拟断网 10 秒”完整呈现「在线·波动 → 重连中（退避）→ 离线 → 恢复并弹出错过事件摘要」；0 控制台错误、0 外部网络请求。Firefox/Safari 本机未安装（按 TC-20 为加分项，不阻塞）。评审无阻塞项，仅修复 Demo 头部注释 v1.1→v1.2 笔误。评审记录见 `docs/evidence/t09027/report-review-2026-12-18.md`。本 PRD 状态更新为**内部评审定稿 v1.2**。
 
 **v1.2 结论**：连接监控主线与 Demo 保持可用；PC 摄像头节点的对外契约已与 Android 既有客户端的指纹、配对、遮罩、变焦、端口与扫码实现逐条对齐，可作为 PCM-FR-18~22 的实施依据。F-13（真实证书 pin）、F-26（`DeviceStatus` 补字段）与 F-21（401/403 分类）属既有 Console 代码修复，已列为实施前置项，本文档不改动其代码。
