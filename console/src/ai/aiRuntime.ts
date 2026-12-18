@@ -1,5 +1,6 @@
 import { AiAuditLog } from "./auditLog";
 import { AlertPolicy } from "./alertPolicy";
+import type { QuietHours } from "./alertPolicy";
 import { EventCollector } from "./eventCollector";
 import { FeedbackStore } from "./feedback";
 import type { FeedbackReason } from "./feedback";
@@ -63,6 +64,8 @@ export interface AiRuntimeOptions {
   storage?: KeyValueStorage;
   /** 云端/本地调用前的帧预处理（裁剪/缩放/人脸模糊，T09066）；缺省复用事件快照。 */
   frameUrls?: (event: AiEvent, plan: FramePlan) => string[] | Promise<string[]>;
+  /** 免打扰时段读取器（每次决策实时读取，T09067）；缺省不免打扰。 */
+  quietHours?: () => QuietHours | undefined;
 }
 
 export interface AiSubmitResult {
@@ -112,7 +115,12 @@ export class AiRuntime {
     this.store = new ObservationStore(now, options.storage);
     this.feedback = new FeedbackStore(now, options.storage);
     this.audit = new AiAuditLog(now);
-    const alerts = new AlertPolicy({ now });
+    const alerts = new AlertPolicy({
+      now,
+      get quietHours() {
+        return options.quietHours?.();
+      },
+    });
     const engine: ReviewEngineLike =
       options.engine ?? {
         review: (input) => {

@@ -13,6 +13,14 @@ import { compileScene } from "./ai/sceneCompiler";
 import { loadScenes, persistScenes, upsertScene } from "./ai/sceneStore";
 import { defaultAiStorage } from "./ai/persistence";
 import { processFramesForEvent } from "./ai/frameProcessor";
+import {
+  deliverAiAlert,
+  loadAlertPreferences,
+  playAlertTone,
+  saveAlertPreferences,
+  type AiAlertPreferences,
+  type AlertPayload,
+} from "./ai/alerting";
 import type { AiEvent, AiFeedback, FeedbackType, Observation, SceneRule } from "./ai/types";
 import { AiWorkspace } from "./ai/ui/AiWorkspace";
 
@@ -257,6 +265,18 @@ export default function App() {
     protectedGb: 1.2,
     role: "Owner",
   });
+  // T09067：AI 告警偏好（级别/声音/免打扰）本地持久化；角色与通知总开关通过 ref 供异步告警读取最新值。
+  const [aiAlertPrefs, setAiAlertPrefs] = useState<AiAlertPreferences>(() => loadAlertPreferences());
+  const aiAlertPrefsRef = useRef(aiAlertPrefs);
+  const [aiAlertBanner, setAiAlertBanner] = useState<{ payload: AlertPayload; observation: Observation } | null>(null);
+  const prefsRef = useRef(prefs);
+  useEffect(() => {
+    prefsRef.current = prefs;
+  }, [prefs]);
+  useEffect(() => {
+    aiAlertPrefsRef.current = aiAlertPrefs;
+    saveAlertPreferences(aiAlertPrefs);
+  }, [aiAlertPrefs]);
   const toastTimer = useRef<number | null>(null);
   const localAuditId = useRef(-1);
 
@@ -360,6 +380,8 @@ export default function App() {
         storage: defaultAiStorage(),
         // T09066：调用前按 FramePlan 裁剪/缩放/人脸模糊，只上传处理后帧（失败返回空，不回退原图）。
         frameUrls: (event, plan) => processFramesForEvent(event, plan),
+        // T09067：免打扰时段实时读取（只压制 watch，urgent 仍推送）。
+        quietHours: () => aiAlertPrefsRef.current.quietHours,
         apiKey: async (model) => (await readModelKey(aiVault, model.id)) ?? undefined,
         onCloudConsentRequired: (info) => {
           setCloudConsent({ mode: "pipeline", info });
@@ -369,8 +391,39 @@ export default function App() {
           pushAudit(`AI 判断 · ${observation.severity}`, observation.summary);
         },
         onAlert: (observation) => {
-          showToast(`AI 告警：${observation.summary}`);
-          pushAudit("AI 告警通知", observation.summary);
+          const scene = aiScenesRef.current.find((item) => item.sceneId === observation.sceneId);
+          if (!scene) {
+            pushAudit("AI 告警跳过", "场景不存在");
+            return;
+          }
+          const event = eventsRef.current.find((item) => String(item.id) === observation.eventId);
+          const device = event ? devicesRef.current.find((item) => item.id === event.deviceId) : undefined;
+          const thumbnailDataUrl = observation.evidenceFrames.find((frame) => frame.ref?.startsWith("data:image"))?.ref;
+          void deliverAiAlert(
+            observation,
+            scene,
+            { deviceName: device?.name, thumbnailDataUrl },
+            {
+              role: prefsRef.current.role,
+              prefs: aiAlertPrefsRef.current,
+              systemNotificationEnabled: prefsRef.current.notifications,
+              notify: async (title, body) => {
+                const result = await sendWindowsNotification(prefsRef.current.notifications, title, body);
+                return { shown: result.shown, reason: result.reason };
+              },
+              onSound: () => {
+                playAlertTone();
+              },
+            },
+          ).then((result) => {
+            if (!result.delivered || !result.payload) {
+              pushAudit("AI 告警跳过", result.reason);
+              return;
+            }
+            setAiAlertBanner({ payload: result.payload, observation });
+            showToast(`${result.payload.title}：${result.payload.body}`);
+            pushAudit("AI 告警通知", `${result.payload.title} · ${result.reason}`);
+          });
         },
       }),
   );
@@ -1198,6 +1251,59 @@ export default function App() {
       <a className="skip-link" href="#main">
         跳到主要内容
       </a>
+      {aiAlertBanner && (
+        <div className="ai-alert-banner" role="alert" aria-label="AI 告警">
+          {aiAlertBanner.payload.thumbnailDataUrl && (
+            <img
+              className="ai-alert-thumb"
+              src={aiAlertBanner.payload.thumbnailDataUrl}
+              alt={`${aiAlertBanner.payload.sceneName} 证据缩略图`}
+            />
+          )}
+          <div className="ai-alert-banner-copy">
+            <strong>{aiAlertBanner.payload.title}</strong>
+            <span>{aiAlertBanner.payload.body}</span>
+          </div>
+          <div className="ai-alert-banner-actions">
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => {
+                const target = events.find((item) => String(item.id) === aiAlertBanner.observation.eventId);
+                if (target) setModal({ kind: "event", event: target });
+                else {
+                  navigate("ai");
+                  showToast("已定位到 AI 判断记录。");
+                }
+                setAiAlertBanner(null);
+              }}
+            >
+              查看
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => {
+                const { observation } = aiAlertBanner;
+                aiRuntime.recordFeedback({
+                  observationId: observation.id,
+                  sceneId: observation.sceneId,
+                  type: "false_positive",
+                  reason: "other",
+                });
+                pushAudit("AI 告警误报", observation.id);
+                showToast("已记录误报，将在场景统计中生效。");
+                setAiAlertBanner(null);
+              }}
+            >
+              误报
+            </button>
+            <button type="button" className="btn btn-sm btn-ghost" aria-label="关闭告警条" onClick={() => setAiAlertBanner(null)}>
+              关闭
+            </button>
+          </div>
+        </div>
+      )}
       <Sidebar
         view={view}
         onNavigate={navigate}
@@ -1405,6 +1511,8 @@ export default function App() {
               auditStore={auditStore}
               onToggle={toggleSetting}
               onTestNotification={() => void testNotification()}
+              aiAlertPrefs={aiAlertPrefs}
+              onAiAlertPrefsChange={setAiAlertPrefs}
               onQuota={(value) => setPrefs((current) => ({ ...current, cacheQuotaGb: normalizeQuota(value) }))}
               onClearCache={() => {
                 setPrefs((current) => ({ ...current, cacheUsedGb: 1.2 }));

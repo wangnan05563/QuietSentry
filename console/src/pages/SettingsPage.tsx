@@ -4,6 +4,8 @@ import type { AuditStoreInfo } from "../auditStore";
 import type { AiModel } from "../ai/types";
 import type { AiStateMachine } from "../ai/stateMachine";
 import { AiKeySettings } from "../ai/ui/AiKeySettings";
+import { AiAlertSettings } from "../ai/ui/AiAlertSettings";
+import type { AiAlertPreferences } from "../ai/alerting";
 import { AiModelSettings } from "../ai/ui/AiModelSettings";
 import { AiQuickStatus } from "../ai/ui/AiQuickStatus";
 import { evaluateCacheQuota } from "../cacheQuota";
@@ -30,6 +32,8 @@ export function SettingsPage({
   onTestCloud,
   cloudTestResult,
   cloudTesting,
+  aiAlertPrefs,
+  onAiAlertPrefsChange,
 }: {
   prefs: Preferences;
   auditCount: number;
@@ -46,6 +50,8 @@ export function SettingsPage({
   onTestCloud: (modelId: string) => void;
   cloudTestResult: string | null;
   cloudTesting: boolean;
+  aiAlertPrefs: AiAlertPreferences;
+  onAiAlertPrefsChange: (next: AiAlertPreferences) => void;
 }) {
   const quotaStatus = evaluateCacheQuota(prefs.cacheUsedGb, prefs.cacheQuotaGb, prefs.protectedGb ?? 0);
   const [perf, setPerf] = useState(() => buildPerformanceReport());
@@ -148,6 +154,7 @@ export function SettingsPage({
           testResult={cloudTestResult}
           testing={cloudTesting}
         />
+        <AiAlertSettings prefs={aiAlertPrefs} role={prefs.role} onChange={onAiAlertPrefsChange} />
         <AiKeySettings />
         <section className="panel settings-card" aria-labelledby="diagnosticsTitle">
           <h2 id="diagnosticsTitle">诊断与审计</h2>
