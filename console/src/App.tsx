@@ -461,6 +461,23 @@ export default function App() {
     };
   }, [aiRuntime]);
 
+  // 设备离线暂停场景分析，恢复后只补最近 1 小时（T09074）。
+  const offlineAiDevicesRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const offlineNow = new Set(
+      devices
+        .filter((device) => device.real && device.state === "offline")
+        .map((device) => String(device.id)),
+    );
+    for (const id of offlineNow) {
+      if (!offlineAiDevicesRef.current.has(id)) aiRuntime.setDeviceOffline(id);
+    }
+    for (const id of offlineAiDevicesRef.current) {
+      if (!offlineNow.has(id)) aiRuntime.setDeviceOnline(id);
+    }
+    offlineAiDevicesRef.current = offlineNow;
+  }, [devices, aiRuntime]);
+
   // AI 每日摘要（T09073）：纯本地统计与固定模板生成，不发起云端模型调用。
   const [dailySummaryPrefs, setDailySummaryPrefs] = useState<DailySummaryPrefs>(() =>
     loadDailySummaryPrefs(),

@@ -140,6 +140,8 @@ export interface AiEvent {
   zoneGrid?: number[];
   /** 设备端帧哈希，用于 60 秒相似帧去重。 */
   frameHash?: string;
+  /** 队列优先级（T09074）：缺省按事件类型/置信度/场景严重度推导；urgent 不会被 info 挤掉。 */
+  priority?: Severity;
 }
 
 export interface EvidenceFrame {

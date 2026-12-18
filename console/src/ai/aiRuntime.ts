@@ -73,6 +73,8 @@ export interface AiRuntimeOptions {
   budget?: () => AiBudgetConfig;
   /** 云预算超限通知（每模型/范围/自然日仅提示一次）。 */
   onBudgetExceeded?: (info: BudgetBlockedInfo) => void;
+  /** 设备离线恢复后允许补分析的时间窗口，默认最近 1 小时（T09074）。 */
+  offlineBackfillMs?: number;
 }
 
 export interface AiSubmitResult {
@@ -118,6 +120,8 @@ export class AiRuntime {
   private counters = { stored: 0, cancelled: 0, contentSkipped: 0, healthFailed: 0 };
   private notifiedBudgetKeys = new Set<string>();
   private lastBudgetBlock: BudgetBlockedInfo | null = null;
+  /** 当前离线暂停分析的设备（T09074）。 */
+  private readonly offlineDevices = new Set<string>();
 
   constructor(private readonly options: AiRuntimeOptions) {
     const now = options.now ?? Date.now;
@@ -219,6 +223,51 @@ export class AiRuntime {
     return this.pipeline.size;
   }
 
+  /**
+   * 设备离线：暂停该设备相关摄像头的场景分析，队列保留；UI/审计可见。
+   * 正在执行的批次不强制中止（模型请求无法按摄像头单独取消），后续批次不再取该摄像头。
+   */
+  setDeviceOffline(deviceId: string): void {
+    if (this.offlineDevices.has(deviceId)) return;
+    this.offlineDevices.add(deviceId);
+    this.pipeline.pauseCamera(deviceId);
+    this.audit.append({
+      actor: "system",
+      action: "ai.scene.paused",
+      result: "blocked",
+      detail: `设备 ${deviceId} 离线，相关场景暂停分析`,
+    });
+  }
+
+  /**
+   * 设备恢复：解除暂停并只补最近 1 小时（可配置）内的事件，过期积压丢弃；随后唤醒处理泵。
+   */
+  setDeviceOnline(
+    deviceId: string,
+    now: number = (this.options.now ?? Date.now)(),
+  ): { kept: number; dropped: number } {
+    const wasOffline = this.offlineDevices.delete(deviceId);
+    const result = this.pipeline.resumeCamera(
+      deviceId,
+      now,
+      this.options.offlineBackfillMs ?? 60 * 60 * 1000,
+    );
+    if (wasOffline) {
+      this.audit.append({
+        actor: "system",
+        action: "ai.device.resumed",
+        result: "ok",
+        detail: `设备 ${deviceId} 恢复：只补最近 1 小时，保留 ${result.kept} 条，丢弃过期 ${result.dropped} 条`,
+      });
+    }
+    if (result.kept > 0 && !this.disposed) queueMicrotask(() => void this.pump());
+    return result;
+  }
+
+  isDeviceOffline(deviceId: string): boolean {
+    return this.offlineDevices.has(deviceId);
+  }
+
   /** 累计处理计数（本次进程内）：stored 入库、cancelled 取消中断、contentSkipped 单条不合格、healthFailed 链路失败。 */
   countersSnapshot(): { stored: number; cancelled: number; contentSkipped: number; healthFailed: number } {
     return { ...this.counters };
@@ -272,7 +321,7 @@ export class AiRuntime {
   }
 
   private concurrency(): number {
-    if (!this.globalCloudAuthorized()) return 1;
+    // 全局并发默认 2（上限 4）；同一摄像头仍由 pipeline.drainBatch 保证串行。
     return Math.min(4, Math.max(1, this.options.maxConcurrency ?? 2));
   }
 
@@ -495,12 +544,26 @@ export class AiRuntime {
         if (machine.phase === "ready") machine.beginAnalysis();
         const controller = new AbortController();
         this.abortInFlight = controller;
+        const batchLimit =
+          model?.privacy === "cloud" && !this.globalCloudAuthorized()
+            ? 1
+            : this.concurrency();
+        const allowCloudNow = this.globalCloudAuthorized() || this.cloudAllowedOnce;
         let outcomes: PipelineOutcome[];
         try {
-          outcomes = await this.pipeline.drainBatch(this.concurrency(), () => machine.canReadFrames(), controller.signal);
+          outcomes = await this.pipeline.drainBatch(
+            batchLimit,
+            () => machine.canReadFrames(),
+            controller.signal,
+            (entry) => {
+              const m = this.modelForEntry(entry);
+              return !(m?.privacy === "cloud" && !allowCloudNow);
+            },
+          );
         } finally {
           if (this.abortInFlight === controller) this.abortInFlight = undefined;
         }
+        if (!outcomes.length) break;
         if (this.concurrency() > 1 || model?.privacy === "cloud") this.cloudAllowedOnce = false;
         const now = (this.options.now ?? Date.now)();
         let healthFailure: string | undefined;
@@ -601,7 +664,7 @@ export class AiRuntime {
       if (machine.phase === "analyzing") machine.endAnalysis();
       this.pumping = false;
       // 兜底唤醒：submit 的 microtask 可能在 pumping 期间被丢弃，收尾时再检查一次队列。
-      if (!this.disposed && this.pipeline.size && machine.canReadFrames() && !this.pendingCloud) {
+      if (!this.disposed && this.pipeline.peek() && machine.canReadFrames() && !this.pendingCloud) {
         queueMicrotask(() => void this.pump());
       }
     }

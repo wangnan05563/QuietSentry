@@ -111,8 +111,10 @@ describe("AI 流水线", () => {
       now: () => NOW,
     });
     expect(bounded.submit(event("a")).accepted).toBe(true);
-    expect(bounded.submit(event("b", { confidence: 0.45 })).accepted).toBe(true);
+    // T09074：高优先级任务在队列中时，低优先级 info 来件被拒绝，不再挤掉已有任务。
+    expect(bounded.submit(event("b", { confidence: 0.45 })).accepted).toBe(false);
     expect(bounded.size).toBe(1);
+    expect(bounded.peek()?.event.eventId).toBe("a");
     expect(audit.list().some((entry) => entry.action === "ai.queue.drop")).toBe(true);
     expect(pipeline.size).toBe(0);
   });

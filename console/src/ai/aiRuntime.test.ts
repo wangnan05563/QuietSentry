@@ -92,13 +92,14 @@ function runtimeWith(
     autoApproveCloud?: boolean;
     maxConcurrency?: number;
     scene?: SceneRule;
+    scenes?: SceneRule[];
   } = {},
 ): { machine: AiStateMachine; runtime: AiRuntime } {
   const machine = new AiStateMachine(() => NOW);
   const runtime = new AiRuntime({
     machine,
     models: overrides.models ?? (() => [MODEL]),
-    scenes: () => [overrides.scene ?? scene()],
+    scenes: () => overrides.scenes ?? [overrides.scene ?? scene()],
     engine:
       overrides.engine ??
       ({
@@ -303,9 +304,14 @@ describe("AI 值守运行时", () => {
         costCny: 0.002,
       };
     });
+    const secondCameraScene: SceneRule = {
+      ...cloudScene(),
+      sceneId: "scene-cam-2",
+      cameraId: "2",
+    };
     const { machine, runtime } = runtimeWith({
       models: () => [CLOUD_MODEL],
-      scene: cloudScene(),
+      scenes: [cloudScene(), secondCameraScene],
       engine: { review },
       autoApproveCloud: true,
       maxConcurrency: 2,
@@ -314,7 +320,7 @@ describe("AI 值守运行时", () => {
     machine.enable();
     await waitFor(() => machine.phase === "ready");
     runtime.submit(event(501));
-    runtime.submit(event(502));
+    runtime.submit({ ...event(502), deviceId: "2" });
     await waitFor(() => maxInFlight === 2);
     release?.();
     await waitFor(() => runtime.observations().length === 2);
