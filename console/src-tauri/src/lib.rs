@@ -12,6 +12,7 @@ mod notifications;
 mod online_update;
 mod pairing;
 mod pause;
+mod pc_camera;
 mod reconnect;
 mod real_device;
 mod security;
@@ -41,6 +42,7 @@ pub fn run() {
             app.manage(store);
             app.manage(stream::StreamRegistry::default());
             app.manage(connection_monitor::MonitorRuntime::with_app(app.handle().clone()));
+            app.manage(pc_camera::PcCameraManager::with_app(app.handle().clone()));
 
             let show = MenuItem::with_id(app, "show", "打开 QuietSentry", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
@@ -91,6 +93,15 @@ pub fn run() {
             connection_monitor::connection_monitor_stats,
             connection_monitor::connection_monitor_manual_retry,
             connection_monitor::connection_monitor_report,
+            pc_camera::pc_camera_list,
+            pc_camera::pc_camera_status,
+            pc_camera::pc_camera_enable,
+            pc_camera::pc_camera_disable,
+            pc_camera::pc_camera_set_paused,
+            pc_camera::pc_camera_set_masked,
+            pc_camera::pc_camera_set_mirror,
+            pc_camera::pc_camera_set_zoom,
+            pc_camera::pc_camera_snapshot,
             credentials::credential_provision,
             credentials::credential_status,
             credentials::credential_remove,

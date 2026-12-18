@@ -1,0 +1,740 @@
+//! 本机 PC 摄像头原生采集（PRD v1.2 §4.2 / §7 PCM-FR-18 / NFR-PCM-09）。
+//!
+//! 使用 Windows Media Foundation（经 nokhwa）枚举/打开内置或 USB UVC 摄像头，
+//! 输出 640x480 JPEG；本机预览通过 Tauri 事件直推，不经过 HTTP 回环。
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use base64::{engine::general_purpose::STANDARD, Engine as _};
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Emitter};
+
+use crate::monitor::{CAM_PREVIEW_FPS, CAM_ZOOM_MAX, CAM_ZOOM_MIN};
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CameraDeviceInfo {
+    pub id: String,
+    pub index: u32,
+    pub name: String,
+    pub lens: String,
+    pub available: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CameraError {
+    pub code: String,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PcCameraStatus {
+    pub enabled: bool,
+    pub running: bool,
+    pub paused: bool,
+    pub masked: bool,
+    pub mirror: bool,
+    pub zoom: f32,
+    pub device_id: Option<String>,
+    pub device_name: Option<String>,
+    pub width: u32,
+    pub height: u32,
+    pub target_fps: u32,
+    pub actual_fps: f32,
+    pub bitrate_kbps: u32,
+    pub power_source: String,
+    pub frame_seq: u64,
+    pub last_frame_at: Option<u64>,
+    pub last_error: Option<CameraError>,
+    pub lens: String,
+    pub audio: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CameraFrame {
+    pub jpeg_base64: String,
+    pub byte_length: usize,
+    pub width: u32,
+    pub height: u32,
+    pub captured_at: u64,
+    pub masked: bool,
+    pub seq: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PreviewEvent {
+    jpeg_base64: String,
+    width: u32,
+    height: u32,
+    captured_at: u64,
+    fps: f32,
+    bitrate_kbps: u32,
+    masked: bool,
+    seq: u64,
+}
+
+struct CameraState {
+    enabled: bool,
+    running: bool,
+    paused: bool,
+    masked: bool,
+    mirror: bool,
+    zoom: f32,
+    device_index: u32,
+    device_id: Option<String>,
+    device_name: Option<String>,
+    width: u32,
+    height: u32,
+    target_fps: u32,
+    actual_fps: f32,
+    bitrate_kbps: u32,
+    power_source: String,
+    frame_seq: u64,
+    last_frame_at: Option<u64>,
+    last_frame_jpeg: Option<Vec<u8>>,
+    last_error: Option<CameraError>,
+    lens: String,
+}
+
+impl Default for CameraState {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            running: false,
+            paused: false,
+            masked: false,
+            mirror: false,
+            zoom: CAM_ZOOM_MIN,
+            device_index: 0,
+            device_id: None,
+            device_name: None,
+            width: 640,
+            height: 480,
+            target_fps: CAM_PREVIEW_FPS,
+            actual_fps: 0.0,
+            bitrate_kbps: 0,
+            power_source: "bus".into(),
+            frame_seq: 0,
+            last_frame_at: None,
+            last_frame_jpeg: None,
+            last_error: None,
+            lens: "front".into(),
+        }
+    }
+}
+
+impl CameraState {
+    fn status(&self) -> PcCameraStatus {
+        PcCameraStatus {
+            enabled: self.enabled,
+            running: self.running,
+            paused: self.paused,
+            masked: self.masked,
+            mirror: self.mirror,
+            zoom: self.zoom,
+            device_id: self.device_id.clone(),
+            device_name: self.device_name.clone(),
+            width: self.width,
+            height: self.height,
+            target_fps: self.target_fps,
+            actual_fps: self.actual_fps,
+            bitrate_kbps: self.bitrate_kbps,
+            power_source: self.power_source.clone(),
+            frame_seq: self.frame_seq,
+            last_frame_at: self.last_frame_at,
+            last_error: self.last_error.clone(),
+            lens: self.lens.clone(),
+            audio: false,
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct PcCameraManager {
+    state: Arc<Mutex<CameraState>>,
+    stop: Arc<AtomicBool>,
+    app: Option<AppHandle>,
+}
+
+impl Default for PcCameraManager {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl PcCameraManager {
+    pub fn new() -> Self {
+        Self {
+            state: Arc::new(Mutex::new(CameraState::default())),
+            stop: Arc::new(AtomicBool::new(false)),
+            app: None,
+        }
+    }
+
+    pub fn with_app(app: AppHandle) -> Self {
+        Self {
+            state: Arc::new(Mutex::new(CameraState::default())),
+            stop: Arc::new(AtomicBool::new(false)),
+            app: Some(app),
+        }
+    }
+
+    pub fn status(&self) -> PcCameraStatus {
+        self.state.lock().map(|s| s.status()).unwrap_or_else(|_| CameraState::default().status())
+    }
+
+    pub fn list_devices(&self) -> Vec<CameraDeviceInfo> {
+        #[cfg(target_os = "windows")]
+        {
+            use nokhwa::query;
+            use nokhwa::utils::ApiBackend;
+            match query(ApiBackend::Auto) {
+                Ok(list) => list
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, info)| CameraDeviceInfo {
+                        id: format!("cam-{index}"),
+                        index: index as u32,
+                        name: if info.human_name().trim().is_empty() {
+                            format!("PC 摄像头 {}", index + 1)
+                        } else {
+                            info.human_name()
+                        },
+                        lens: "front".into(),
+                        available: true,
+                    })
+                    .collect(),
+                Err(error) => {
+                    if let Ok(mut state) = self.state.lock() {
+                        state.last_error = Some(CameraError {
+                            code: "E_CAM_NOT_FOUND".into(),
+                            message: format!("未检测到可用摄像头：{error}"),
+                        });
+                    }
+                    Vec::new()
+                }
+            }
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            Vec::new()
+        }
+    }
+
+    pub fn enable(&self, device_index: Option<u32>) -> Result<PcCameraStatus, String> {
+        self.disable();
+        let index = device_index.unwrap_or(0);
+        let devices = self.list_devices();
+        let Some(device) = devices.iter().find(|item| item.index == index).cloned() else {
+            let error = CameraError {
+                code: "E_CAM_NOT_FOUND".into(),
+                message: "未检测到摄像头，请检查系统权限或连接 USB 摄像头".into(),
+            };
+            if let Ok(mut state) = self.state.lock() {
+                state.enabled = false;
+                state.running = false;
+                state.last_error = Some(error);
+            }
+            return Err("E_CAM_NOT_FOUND：未检测到可用摄像头".into());
+        };
+
+        {
+            let mut state = self.state.lock().map_err(|_| "摄像头状态锁失败")?;
+            state.enabled = true;
+            state.running = true;
+            state.paused = false;
+            state.device_index = index;
+            state.device_id = Some(device.id.clone());
+            state.device_name = Some(device.name.clone());
+            state.last_error = None;
+            state.width = 640;
+            state.height = 480;
+            state.target_fps = CAM_PREVIEW_FPS;
+        }
+        self.stop.store(false, Ordering::Relaxed);
+        let state = self.state.clone();
+        let stop = self.stop.clone();
+        let app = self.app.clone();
+        std::thread::Builder::new()
+            .name("quietsentry-pc-camera".into())
+            .spawn(move || capture_loop(index, state, stop, app))
+            .map_err(|error| format!("启动摄像头采集线程失败：{error}"))?;
+        Ok(self.status())
+    }
+
+    pub fn disable(&self) -> PcCameraStatus {
+        self.stop.store(true, Ordering::Relaxed);
+        // 等待采集线程在 1s 内退出；线程会释放 Camera 句柄。
+        let deadline = std::time::Instant::now() + Duration::from_millis(900);
+        while std::time::Instant::now() < deadline {
+            if let Ok(mut state) = self.state.lock() {
+                if !state.running {
+                    state.enabled = false;
+                    state.actual_fps = 0.0;
+                    state.bitrate_kbps = 0;
+                    return state.status();
+                }
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        if let Ok(mut state) = self.state.lock() {
+            state.enabled = false;
+            state.running = false;
+            state.actual_fps = 0.0;
+            state.bitrate_kbps = 0;
+            state.status()
+        } else {
+            CameraState::default().status()
+        }
+    }
+
+    pub fn set_paused(&self, paused: bool) -> PcCameraStatus {
+        if let Ok(mut state) = self.state.lock() {
+            state.paused = paused;
+        }
+        self.status()
+    }
+
+    pub fn set_masked(&self, masked: bool) -> PcCameraStatus {
+        if let Ok(mut state) = self.state.lock() {
+            state.masked = masked;
+        }
+        self.status()
+    }
+
+    pub fn set_mirror(&self, mirror: bool) -> PcCameraStatus {
+        if let Ok(mut state) = self.state.lock() {
+            state.mirror = mirror;
+        }
+        self.status()
+    }
+
+    pub fn set_zoom(&self, zoom: f32) -> Result<PcCameraStatus, String> {
+        if !zoom.is_finite() || !(CAM_ZOOM_MIN..=CAM_ZOOM_MAX).contains(&zoom) {
+            return Err("E_CAM_ZOOM_OUT_OF_RANGE：变焦范围 1.0–4.0".into());
+        }
+        if let Ok(mut state) = self.state.lock() {
+            state.zoom = zoom;
+        }
+        Ok(self.status())
+    }
+
+    pub fn snapshot(&self) -> Result<CameraFrame, String> {
+        let state = self.state.lock().map_err(|_| "摄像头状态锁失败")?;
+        let Some(jpeg) = state.last_frame_jpeg.clone() else {
+            return Err("E_CAM_NO_FRAME：尚未采集到画面".into());
+        };
+        Ok(CameraFrame {
+            jpeg_base64: STANDARD.encode(&jpeg),
+            byte_length: jpeg.len(),
+            width: state.width,
+            height: state.height,
+            captured_at: state.last_frame_at.unwrap_or_else(now_ms),
+            masked: state.masked,
+            seq: state.frame_seq,
+        })
+    }
+
+    /// 供节点服务 `/api/live` 与 `/api/snapshot` 使用的原始 JPEG。
+    #[allow(dead_code)]
+    pub fn latest_jpeg(&self) -> Option<(Vec<u8>, bool, u64)> {
+        let state = self.state.lock().ok()?;
+        let jpeg = state.last_frame_jpeg.clone()?;
+        Some((jpeg, state.masked, state.last_frame_at.unwrap_or_else(now_ms)))
+    }
+
+    #[allow(dead_code)]
+    pub fn latest_jpeg_for_server(&self) -> Option<Vec<u8>> {
+        self.latest_jpeg().map(|(jpeg, _masked, _at)| jpeg)
+    }
+}
+
+impl Drop for PcCameraManager {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn open_camera(index: u32) -> Result<nokhwa::Camera, String> {
+    use nokhwa::pixel_format::RgbFormat;
+    use nokhwa::utils::{
+        CameraFormat, CameraIndex, FrameFormat, RequestedFormat, RequestedFormatType, Resolution,
+    };
+    use nokhwa::Camera;
+
+    let index = CameraIndex::Index(index);
+    let yuyv = CameraFormat::new(Resolution::new(640, 480), FrameFormat::YUYV, 10);
+    let requested = RequestedFormat::new::<RgbFormat>(RequestedFormatType::Closest(yuyv));
+    let mut camera = Camera::new(index, requested).map_err(|error| map_open_error(&error.to_string()))?;
+    camera.open_stream().map_err(|error| map_open_error(&error.to_string()))?;
+    Ok(camera)
+}
+
+#[cfg(not(target_os = "windows"))]
+fn open_camera(_index: u32) -> Result<(), String> {
+    Err("E_CAM_UNAVAILABLE：当前平台暂不支持 PC 摄像头采集".into())
+}
+
+fn map_open_error(message: &str) -> String {
+    let lower = message.to_lowercase();
+    if lower.contains("permission") || lower.contains("access") || lower.contains("拒绝") || lower.contains("denied") {
+        format!("E_CAM_PERMISSION：相机权限被拒绝或无访问权限（{message}）")
+    } else if lower.contains("busy") || lower.contains("in use") || lower.contains("占用") {
+        format!("E_CAM_BUSY：摄像头正被其他程序占用（{message}）")
+    } else if lower.contains("not found") || lower.contains("no device") || lower.contains("不存在") {
+        format!("E_CAM_NOT_FOUND：未找到可用摄像头（{message}）")
+    } else if lower.contains("disconnect") || lower.contains("removed") {
+        format!("E_CAM_UNPLUGGED：摄像头已断开（{message}）")
+    } else {
+        format!("E_CAM_UNAVAILABLE：打开摄像头失败（{message}）")
+    }
+}
+
+fn error_code_of(error: &str) -> &'static str {
+    if error.starts_with("E_CAM_PERMISSION") {
+        "E_CAM_PERMISSION"
+    } else if error.starts_with("E_CAM_BUSY") {
+        "E_CAM_BUSY"
+    } else if error.starts_with("E_CAM_UNPLUGGED") {
+        "E_CAM_UNPLUGGED"
+    } else if error.starts_with("E_CAM_NOT_FOUND") {
+        "E_CAM_NOT_FOUND"
+    } else if error.starts_with("E_CAM_ZOOM_OUT_OF_RANGE") {
+        "E_CAM_ZOOM_OUT_OF_RANGE"
+    } else if error.starts_with("E_CAM_NO_FRAME") {
+        "E_CAM_NO_FRAME"
+    } else {
+        "E_CAM_UNAVAILABLE"
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn capture_loop(
+    index: u32,
+    state: Arc<Mutex<CameraState>>,
+    stop: Arc<AtomicBool>,
+    app: Option<AppHandle>,
+) {
+    use nokhwa::pixel_format::RgbFormat;
+    use nokhwa::Camera;
+
+    let mut restart_attempts = 0;
+    while !stop.load(Ordering::Relaxed) {
+        let camera: Result<Camera, String> = open_camera(index);
+        let mut camera = match camera {
+            Ok(camera) => {
+                restart_attempts = 0;
+                camera
+            }
+            Err(error) => {
+                if let Ok(mut guard) = state.lock() {
+                    guard.last_error = Some(CameraError {
+                        code: error_code_of(&error).into(),
+                        message: error.clone(),
+                    });
+                    guard.running = false;
+                    guard.enabled = false;
+                }
+                return;
+            }
+        };
+        let mut last_frame_tick = std::time::Instant::now();
+        let mut frame_times: Vec<std::time::Instant> = Vec::new();
+        let mut consecutive_errors = 0u32;
+        while !stop.load(Ordering::Relaxed) {
+            let frame_result = camera.frame().and_then(|buffer| {
+                buffer
+                    .decode_image::<RgbFormat>()
+                    .map_err(|error| nokhwa::NokhwaError::ProcessFrameError {
+                        src: buffer.source_frame_format(),
+                        destination: "rgb".into(),
+                        error: error.to_string(),
+                    })
+            });
+            match frame_result {
+                Ok(rgb) => {
+                    consecutive_errors = 0;
+                    let (width, height) = (rgb.width(), rgb.height());
+                    let (paused, masked, mirror, zoom) = match state.lock() {
+                        Ok(guard) => (guard.paused, guard.masked, guard.mirror, guard.zoom),
+                        Err(_) => break,
+                    };
+                    let jpeg = if paused {
+                        // 本机暂停：保持连接但输出冻结/占位黑帧，不伪造实时画面。
+                        make_black_jpeg(width, height).unwrap_or_default()
+                    } else if masked {
+                        make_black_jpeg(width, height).unwrap_or_default()
+                    } else {
+                        let rgb_bytes = rgb.as_raw().clone();
+                        let transformed = apply_mirror_zoom(&rgb_bytes, width, height, mirror, zoom);
+                        encode_jpeg(&transformed, width, height).unwrap_or_default()
+                    };
+                    let now = now_ms();
+                    frame_times.push(std::time::Instant::now());
+                    frame_times.retain(|t| now_duration_since(*t) < Duration::from_secs(2));
+                    let fps = if frame_times.len() >= 2 {
+                        let elapsed = frame_times.last().unwrap().duration_since(frame_times[0]).as_secs_f32();
+                        if elapsed > 0.0 { (frame_times.len() - 1) as f32 / elapsed } else { 0.0 }
+                    } else { 0.0 };
+                    let kbps = (jpeg.len() as u32 * 8 / 1000).min(99_999);
+                    let seq;
+                    {
+                        let Ok(mut guard) = state.lock() else { break };
+                        guard.running = true;
+                        guard.enabled = true;
+                        guard.width = width;
+                        guard.height = height;
+                        guard.actual_fps = (fps * 10.0).round() / 10.0;
+                        guard.target_fps = CAM_PREVIEW_FPS;
+                        guard.bitrate_kbps = kbps;
+                        guard.frame_seq = guard.frame_seq.saturating_add(1);
+                        seq = guard.frame_seq;
+                        guard.last_frame_at = Some(now);
+                        guard.last_frame_jpeg = Some(jpeg.clone());
+                        guard.last_error = None;
+                    }
+                    if let Some(app) = &app {
+                        let _ = app.emit(
+                            "camera://preview",
+                            PreviewEvent {
+                                jpeg_base64: STANDARD.encode(&jpeg),
+                                width,
+                                height,
+                                captured_at: now,
+                                fps: (fps * 10.0).round() / 10.0,
+                                bitrate_kbps: kbps,
+                                masked,
+                                seq,
+                            },
+                        );
+                    }
+                    let min_interval = Duration::from_millis(1000 / CAM_PREVIEW_FPS.max(1) as u64);
+                    let elapsed = last_frame_tick.elapsed();
+                    if elapsed < min_interval {
+                        std::thread::sleep(min_interval - elapsed);
+                    }
+                    last_frame_tick = std::time::Instant::now();
+                }
+                Err(error) => {
+                    consecutive_errors += 1;
+                    let message = error.to_string();
+                    if let Ok(mut guard) = state.lock() {
+                        guard.last_error = Some(CameraError {
+                            code: error_code_of(&message).into(),
+                            message: message.clone(),
+                        });
+                    }
+                    if consecutive_errors >= 3 {
+                        restart_attempts += 1;
+                        if restart_attempts > 2 {
+                            if let Ok(mut guard) = state.lock() {
+                                guard.running = false;
+                                guard.enabled = false;
+                                guard.last_error = Some(CameraError {
+                                    code: "E_CAM_DEVICE_LOST".into(),
+                                    message: format!("摄像头连续取帧失败，已停止采集：{message}"),
+                                });
+                            }
+                            return;
+                        }
+                        let _ = camera.stop_stream();
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(120));
+                }
+            }
+        }
+    }
+    if let Ok(mut guard) = state.lock() {
+        guard.running = false;
+        guard.actual_fps = 0.0;
+        guard.bitrate_kbps = 0;
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn capture_loop(
+    _index: u32,
+    state: Arc<Mutex<CameraState>>,
+    _stop: Arc<AtomicBool>,
+    _app: Option<AppHandle>,
+) {
+    if let Ok(mut guard) = state.lock() {
+        guard.running = false;
+        guard.enabled = false;
+        guard.last_error = Some(CameraError {
+            code: "E_CAM_UNAVAILABLE".into(),
+            message: "当前平台暂不支持 PC 摄像头采集".into(),
+        });
+    }
+}
+
+fn now_duration_since(t: std::time::Instant) -> Duration {
+    t.elapsed()
+}
+
+/// 数字变焦（中心裁切后缩放回目标尺寸）+ 水平镜像。
+pub fn apply_mirror_zoom(src: &[u8], width: u32, height: u32, mirror: bool, zoom: f32) -> Vec<u8> {
+    let w = width.max(1) as usize;
+    let h = height.max(1) as usize;
+    if src.len() < w * h * 3 {
+        return vec![0; w * h * 3];
+    }
+    let zoom = zoom.clamp(CAM_ZOOM_MIN, CAM_ZOOM_MAX);
+    if (zoom - 1.0).abs() < f32::EPSILON && !mirror {
+        return src.to_vec();
+    }
+    let crop_w = (w as f32 / zoom).round().max(1.0) as usize;
+    let crop_h = (h as f32 / zoom).round().max(1.0) as usize;
+    let x0 = (w.saturating_sub(crop_w)) / 2;
+    let y0 = (h.saturating_sub(crop_h)) / 2;
+    let mut out = vec![0u8; w * h * 3];
+    for y in 0..h {
+        let sy = y0 + (y * crop_h / h).min(crop_h.saturating_sub(1));
+        for x in 0..w {
+            let dx = if mirror { w - 1 - x } else { x };
+            let sx = x0 + (x * crop_w / w).min(crop_w.saturating_sub(1));
+            let src_idx = (sy * w + sx) * 3;
+            let dst_idx = (y * w + dx) * 3;
+            if src_idx + 2 < src.len() && dst_idx + 2 < out.len() {
+                out[dst_idx..dst_idx + 3].copy_from_slice(&src[src_idx..src_idx + 3]);
+            }
+        }
+    }
+    out
+}
+
+pub fn encode_jpeg(rgb: &[u8], width: u32, height: u32) -> Result<Vec<u8>, String> {
+    let mut out = Vec::with_capacity((width * height / 4) as usize);
+    let encoder = jpeg_encoder::Encoder::new(&mut out, 72);
+    encoder
+        .encode(rgb, width as u16, height as u16, jpeg_encoder::ColorType::Rgb)
+        .map_err(|error| format!("JPEG 编码失败：{error}"))?;
+    Ok(out)
+}
+
+pub fn make_black_jpeg(width: u32, height: u32) -> Result<Vec<u8>, String> {
+    let rgb = vec![0u8; (width.max(1) * height.max(1) * 3) as usize];
+    encode_jpeg(&rgb, width.max(1), height.max(1))
+}
+
+#[tauri::command]
+pub fn pc_camera_list(manager: tauri::State<'_, PcCameraManager>) -> Vec<CameraDeviceInfo> {
+    manager.list_devices()
+}
+
+#[tauri::command]
+pub fn pc_camera_status(manager: tauri::State<'_, PcCameraManager>) -> PcCameraStatus {
+    manager.status()
+}
+
+#[tauri::command]
+pub fn pc_camera_enable(manager: tauri::State<'_, PcCameraManager>, device_index: Option<u32>) -> Result<PcCameraStatus, String> {
+    manager.enable(device_index)
+}
+
+#[tauri::command]
+pub fn pc_camera_disable(manager: tauri::State<'_, PcCameraManager>) -> PcCameraStatus {
+    manager.disable()
+}
+
+#[tauri::command]
+pub fn pc_camera_set_paused(manager: tauri::State<'_, PcCameraManager>, paused: bool) -> PcCameraStatus {
+    manager.set_paused(paused)
+}
+
+#[tauri::command]
+pub fn pc_camera_set_masked(manager: tauri::State<'_, PcCameraManager>, masked: bool) -> PcCameraStatus {
+    manager.set_masked(masked)
+}
+
+#[tauri::command]
+pub fn pc_camera_set_mirror(manager: tauri::State<'_, PcCameraManager>, mirror: bool) -> PcCameraStatus {
+    manager.set_mirror(mirror)
+}
+
+#[tauri::command]
+pub fn pc_camera_set_zoom(manager: tauri::State<'_, PcCameraManager>, zoom: f32) -> Result<PcCameraStatus, String> {
+    manager.set_zoom(zoom)
+}
+
+#[tauri::command]
+pub fn pc_camera_snapshot(manager: tauri::State<'_, PcCameraManager>) -> Result<CameraFrame, String> {
+    manager.snapshot()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn zoom_validation_rejects_out_of_range() {
+        let manager = PcCameraManager::new();
+        assert!(manager.set_zoom(0.9).is_err());
+        assert!(manager.set_zoom(4.1).is_err());
+        assert!(manager.set_zoom(1.0).is_ok());
+        assert!(manager.set_zoom(4.0).is_ok());
+    }
+
+    #[test]
+    fn mask_produces_black_frame_with_valid_jpeg() {
+        let jpeg = make_black_jpeg(64, 48).unwrap();
+        assert!(jpeg.len() > 100);
+        assert_eq!(&jpeg[0..2], &[0xff, 0xd8]);
+        assert_eq!(&jpeg[jpeg.len() - 2..], &[0xff, 0xd9]);
+    }
+
+    #[test]
+    fn mirror_and_zoom_transform_keeps_dimensions_and_flips_pixels() {
+        let mut src = vec![0u8; 4 * 2 * 3];
+        for i in 0..8 {
+            src[i * 3] = i as u8;
+        }
+        let out = apply_mirror_zoom(&src, 4, 2, true, 1.0);
+        assert_eq!(out.len(), src.len());
+        assert_eq!(out[0], src[(3 * 3) + 0]);
+        let out_zoom = apply_mirror_zoom(&src, 4, 2, false, 2.0);
+        assert_eq!(out_zoom.len(), src.len());
+    }
+
+    #[test]
+    fn status_defaults_are_safe_off_by_default() {
+        let status = PcCameraManager::new().status();
+        assert!(!status.enabled);
+        assert!(!status.running);
+        assert!(!status.audio);
+        assert_eq!(status.zoom, 1.0);
+        assert_eq!(status.target_fps, 15);
+    }
+
+    #[test]
+    #[ignore = "需要本机真实摄像头，手动执行验证枚举与抓帧"]
+    fn real_camera_smoke() {
+        let manager = PcCameraManager::new();
+        let devices = manager.list_devices();
+        println!("cameras: {:?}", devices);
+        assert!(!devices.is_empty(), "本机未检测到摄像头");
+        let status = manager.enable(Some(devices[0].index)).expect("打开摄像头失败");
+        assert!(status.enabled);
+        std::thread::sleep(Duration::from_secs(2));
+        let snapshot = manager.snapshot();
+        println!("snapshot: {:?}", snapshot.as_ref().map(|f| f.byte_length));
+        assert!(snapshot.is_ok(), "采集 2s 后仍无画面");
+        manager.disable();
+        assert!(!manager.status().enabled);
+    }
+}

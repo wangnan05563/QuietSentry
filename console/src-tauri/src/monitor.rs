@@ -33,6 +33,15 @@ pub const RECOVER_SUCCESS_STREAK: usize = 10;
 pub const SAMPLE_RING_SIZE: usize = 1800;
 pub const LOG_RING_SIZE: usize = 5000;
 
+/// PC 摄像头（PCM-FR-18）：640x480@≤15fps，数字变焦 1.0–4.0，P0 不采音频。
+pub const CAM_WIDTH: u32 = 640;
+pub const CAM_HEIGHT: u32 = 480;
+pub const CAM_PREVIEW_FPS: u32 = 15;
+pub const CAM_ZOOM_MIN: f32 = 1.0;
+pub const CAM_ZOOM_MAX: f32 = 4.0;
+pub const CAM_MAIN: &str = "640x480";
+pub const CAM_SUB: &str = "320x240";
+
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct ProbePolicy {

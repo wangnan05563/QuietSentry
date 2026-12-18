@@ -33,6 +33,16 @@ export const IPC_ALLOWLIST = [
   "connection_monitor_stats",
   "connection_monitor_manual_retry",
   "connection_monitor_report",
+  // 本机 PC 摄像头（PCM-FR-18）
+  "pc_camera_list",
+  "pc_camera_status",
+  "pc_camera_enable",
+  "pc_camera_disable",
+  "pc_camera_set_paused",
+  "pc_camera_set_masked",
+  "pc_camera_set_mirror",
+  "pc_camera_set_zoom",
+  "pc_camera_snapshot",
   // 发现与地址
   "discover_devices",
   "probe_manual_target",
