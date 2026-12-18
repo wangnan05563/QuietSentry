@@ -26,10 +26,14 @@ flume = "0.11"
 base64 = "0.23"
 p256 = { version = "0.13", features = ["pkcs8"] }
 jpeg-encoder = "0.6"
+sha2 = "0.10"
+rand = "0.8"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rcgen = { version = "0.13", default-features = false, features = ["ring", "pem"] }
 
 [target.'cfg(windows)'.dependencies]
 nokhwa = { version = "0.10", default-features = false, features = ["input-native"] }
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Credentials"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Credentials", "Win32_Storage_FileSystem"] }
 
 [features]
 default = []

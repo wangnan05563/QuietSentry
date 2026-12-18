@@ -43,6 +43,13 @@ export const IPC_ALLOWLIST = [
   "pc_camera_set_mirror",
   "pc_camera_set_zoom",
   "pc_camera_snapshot",
+  // PC 摄像头节点服务（PCM-FR-18 / §5.1~5.7）
+  "pc_camera_node_start",
+  "pc_camera_node_stop",
+  "pc_camera_node_status",
+  "pc_camera_node_refresh_code",
+  "pc_camera_node_clear_grants",
+  "pc_camera_node_logs",
   // 发现与地址
   "discover_devices",
   "probe_manual_target",

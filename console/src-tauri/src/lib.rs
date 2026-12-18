@@ -13,6 +13,7 @@ mod online_update;
 mod pairing;
 mod pause;
 mod pc_camera;
+mod pc_camera_server;
 mod reconnect;
 mod real_device;
 mod security;
@@ -42,7 +43,14 @@ pub fn run() {
             app.manage(store);
             app.manage(stream::StreamRegistry::default());
             app.manage(connection_monitor::MonitorRuntime::with_app(app.handle().clone()));
-            app.manage(pc_camera::PcCameraManager::with_app(app.handle().clone()));
+            let camera_manager = pc_camera::PcCameraManager::with_app(app.handle().clone());
+            app.manage(camera_manager.clone());
+            let node_dir = app
+                .path()
+                .app_data_dir()
+                .unwrap_or_else(|_| std::env::temp_dir().join("quietsentry-console"));
+            let _ = std::fs::create_dir_all(&node_dir);
+            app.manage(pc_camera_server::PcCameraNodeManager::new(camera_manager, node_dir));
 
             let show = MenuItem::with_id(app, "show", "打开 QuietSentry", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
@@ -102,6 +110,12 @@ pub fn run() {
             pc_camera::pc_camera_set_mirror,
             pc_camera::pc_camera_set_zoom,
             pc_camera::pc_camera_snapshot,
+            pc_camera_server::pc_camera_node_start,
+            pc_camera_server::pc_camera_node_stop,
+            pc_camera_server::pc_camera_node_status,
+            pc_camera_server::pc_camera_node_refresh_code,
+            pc_camera_server::pc_camera_node_clear_grants,
+            pc_camera_server::pc_camera_node_logs,
             credentials::credential_provision,
             credentials::credential_status,
             credentials::credential_remove,

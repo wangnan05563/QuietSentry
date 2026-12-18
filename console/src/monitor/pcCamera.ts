@@ -111,3 +111,92 @@ export async function onPcCameraPreview(handler: (frame: CameraPreviewEvent) => 
   if (!hasTauriCameraRuntime()) return () => undefined;
   return listen<CameraPreviewEvent>("camera://preview", (event) => handler(event.payload));
 }
+
+/** PC 摄像头节点服务（PRD v1.2 §5.1~5.7，允许安卓/其他 PC 远程接入）。 */
+
+export interface CameraNodeViewer {
+  id: string;
+  name: string;
+  platform: string;
+  role: string;
+  connectedAt: number;
+  rttMs: number;
+  bitrateKbps: number;
+  lens: string;
+  zoom: number;
+}
+
+export interface CameraNodeLog {
+  id: string;
+  t: number;
+  level: string;
+  category: string;
+  code: string;
+  message: string;
+  role: string | null;
+  source: string | null;
+}
+
+export interface PcCameraNodeStatus {
+  enabled: boolean;
+  nodeRunning: boolean;
+  cameraOn: boolean;
+  deviceLabel: string;
+  lens: string;
+  lenses: string[];
+  zoom: number;
+  zoomMin: number;
+  zoomMax: number;
+  zoomSupported: boolean;
+  paused: boolean;
+  masked: boolean;
+  mirror: boolean;
+  viewers: CameraNodeViewer[];
+  watching: number;
+  maxViewers: number;
+  pairCode: string;
+  pairCodeExpiresAt: number;
+  pairFailStreak: number;
+  pairLockedUntil: number;
+  httpPort: number;
+  httpsPort: number;
+  identityFingerprint: string;
+  tlsFingerprint: string;
+  mdnsName: string;
+  qrPayload: string;
+  unavailableReason: string | null;
+  localIp: string;
+  mdnsRegistered: boolean;
+  portChanged: boolean;
+  upnpEnabled: boolean;
+  natTraversal: string;
+  grants: number;
+  startedAt: number | null;
+  lastError: string | null;
+}
+
+export async function getPcCameraNodeStatus(): Promise<PcCameraNodeStatus | null> {
+  if (!hasTauriCameraRuntime()) return null;
+  return call<PcCameraNodeStatus>("pc_camera_node_status");
+}
+
+export async function startPcCameraNode(): Promise<PcCameraNodeStatus> {
+  return call<PcCameraNodeStatus>("pc_camera_node_start");
+}
+
+export async function stopPcCameraNode(): Promise<PcCameraNodeStatus> {
+  return call<PcCameraNodeStatus>("pc_camera_node_stop");
+}
+
+export async function refreshPcCameraPairCode(): Promise<PcCameraNodeStatus> {
+  return call<PcCameraNodeStatus>("pc_camera_node_refresh_code");
+}
+
+export async function clearPcCameraGrants(): Promise<PcCameraNodeStatus> {
+  return call<PcCameraNodeStatus>("pc_camera_node_clear_grants");
+}
+
+export async function readPcCameraNodeLogs(limit?: number): Promise<CameraNodeLog[]> {
+  if (!hasTauriCameraRuntime()) return [];
+  return call<CameraNodeLog[]>("pc_camera_node_logs", { limit });
+}

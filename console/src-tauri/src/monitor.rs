@@ -41,6 +41,7 @@ pub const CAM_ZOOM_MIN: f32 = 1.0;
 pub const CAM_ZOOM_MAX: f32 = 4.0;
 pub const CAM_MAIN: &str = "640x480";
 pub const CAM_SUB: &str = "320x240";
+pub const CAM_MAX_VIEWERS: usize = 5;
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]

@@ -105,6 +105,7 @@ struct CameraState {
     frame_seq: u64,
     last_frame_at: Option<u64>,
     last_frame_jpeg: Option<Vec<u8>>,
+    last_frame_sub_jpeg: Option<Vec<u8>>,
     last_error: Option<CameraError>,
     lens: String,
 }
@@ -130,6 +131,7 @@ impl Default for CameraState {
             frame_seq: 0,
             last_frame_at: None,
             last_frame_jpeg: None,
+            last_frame_sub_jpeg: None,
             last_error: None,
             lens: "front".into(),
         }
@@ -360,6 +362,41 @@ impl PcCameraManager {
     pub fn latest_jpeg_for_server(&self) -> Option<Vec<u8>> {
         self.latest_jpeg().map(|(jpeg, _masked, _at)| jpeg)
     }
+
+    /// 测试注入帧：不依赖物理摄像头即可验证节点 API/流式契约。
+    #[cfg(test)]
+    pub fn inject_test_frame(&self, jpeg: Vec<u8>, masked: bool) {
+        if let Ok(mut state) = self.state.lock() {
+            state.enabled = true;
+            state.running = true;
+            state.masked = masked;
+            state.width = 640;
+            state.height = 480;
+            state.frame_seq = state.frame_seq.saturating_add(1);
+            state.last_frame_at = Some(now_ms());
+            state.bitrate_kbps = (jpeg.len() as u32 * 8 / 1000).min(99_999);
+            state.last_frame_jpeg = Some(jpeg);
+            state.last_frame_sub_jpeg = Some(make_black_jpeg(320, 240).unwrap_or_default());
+            state.last_error = None;
+        }
+    }
+
+    /// 供节点服务 `/api/live`、`/api/snapshot` 使用：同时返回 seq 以便发送端去重限频。
+    /// quality=sub 使用同一采集帧缩放出的子码流（320x240），不重复打开相机。
+    pub fn latest_frame_for_quality(&self, quality: &str) -> Option<(Vec<u8>, bool, u64, u64)> {
+        let state = self.state.lock().ok()?;
+        let jpeg = if quality == "sub" {
+            state.last_frame_sub_jpeg.clone().or_else(|| state.last_frame_jpeg.clone())?
+        } else {
+            state.last_frame_jpeg.clone()?
+        };
+        Some((
+            jpeg,
+            state.masked,
+            state.last_frame_at.unwrap_or_else(now_ms),
+            state.frame_seq,
+        ))
+    }
 }
 
 impl Drop for PcCameraManager {
@@ -456,6 +493,17 @@ fn capture_loop(
         let mut frame_times: Vec<std::time::Instant> = Vec::new();
         let mut consecutive_errors = 0u32;
         while !stop.load(Ordering::Relaxed) {
+            // 暂停（远程 Owner 或本机）：停止取帧采集，保留相机句柄与节点监听；恢复由本机确认。
+            let paused_now = state.lock().map(|guard| guard.paused).unwrap_or(false);
+            if paused_now {
+                if let Ok(mut guard) = state.lock() {
+                    guard.actual_fps = 0.0;
+                    guard.bitrate_kbps = 0;
+                }
+                std::thread::sleep(Duration::from_millis(80));
+                last_frame_tick = std::time::Instant::now();
+                continue;
+            }
             let frame_result = camera.frame().and_then(|buffer| {
                 buffer
                     .decode_image::<RgbFormat>()
@@ -469,19 +517,25 @@ fn capture_loop(
                 Ok(rgb) => {
                     consecutive_errors = 0;
                     let (width, height) = (rgb.width(), rgb.height());
-                    let (paused, masked, mirror, zoom) = match state.lock() {
-                        Ok(guard) => (guard.paused, guard.masked, guard.mirror, guard.zoom),
+                    let (masked, mirror, zoom) = match state.lock() {
+                        Ok(guard) => (guard.masked, guard.mirror, guard.zoom),
                         Err(_) => break,
                     };
-                    let jpeg = if paused {
-                        // 本机暂停：保持连接但输出冻结/占位黑帧，不伪造实时画面。
-                        make_black_jpeg(width, height).unwrap_or_default()
-                    } else if masked {
-                        make_black_jpeg(width, height).unwrap_or_default()
+                    let (sub_w, sub_h) = (width / 2, height / 2);
+                    let (jpeg, sub_jpeg) = if masked {
+                        // 隐私遮罩：继续采集但输出整幅黑帧，主流/子流都涂黑。
+                        (
+                            make_black_jpeg(width, height).unwrap_or_default(),
+                            make_black_jpeg(sub_w.max(1), sub_h.max(1)).unwrap_or_default(),
+                        )
                     } else {
                         let rgb_bytes = rgb.as_raw().clone();
                         let transformed = apply_mirror_zoom(&rgb_bytes, width, height, mirror, zoom);
-                        encode_jpeg(&transformed, width, height).unwrap_or_default()
+                        let sub = resize_rgb(&transformed, width, height, sub_w.max(1), sub_h.max(1));
+                        (
+                            encode_jpeg(&transformed, width, height).unwrap_or_default(),
+                            encode_jpeg(&sub, sub_w.max(1), sub_h.max(1)).unwrap_or_default(),
+                        )
                     };
                     let now = now_ms();
                     frame_times.push(std::time::Instant::now());
@@ -505,6 +559,7 @@ fn capture_loop(
                         seq = guard.frame_seq;
                         guard.last_frame_at = Some(now);
                         guard.last_frame_jpeg = Some(jpeg.clone());
+                        guard.last_frame_sub_jpeg = Some(sub_jpeg);
                         guard.last_error = None;
                     }
                     if let Some(app) = &app {
@@ -613,6 +668,28 @@ pub fn apply_mirror_zoom(src: &[u8], width: u32, height: u32, mirror: bool, zoom
             if src_idx + 2 < src.len() && dst_idx + 2 < out.len() {
                 out[dst_idx..dst_idx + 3].copy_from_slice(&src[src_idx..src_idx + 3]);
             }
+        }
+    }
+    out
+}
+
+/// 最近邻缩放：子码流从同一主码流采样帧缩放，不重复打开摄像头。
+pub fn resize_rgb(src: &[u8], src_w: u32, src_h: u32, dst_w: u32, dst_h: u32) -> Vec<u8> {
+    let sw = src_w.max(1) as usize;
+    let sh = src_h.max(1) as usize;
+    let dw = dst_w.max(1) as usize;
+    let dh = dst_h.max(1) as usize;
+    if src.len() < sw * sh * 3 {
+        return vec![0; dw * dh * 3];
+    }
+    let mut out = vec![0u8; dw * dh * 3];
+    for y in 0..dh {
+        let sy = (y * sh / dh).min(sh - 1);
+        for x in 0..dw {
+            let sx = (x * sw / dw).min(sw - 1);
+            let si = (sy * sw + sx) * 3;
+            let di = (y * dw + x) * 3;
+            out[di..di + 3].copy_from_slice(&src[si..si + 3]);
         }
     }
     out
