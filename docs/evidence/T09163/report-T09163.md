@@ -75,7 +75,7 @@
 | 崩溃 / 停滞 | 0 崩溃；帧序号持续递增至 109067（平均 15.1 fps），无停滞 |
 | 结束行为 | `manager.disable()` 正常停止，进程正常退出 |
 
-原始记录：`D:\qs-soak-2h.log`（每 10s 一行 fps/seq/bitrate/err）、`D:\qs-soak-2h-samples.csv`（每 30s 一行 CPU 秒/工作集/句柄/线程）。
+原始记录随证据归档：`docs/evidence/T09163/soak-2h.log`（每 10s 一行 fps/seq/bitrate/err）、`docs/evidence/T09163/soak-2h-samples.csv`（每 30s 一行 CPU 秒/工作集/句柄/线程）。
 
 ## 4. 遗留说明
 
