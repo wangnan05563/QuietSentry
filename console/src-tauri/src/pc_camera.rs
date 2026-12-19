@@ -636,11 +636,20 @@ fn capture_loop(
                             make_black_jpeg(sub_w.max(1), sub_h.max(1)).unwrap_or_default(),
                         )
                     } else {
-                        let rgb_bytes = rgb.as_raw().clone();
-                        let transformed = apply_mirror_zoom(&rgb_bytes, width, height, mirror, zoom);
-                        let sub = resize_rgb(&transformed, width, height, sub_w.max(1), sub_h.max(1));
+                        // 默认（无镜像、1.0 变焦）直接借用解码缓冲编码，避免每帧 ~0.9MB 的大块克隆/拷贝，
+                        // 降低长期运行时的堆碎片与工作集增长（T09163 soak 内存观测）。
+                        let raw = rgb.as_raw();
+                        let transformed_owned: Vec<u8>;
+                        let transformed: &[u8] =
+                            if (zoom - 1.0).abs() < f32::EPSILON && !mirror {
+                                raw.as_slice()
+                            } else {
+                                transformed_owned = apply_mirror_zoom(raw, width, height, mirror, zoom);
+                                transformed_owned.as_slice()
+                            };
+                        let sub = resize_rgb(transformed, width, height, sub_w.max(1), sub_h.max(1));
                         (
-                            encode_jpeg(&transformed, width, height).unwrap_or_default(),
+                            encode_jpeg(transformed, width, height).unwrap_or_default(),
                             encode_jpeg(&sub, sub_w.max(1), sub_h.max(1)).unwrap_or_default(),
                         )
                     };
