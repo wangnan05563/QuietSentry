@@ -3,6 +3,7 @@
 日期：2026-12-19
 环境：DESKTOP-G10O4NL / Windows（8 逻辑核）/ `HP HD Camera`（640×480 YUYV，内置摄像头）
 提交：`6ca9ae3 fix(pc-camera): T09163 prewarm handle pool, 30fps request and 15Hz pacing for first-frame and preview fps`
+　　　`4d87dab perf(pc-camera): T09163 encode directly from decoded frame buffer to avoid per-frame RGB clone`
 前置：`69fd5c8 feat(pc-camera): implement native PC camera capture module (T09163)`（原实现）
 
 ## 1. 独立复核问题与根因定位
@@ -20,6 +21,7 @@
   - `PcCameraManager::prewarm()` 与 Tauri 命令 `pc_camera_prewarm`。
   - `capture_loop`：整轮采集结束走 `camera_pool::release`（替代隐式 drop / 线程内重启）；`fatal` 退出语义保持（连续 3 次取帧失败重开，重开 >2 次置 `E_CAM_DEVICE_LOST`）。
   - 预览节拍改为截止时刻累加固定 15Hz。
+  - 默认（无镜像、1.0 变焦）直接借用 nokhwa 解码缓冲编码，去掉每帧 ~0.9MB 的 RGB 克隆与拷贝（降低长期运行工作集增长）。
   - 真机测试 `real_camera_smoke` 重写：断言预热后首帧 ≤1.5s、稳态 fps ≥10（实测 15+）、二次启用首帧、20 轮启停；新增 `real_camera_soak`（`QS_SOAK_MINUTES`，默认 2）。
 - `D:\Code\QuietSentry\console\src-tauri\src\lib.rs`：注册 `pc_camera_prewarm`。
 - `D:\Code\QuietSentry\console\src\monitor\pcCamera.ts`：新增 `prewarmPcCamera()`。
@@ -53,14 +55,27 @@
 
 ### 3.3 资源增量（NFR-PCM-09：CPU ≤8%、内存 ≤30MB，4 核口径）
 
-- CPU：2 分钟空载浸泡 23.91 CPU 秒 / 115 s 墙钟 = 0.21 核 = **5.2%（4 核口径）**；2 小时浸泡前 31 分钟均值 0.166 核 ≈ **4.1%（4 核口径）**（单核口径 16.6%）。✅
-- 内存：无摄像头样本进程峰值工作集 11.6 MB；摄像头运行 30 分钟工作集 15.1 → 23.5 MB；采样全程句柄数 387–396 稳定、线程数 10–15 稳定。工作集增量与趋势见 §3.4 汇总。✅
+- CPU：2 分钟空载浸泡 23.91 CPU 秒 / 115 s 墙钟 = 0.21 核 = **5.2%（4 核口径）**；2 小时浸泡累计 1071.95 CPU 秒 / 7175 s 墙钟 = 0.149 核 = **3.7%（4 核口径，单核口径 14.9%）**。✅
+- 内存：无摄像头样本进程峰值工作集 11.6 MB；2 小时浸泡工作集 15.2 → 37.4 MB，**相对基线增量 25.8 MB（≤30 MB ✅）**，全程缓慢线性增长、无突跳。
+- 句柄：2 小时浸泡采样 240 次，句柄数 388–396、线程数 10–15 稳定，无泄漏。✅
 
 ### 3.4 2 小时连续浸泡 `pc_camera::tests::real_camera_soak --ignored --nocapture`（`QS_SOAK_MINUTES=120`）
 
 - 第 1 次（2026-12-19 03:24–04:33 段）：前 70 分钟 fps 15.1–15.2，因机器中途休眠被打断（休眠期间相机降帧至 10.9、画面变暗码率降到 ~80kbps），不作为 2h 证据。
-- 第 2 次（2026-12-19 18:45:31 起，`4d87dab` 去除每帧 RGB 克隆后；浸泡期间用 `SetThreadExecutionState` 临时阻止空闲休眠/熄屏）：截至 t=5152s（约 86 分钟）——fps 稳定 15.0–15.2、`err=None`、帧序号 77996、句柄数 387–396 平稳、线程数 10–15 平稳、工作集 15.1→31.8 MB（相对无摄像头基线 11.6 MB 增量约 20 MB，仍在 ≤30 MB 内）。
-- 预计 2026-12-19 20:45 结束；结束后需补记最终结论与曲线汇总（本报告在浸泡收尾后更新）。
+- 第 2 次（2026-12-19 18:45:31 → 20:45:35，`4d87dab` 去除每帧 RGB 克隆后；浸泡期间用 `SetThreadExecutionState` 临时阻止空闲休眠/熄屏）：**通过**，`finished in 7203.77s`，`test result: ok. 1 passed; 0 failed`，累计 109067 帧。
+
+| 指标 | 结果 |
+| --- | --- |
+| 样本数（每 10s 一条） | 720 条，`err=None` 720/720（0 次错误码） |
+| fps 均值 / 最小 / 最大 | 15.14 / 12.7（单次瞬时抖动）/ 15.6 |
+| fps 分布 | 706/720 条 ≥15；<14 仅 2 条瞬时样本；按 15 分钟分段均值 15.09–15.20 |
+| 工作集 | 15.2 → 37.4 MB（相对基线增量 25.8 MB） |
+| 句柄 / 线程 | 388–396 / 10–15，全程平稳 |
+| CPU | 1071.95 CPU 秒 / 7175 s = 0.149 核 = 3.7%（4 核口径） |
+| 崩溃 / 停滞 | 0 崩溃；帧序号持续递增至 109067（平均 15.1 fps），无停滞 |
+| 结束行为 | `manager.disable()` 正常停止，进程正常退出 |
+
+原始记录：`D:\qs-soak-2h.log`（每 10s 一行 fps/seq/bitrate/err）、`D:\qs-soak-2h-samples.csv`（每 30s 一行 CPU 秒/工作集/句柄/线程）。
 
 ## 4. 遗留说明
 
