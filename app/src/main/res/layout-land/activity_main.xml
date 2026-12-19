@@ -20,7 +20,24 @@
         android:id="@+id/preview_view"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:layout_marginEnd="220dp" />
+        android:layout_marginEnd="220dp"
+        android:contentDescription="@string/preview_desc" />
+
+    <!-- 横屏同样需要该 id：MainActivity.onCreate 无条件绑定 preview_switch，
+         缺失会在横屏/电视盒上直接 lateinit 崩溃（本次真机复现） -->
+    <ImageButton
+        android:id="@+id/preview_switch"
+        android:layout_width="@dimen/qs_size_button"
+        android:layout_height="@dimen/qs_size_button"
+        android:layout_gravity="top|end"
+        android:layout_marginTop="@dimen/qs_space_48"
+        android:layout_marginEnd="232dp"
+        android:background="@drawable/qs_control_circle_bg"
+        android:contentDescription="@string/camera_switch_to_front"
+        android:padding="@dimen/qs_space_12"
+        android:scaleType="fitCenter"
+        android:src="@drawable/ic_camera_switch"
+        android:visibility="gone" />
 
     <TextView
         android:id="@+id/banner_permission"
@@ -74,6 +91,8 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="@dimen/qs_space_8"
+                android:focusable="true"
+                android:focusableInTouchMode="true"
                 android:text="@string/start_guard" />
 
             <Button
@@ -81,6 +100,8 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="@dimen/qs_space_8"
+                android:focusable="true"
+                android:focusableInTouchMode="true"
                 android:text="@string/more_menu" />
         </LinearLayout>
     </ScrollView>

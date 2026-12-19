@@ -18,6 +18,7 @@ import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
@@ -222,9 +223,11 @@ class MainActivity : AppCompatActivity() {
         // 没有引入 Material 依赖，这里用 Dialog + 底部 Gravity + 圆角背景自己搭。
         val dialog = Dialog(this)
         dialog.setContentView(R.layout.dialog_more_sheet)
+        // 最多 90% 屏高且不超过 580dp：1080p 电视盒上首屏能完整显示关闭键，菜单项在内部滚动。
+        val sheetHeight = minOf((resources.displayMetrics.heightPixels * 0.9f).toInt(), dp(580))
         dialog.window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, sheetHeight)
             setGravity(Gravity.BOTTOM)
             setDimAmount(0.6f)
         }
@@ -235,9 +238,18 @@ class MainActivity : AppCompatActivity() {
                 onMoreMenuItem(titleRes)
             })
         }
-        dialog.findViewById<TextView>(R.id.more_sheet_close).setOnClickListener { dialog.dismiss() }
+        val closeButton = dialog.findViewById<Button>(R.id.more_sheet_close)
+        closeButton.isClickable = true
+        closeButton.isFocusable = true
+        closeButton.isFocusableInTouchMode = true
+        closeButton.bindTvClick { dialog.dismiss() }
         dialog.show()
         SafeAreaInsets.applyTo(dialog)
+        // TV 遥控器：弹层显示后主动把焦点交给首项，避免焦点仍停留在弹层外导致方向键/确认键无效。
+        container.getChildAt(0)?.let { firstRow ->
+            firstRow.requestFocus()
+            firstRow.post { if (!firstRow.hasFocus()) firstRow.requestFocus() }
+        }
     }
 
     /** 弹层单行：标题 15sp + 说明 12sp，最小高度 64dp，整行可点，点击区远大于 44dp */
@@ -253,8 +265,11 @@ class MainActivity : AppCompatActivity() {
             minimumHeight = dp(64)
             isClickable = true
             isFocusable = true
-            setBackgroundResource(R.drawable.qs_row_ripple)
-            setOnClickListener { onClick() }
+            // Android TV 盒子可能仍处于 touch mode；不设 focusableInTouchMode 时方向键无法把焦点移入菜单项。
+            isFocusableInTouchMode = true
+            descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+            setBackgroundResource(R.drawable.qs_tv_focus_bg)
+            bindTvClick(onClick)
         }
         row.addView(TextView(this).apply {
             text = getString(titleRes)
@@ -267,6 +282,22 @@ class MainActivity : AppCompatActivity() {
             textSize = 12f
         })
         return row
+    }
+
+    /**
+     * 兼容不同 Android TV 盒子的确认键：部分 ROM 把 DPAD_CENTER/ENTER 交给 TextView 消费而不触发
+     * View 默认 performClick，这里显式在按键抬起时执行一次点击并消费按键，避免双击/无响应。
+     */
+    private fun View.bindTvClick(onClick: () -> Unit) {
+        setOnClickListener { onClick() }
+        setOnKeyListener { _, keyCode, event ->
+            if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) {
+                if (event.action == KeyEvent.ACTION_UP) onClick()
+                true
+            } else {
+                false
+            }
+        }
     }
 
     private fun onMoreMenuItem(entry: Int) {
