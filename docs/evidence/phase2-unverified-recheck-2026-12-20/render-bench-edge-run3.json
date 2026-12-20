@@ -1,0 +1,35 @@
+{
+  "browser": "Edg/159.0.4402.72",
+  "protocolVersion": "Edg/159.0.4402.72",
+  "bench": {
+    "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0",
+    "logs": 5000,
+    "filteredCount": 358,
+    "filterMs": 0.4,
+    "filterBudgetMs": 200,
+    "filterPassed": true,
+    "chartPoints": 1800,
+    "chartFrameMsMedian": 0.2,
+    "chartVerdict": {
+      "frameMsP95": 0.4000000059604645,
+      "frameMsMax": 1,
+      "framePassed": true,
+      "pointCount": 1800,
+      "pointsInRange": true,
+      "rendererPassed": true,
+      "passed": true
+    },
+    "scrollFrames": 181,
+    "scrollFps": 56.9,
+    "renderedRows": 18,
+    "listVerdict": {
+      "filterMs": 0.4000000059604645,
+      "filterPassed": true,
+      "fps": 56.90260171318612,
+      "scrollPassed": true,
+      "renderedCount": 18,
+      "virtualized": true,
+      "passed": true
+    }
+  }
+}

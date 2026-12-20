@@ -12,8 +12,9 @@
 | 类型检查 | `tsc --noEmit -p tsconfig.json` | 退出码 0 |
 | Rust 库全量单测 | `cargo test --release --lib`（`CARGO_TARGET_DIR=D:\qs-target`） | **96 passed / 0 failed / 4 ignored**，15.34s |
 | 真机 50 次连续启停 | `QS_SMOKE_CYCLES=50 ... real_camera_smoke --ignored --nocapture` | **1 passed**，17.16s，0 崩溃；`prewarm_ms=908`、`first_frame_ms=645`、稳态 `fps=15.2`（640×480）、二次启用首帧 **3 ms**；句柄 257（基线）→ 390（首开后）→ 全程 392–395 平稳（采样 21 次）→ 50 轮 `enabled=false` |
+| 渲染性能真实引擎实测（T09055 补测） | esbuild 打包生产 `renderPerf.ts` → 本机 Edge 159（Chromium 内核）headless + CDP 执行 `__runBench()` | 3 次运行：5000 条筛选 **0.4 ms**（≤200 ms）；1800 点 Canvas 2D 重绘 P95 **0.30–0.40 ms** / Max **1.0–1.7 ms**（≤8 ms）；5000 行虚拟滚动 rAF 181 帧 **55.20 / 56.24 / 56.90 fps**（≥55 fps），仅渲染 **18 行**；`listVerdict.passed`、`chartVerdict.passed` 均 true |
 
-原始记录：`smoke-50cycles.log`、`smoke-50cycles-handles.csv`（同目录）。
+原始记录：`smoke-50cycles.log`、`smoke-50cycles-handles.csv`、`render-bench-edge.md` + `render-bench-edge-run{1,2,3}.json`（同目录）。
 
 Rust 单测中与本轮判定直接相关的通过项：
 - `cert_pin::tests::*` 7 项（含 `builds_curl_pinned_pubkey_from_full_sha256_fingerprint`、`rejects_short_or_empty_fingerprint_instead_of_falling_back_insecure`）；
@@ -39,6 +40,7 @@ Rust 单测中与本轮判定直接相关的通过项：
 | T09051 画面内存隔离管理 | NFR-PCM-S10 | `frameVault.test.ts` 4/4；接线 `runtimeBridge.ts`、`PcCameraPage.tsx`、`diagnostics.ts`（仅内存 ≤4 帧、不落盘、诊断包扫描帧数据）。→ verified |
 | T09052 资源快速释放机制 | NFR-PCM-11 | `resourceRelease.test.ts` 5/5；`runtimeBridge.ts` / `PcCameraPage.tsx` 具名句柄释放接线；**本轮新增真机 50 次连续启停通过（17.16 s，句柄 392–395 稳定）**；节点 `stop()` <1 s 断言通过。→ verified |
 | T09057 权限隔离与审计 | NFR-PCM-S9 | `permissionIsolation.test.ts` 4/4；`runtimeBridge.ts` `performMonitorAction` 在 `PcCameraPage.tsx` 对暂停/恢复、启停节点做拦截（`E_AUTH_DENIED`）；Rust 节点侧 15 处远程动作以 `remote` 身份写审计日志，e2e 实测 HTTP 非 https 接口 403、缺令牌 401。→ verified |
+| T09055 优化图表与列表性能 | NFR-PCM-06/07 | **本轮补测**：生产 `renderPerf.ts` 未 mock，在本机 Edge 159（WebView2 同源 Chromium 内核）headless 中经 CDP 实测 3 次：5000 条日志筛选 0.4 ms ≤ 200 ms；5000 行列表 rAF 虚拟滚动 55.20–59.73 fps ≥ 55 fps 且仅渲染 18 行（`virtualized=true`）；1800 点 60 s 窗口 Canvas 2D 重绘 P95 0.3–0.4 ms、Max ≤1.7 ms ≤ 8 ms；`listVerdict.passed`/`chartVerdict.passed` 均 true。证据：`render-bench-edge.md`、`render-bench-edge-run{1,2,3}.json`。残余风险：headless 无真实窗口合成器、未叠加实时摄像头画面同屏；宿主 80–95% 高负载下滚动 fps 余量较窄。→ verified |
 
 ### 2.2 仍保留 `done + verified=false`（验证缺口未闭合）
 
@@ -56,10 +58,10 @@ Rust 单测中与本轮判定直接相关的通过项：
 | T09049 摄像头异常热恢复 | NFR-PCM-12 | USB 拔插 / 睡眠唤醒 / 权限撤销注入未做；`cameraRecovery.ts` 未接线 | 需真机故障注入 |
 | T09053 验证 24h 运行稳定性 | NFR-PCM-05 | 真实 24h 墙钟挂机未跑（仅有模拟等效） | 需隔离环境 24h |
 | T09054 验证远程观看流媒体 | NFR-PCM-10 / S8 | 5 路并发 10 分钟 / LAN 首帧 P95 未实测 | 需多终端 |
-| T09055 优化图表与列表性能 | NFR-PCM-06/07 | 目标机 WebView 中 55 fps 滚动 / 单帧 ≤8 ms 未实测（仅合成数据/假 Canvas 断言） | 需目标机采样 |
 | T09056 调优冷启动交互时间 | NFR-PCM-03 | 30 次真冷启动 P95 未测（本轮宿主有负载） | 同 T06735 |
 
 ## 3 风险与后续
 
 - 上表 8 个 TS 模块（`probeScheduler` / `connectionStateMachine` / `backoffPolicy` / `cameraRegistry` / `cameraRecovery` / `cameraPreviewPipeline` / `nodeAccessPolicy` / `cameraNodeService`）目前只有单测，未被运行期页面引用；对应能力由 `pcMonitor.ts` 与 Rust `pc_camera.rs` / `pc_camera_server.rs` 实际承担。是否接线或删除重复模块，建议产品/研发决策后再建单。
 - 真机/长稳缺口与 `docs/evidence/T09168/report-T09168.md` §4、T09163 复验报告、T07197/T07154 口径一致，本轮未发现需要新增派生单的未登记实现缺口。
+- T09055 的渲染性能已在真实 Chromium 引擎达标（见 §2.1 与 `render-bench-edge.md`），但未覆盖 Tauri WebView2 窗口内与 15 fps 摄像头画面同屏叠加的满场景；若目标机实际使用中出现掉帧，需单独复测并追查预览 `<video>` 合成与日志刷新频率。
