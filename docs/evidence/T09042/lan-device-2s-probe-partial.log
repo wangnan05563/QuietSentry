@@ -1,0 +1,24 @@
+linksoak start url=http://192.168.50.17:8080/api/info duration_ms=1800000 interval_ms=2000
+t=63s n=31 ok=31 fail=0 timeout=0 winSuccess=1 winRttP50=90.04 winRttP95=257.5 jitter=38.9
+t=125s n=63 ok=62 fail=1 timeout=1 winSuccess=1 winRttP50=213.48 winRttP95=543.68 jitter=138.1
+t=185s n=93 ok=92 fail=1 timeout=1 winSuccess=1 winRttP50=652.11 winRttP95=1172 jitter=209.7
+t=247s n=124 ok=123 fail=1 timeout=1 winSuccess=1 winRttP50=320.05 winRttP95=655.68 jitter=182.2
+t=308s n=155 ok=154 fail=1 timeout=1 winSuccess=1 winRttP50=266.86 winRttP95=754.03 jitter=146
+t=370s n=186 ok=185 fail=1 timeout=1 winSuccess=1 winRttP50=250.88 winRttP95=405 jitter=89.6
+t=431s n=216 ok=215 fail=1 timeout=1 winSuccess=1 winRttP50=252.15 winRttP95=550.27 jitter=123.5
+t=491s n=246 ok=245 fail=1 timeout=1 winSuccess=1 winRttP50=351.63 winRttP95=589.2 jitter=150.2
+t=553s n=277 ok=275 fail=2 timeout=2 winSuccess=0.968 winRttP50=411.11 winRttP95=1197.39 jitter=214.1
+t=615s n=308 ok=306 fail=2 timeout=2 winSuccess=1 winRttP50=312.89 winRttP95=532.73 jitter=150.8
+t=676s n=339 ok=337 fail=2 timeout=2 winSuccess=1 winRttP50=353.57 winRttP95=1051.3 jitter=230.9
+t=738s n=370 ok=368 fail=2 timeout=2 winSuccess=1 winRttP50=228.1 winRttP95=618.54 jitter=117.3
+t=800s n=401 ok=399 fail=2 timeout=2 winSuccess=1 winRttP50=189.85 winRttP95=359.76 jitter=131.9
+t=862s n=432 ok=430 fail=2 timeout=2 winSuccess=1 winRttP50=173.95 winRttP95=263.82 jitter=48.5
+t=922s n=462 ok=460 fail=2 timeout=2 winSuccess=1 winRttP50=174.88 winRttP95=457.82 jitter=80.8
+t=982s n=492 ok=490 fail=2 timeout=2 winSuccess=1 winRttP50=237.87 winRttP95=540.92 jitter=85
+t=1044s n=522 ok=493 fail=29 timeout=29 winSuccess=0.1 winRttP50=166.22 winRttP95=319.63 jitter=174.5
+t=1106s n=553 ok=493 fail=60 timeout=60 winSuccess=0 winRttP50=null winRttP95=null jitter=null
+t=1168s n=584 ok=493 fail=91 timeout=91 winSuccess=0 winRttP50=null winRttP95=null jitter=null
+t=1230s n=615 ok=493 fail=122 timeout=122 winSuccess=0 winRttP50=null winRttP95=null jitter=null
+t=1292s n=646 ok=493 fail=153 timeout=153 winSuccess=0 winRttP50=null winRttP95=null jitter=null
+t=1352s n=676 ok=493 fail=183 timeout=183 winSuccess=0 winRttP50=null winRttP95=null jitter=null
+t=1414s n=707 ok=493 fail=214 timeout=213 winSuccess=0 winRttP50=null winRttP95=null jitter=null
