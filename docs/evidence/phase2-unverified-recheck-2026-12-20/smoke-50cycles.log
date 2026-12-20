@@ -1,0 +1,17 @@
+
+running 1 test
+test pc_camera::tests::real_camera_smoke ... cameras: [CameraDeviceInfo { id: "cam-0", index: 0, name: "HP HD Camera", lens: "front", available: true }]
+prewarm_ms=908
+first_frame_ms=645 first_frame_bytes=22308
+steady: fps=15.2 bitrate_kbps=218 width=640 height=480 seq=123
+warm_first_frame_ms=Some(3)
+cycle 0 ok, enabled=false
+cycle 10 ok, enabled=false
+cycle 20 ok, enabled=false
+cycle 30 ok, enabled=false
+cycle 40 ok, enabled=false
+enable/disable cycles=50 ok
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 99 filtered out; finished in 17.16s
+
