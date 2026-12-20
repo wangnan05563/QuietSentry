@@ -100,3 +100,14 @@ docs/evidence/**/soak-24h.csv
 docs/evidence/**/soak-24h.log
 docs/evidence/**/soak-24h.pid
 docs/evidence/**/soak-*.pid
+
+# ---------- 渲染 / 链路基准的临时入口与探针产物（2026-12-20 复核实测） ----------
+# esbuild 临时入口（rbench-entry.ts / linksoak-entry.ts）：只用于把生产模块打包进浏览器或 Node 探针，验证完即删，不入库
+/console/rbench-entry.ts
+/console/linksoak-entry.ts
+# 链路探针 QS_LINK_CSV 缺省写到当前目录时的采样输出
+linksoak*.csv
+# 渲染基准打包产物 / 探针结果（若在工作区就地生成）
+/console/rbench-bundle.js
+/rbench/
+/linksoak/
