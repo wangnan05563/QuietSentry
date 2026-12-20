@@ -1,0 +1,40 @@
+
+running 1 test
+pid=30368 viewers=5 soak_seconds=600
+first_frame_wait_ms=1248
+https_port=8443 lan_ip=192.168.50.65
+camera_after_node_start running=true enabled=true paused=false fps=31.6 seq=2 err=None
+lan_first_frame http_code_ttfb_size=200 0.042859 641556
+t=30s watching=5 max_viewers=5 fps=14.6 seq=520 bitrate_kbps=177 err=None
+test pc_camera_server::tests::real_node_five_viewer_soak has been running for over 60 seconds
+t=60s watching=5 max_viewers=5 fps=15.1 seq=975 bitrate_kbps=176 err=None
+t=90s watching=5 max_viewers=5 fps=15.1 seq=1430 bitrate_kbps=154 err=None
+t=120s watching=5 max_viewers=5 fps=15.2 seq=1873 bitrate_kbps=185 err=None
+t=150s watching=5 max_viewers=5 fps=15.1 seq=2328 bitrate_kbps=155 err=None
+t=180s watching=5 max_viewers=5 fps=15.1 seq=2783 bitrate_kbps=164 err=None
+t=210s watching=5 max_viewers=5 fps=15.2 seq=3239 bitrate_kbps=286 err=None
+t=240s watching=5 max_viewers=5 fps=15.2 seq=3693 bitrate_kbps=155 err=None
+t=270s watching=5 max_viewers=5 fps=15.2 seq=4148 bitrate_kbps=206 err=None
+t=300s watching=5 max_viewers=5 fps=15.1 seq=4603 bitrate_kbps=209 err=None
+t=330s watching=5 max_viewers=5 fps=15.2 seq=5058 bitrate_kbps=209 err=None
+t=360s watching=5 max_viewers=5 fps=15.2 seq=5513 bitrate_kbps=210 err=None
+t=390s watching=5 max_viewers=5 fps=15.2 seq=5968 bitrate_kbps=210 err=None
+t=420s watching=5 max_viewers=5 fps=15.1 seq=6422 bitrate_kbps=210 err=None
+t=450s watching=5 max_viewers=5 fps=15.2 seq=6878 bitrate_kbps=209 err=None
+t=480s watching=5 max_viewers=5 fps=15.1 seq=7333 bitrate_kbps=209 err=None
+t=510s watching=5 max_viewers=5 fps=15.2 seq=7788 bitrate_kbps=210 err=None
+t=540s watching=5 max_viewers=5 fps=15.2 seq=8243 bitrate_kbps=209 err=None
+t=570s watching=5 max_viewers=5 fps=15.2 seq=8697 bitrate_kbps=209 err=None
+t=600s watching=1 max_viewers=5 fps=15.1 seq=9152 bitrate_kbps=209 err=None
+viewer0 exit_code=Some(28) metrics=200 0.045765 600.004537 146021444 243367
+viewer1 exit_code=Some(28) metrics=200 0.037485 600.000621 146349968 243916
+viewer2 exit_code=Some(28) metrics=200 0.048676 600.014519 146374808 243952
+viewer3 exit_code=Some(28) metrics=200 0.057048 600.000641 146083407 243472
+viewer4 exit_code=Some(28) metrics=200 0.047076 600.001030 146058071 243429
+first_frame_ms_sorted=[37.485, 45.765, 47.076, 48.675999999999995, 57.048]
+stop_ms=6
+soak5_done
+test pc_camera_server::tests::real_node_five_viewer_soak ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 101 filtered out; finished in 615.52s
+

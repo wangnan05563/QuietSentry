@@ -41,6 +41,7 @@ Rust 单测中与本轮判定直接相关的通过项：
 | T09052 资源快速释放机制 | NFR-PCM-11 | `resourceRelease.test.ts` 5/5；`runtimeBridge.ts` / `PcCameraPage.tsx` 具名句柄释放接线；**本轮新增真机 50 次连续启停通过（17.16 s，句柄 392–395 稳定）**；节点 `stop()` <1 s 断言通过。→ verified |
 | T09057 权限隔离与审计 | NFR-PCM-S9 | `permissionIsolation.test.ts` 4/4；`runtimeBridge.ts` `performMonitorAction` 在 `PcCameraPage.tsx` 对暂停/恢复、启停节点做拦截（`E_AUTH_DENIED`）；Rust 节点侧 15 处远程动作以 `remote` 身份写审计日志，e2e 实测 HTTP 非 https 接口 403、缺令牌 401。→ verified |
 | T09055 优化图表与列表性能 | NFR-PCM-06/07 | **本轮补测**：生产 `renderPerf.ts` 未 mock，在本机 Edge 159（WebView2 同源 Chromium 内核）headless 中经 CDP 实测 3 次：5000 条日志筛选 0.4 ms ≤ 200 ms；5000 行列表 rAF 虚拟滚动 55.20–59.73 fps ≥ 55 fps 且仅渲染 18 行（`virtualized=true`）；1800 点 60 s 窗口 Canvas 2D 重绘 P95 0.3–0.4 ms、Max ≤1.7 ms ≤ 8 ms；`listVerdict.passed`/`chartVerdict.passed` 均 true。证据：`render-bench-edge.md`、`render-bench-edge-run{1,2,3}.json`。残余风险：headless 无真实窗口合成器、未叠加实时摄像头画面同屏；宿主 80–95% 高负载下滚动 fps 余量较窄。→ verified |
+| T09054 验证远程观看流媒体 | NFR-PCM-10 / S8 | **本轮补测**：真实摄像头 + 真实 `PcCameraNodeManager`（真实 TLS/mDNS/配对）+ 5 路 `curl /api/live?quality=main` 连续 10 分钟：5 路全部 HTTP 200、`time_total` 600.00–600.01 s（无提前断开）、首帧 37.5–57.0 ms（LAN IP 单路 42.9 ms）、每路 ≈146 MB（10 fps）、19 次采样 `watching=5`、相机 15.1–15.2 fps / `err=None`、本进程 CPU 0.183 核 avg（8 核口径 2.3%，max 3.4%）≤ 25%、工作集 23–24.5 MB、`stop_ms=6`。**过程中发现并修复阻断缺陷**：`PcCameraManager` 的 `Drop` 在任意克隆体释放时置位共享 `stop`，节点首个 HTTPS 请求返回即停采集（409 `not_running`），已改为句柄计数仅在最后一个句柄释放时停止，并新增回归单测 `clone_drop_does_not_stop_capture`；`cargo test --release --lib` 97 passed / 5 ignored。证据：`docs/evidence/T09054/report-T09054.md` 及同目录原始日志/采样。残余风险：5 路观看为本机回环接入，未覆盖跨设备 Wi-Fi 观看端与 Android 观看端 UI 解码。→ verified |
 
 ### 2.2 仍保留 `done + verified=false`（验证缺口未闭合）
 
@@ -57,7 +58,6 @@ Rust 单测中与本轮判定直接相关的通过项：
 | T09047 摄像头设备枚举管理 | NFR-PCM-12 | 真实枚举可用（HP HD Camera），但热插拔/权限变化的真机注入未做；`cameraRegistry.ts` 未接线 | 需真机热插拔 |
 | T09049 摄像头异常热恢复 | NFR-PCM-12 | USB 拔插 / 睡眠唤醒 / 权限撤销注入未做；`cameraRecovery.ts` 未接线 | 需真机故障注入 |
 | T09053 验证 24h 运行稳定性 | NFR-PCM-05 | 真实 24h 墙钟挂机未跑（仅有模拟等效） | 需隔离环境 24h |
-| T09054 验证远程观看流媒体 | NFR-PCM-10 / S8 | 5 路并发 10 分钟 / LAN 首帧 P95 未实测 | 需多终端 |
 | T09056 调优冷启动交互时间 | NFR-PCM-03 | 30 次真冷启动 P95 未测（本轮宿主有负载） | 同 T06735 |
 
 ## 3 风险与后续
