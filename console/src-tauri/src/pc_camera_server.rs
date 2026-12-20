@@ -2540,4 +2540,181 @@ mod tests {
 
         let _ = fs::remove_dir_all(&dir);
     }
+
+    // ───────────── 真实 5 路远程观看长稳（T09054 / NFR-PCM-10）─────────────
+
+    #[test]
+    #[ignore = "真实多路远程观看长稳：QS_SOAK_VIEWERS(默认5) × QS_SOAK_SECONDS(默认600)，需本机真实摄像头与 curl"]
+    fn real_node_five_viewer_soak() {
+        let viewers: usize = std::env::var("QS_SOAK_VIEWERS")
+            .ok()
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(5);
+        let soak_secs: u64 = std::env::var("QS_SOAK_SECONDS")
+            .ok()
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(600);
+        let dir = temp_dir("soak5");
+        let camera = PcCameraManager::new();
+        let devices = camera.list_devices();
+        assert!(!devices.is_empty(), "本机未检测到摄像头");
+        println!("pid={} viewers={} soak_seconds={}", std::process::id(), viewers, soak_secs);
+        // 注意：不使用异步 prewarm（与 enable 并发抢占句柄池），直接启用并等首帧。
+        camera.enable(Some(devices[0].index)).expect("打开摄像头失败");
+        let opened = Instant::now();
+        while opened.elapsed() < Duration::from_secs(5) {
+            if camera.snapshot().is_ok() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert!(camera.snapshot().is_ok(), "5s 内真实摄像头未出帧");
+        println!("first_frame_wait_ms={}", opened.elapsed().as_millis());
+
+        let manager = PcCameraNodeManager::new(camera.clone(), dir.clone());
+        let started = manager.start().expect("节点启动失败");
+        let port = started.https_port;
+        let lan_ip = detect_local_ipv4();
+        println!("https_port={port} lan_ip={lan_ip}");
+        let cam_now = camera.status();
+        println!(
+            "camera_after_node_start running={} enabled={} paused={} fps={} seq={} err={:?}",
+            cam_now.running,
+            cam_now.enabled,
+            cam_now.paused,
+            cam_now.actual_fps,
+            cam_now.frame_seq,
+            cam_now.last_error.as_ref().map(|error| format!("{} {}", error.code, error.message))
+        );
+
+        // 配对获得 Owner 令牌（真实 HTTPS /api/pair）
+        let (key_b64, _fp) = client_key();
+        let code = manager.status().pair_code;
+        let pair = curl_exchange(
+            &dir,
+            port,
+            "POST",
+            "/api/pair",
+            None,
+            Some(&format!(r#"{{"publicKey":"{key_b64}","code":"{code}"}}"#)),
+            5,
+            &[],
+        );
+        assert_eq!(pair.status, 200, "配对失败: {}", String::from_utf8_lossy(&pair.body));
+        let token = json_of(&pair)["token"].as_str().unwrap().to_string();
+
+        // LAN IP 单路首帧时延（本机经局域网地址接入，非跨设备 Wi-Fi 终端）
+        let lan_out = Command::new(curl_bin())
+            .arg("--silent")
+            .arg("--insecure")
+            .arg("--connect-timeout")
+            .arg("3")
+            .arg("--max-time")
+            .arg("3")
+            .arg("--output")
+            .arg("NUL")
+            .arg("--write-out")
+            .arg("%{http_code} %{time_starttransfer} %{size_download}")
+            .arg("--header")
+            .arg(format!("X-Auth-Token: {token}"))
+            .arg(format!("https://{lan_ip}:{port}/api/live?quality=main"))
+            .output();
+        if let Ok(out) = lan_out {
+            println!("lan_first_frame http_code_ttfb_size={}", String::from_utf8_lossy(&out.stdout).trim());
+        }
+
+        // 并发 N 路主码流（10 fps 持续输出），curl 以 NUL 丢弃响应体避免落盘
+        let soak_start = Instant::now();
+        let mut children = Vec::new();
+        for _ in 0..viewers {
+            let child = Command::new(curl_bin())
+                .arg("--silent")
+                .arg("--show-error")
+                .arg("--insecure")
+                .arg("--connect-timeout")
+                .arg("3")
+                .arg("--max-time")
+                .arg(soak_secs.to_string())
+                .arg("--output")
+                .arg("NUL")
+                .arg("--write-out")
+                .arg("%{http_code} %{time_starttransfer} %{time_total} %{size_download} %{speed_download}")
+                .arg("--header")
+                .arg(format!("X-Auth-Token: {token}"))
+                .arg("--header")
+                .arg("User-Agent: QuietSentrySoakViewer/1.0")
+                .arg(format!("https://127.0.0.1:{port}/api/live?quality=main"))
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped())
+                .spawn()
+                .expect("curl 启动失败");
+            children.push(child);
+        }
+
+        // 每 30s 采样：观看端数、相机帧率/帧序号
+        let mut next_sample = 30u64;
+        loop {
+            thread::sleep(Duration::from_secs(1));
+            let elapsed = soak_start.elapsed().as_secs();
+            if elapsed >= soak_secs + 10 {
+                break;
+            }
+            if elapsed >= next_sample {
+                let st = manager.status();
+                let cam = camera.status();
+                println!(
+                    "t={elapsed}s watching={} max_viewers={} fps={} seq={} bitrate_kbps={} err={:?}",
+                    st.watching,
+                    st.max_viewers,
+                    cam.actual_fps,
+                    cam.frame_seq,
+                    cam.bitrate_kbps,
+                    cam.last_error.as_ref().map(|error| error.code.clone())
+                );
+                next_sample += 30;
+            }
+        }
+
+        let mut first_frames = Vec::new();
+        for (index, child) in children.into_iter().enumerate() {
+            let out = child.wait_with_output().expect("curl 等待失败");
+            let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            println!("viewer{index} exit_code={:?} metrics={text}", out.status.code());
+            let parts: Vec<&str> = text.split_whitespace().collect();
+            assert_eq!(parts.len(), 5, "viewer{index} 指标不完整: {text}");
+            let http_code: u16 = parts[0].parse().unwrap_or(0);
+            let ttfb_ms: f64 = parts[1].parse().unwrap_or(f64::INFINITY) * 1000.0;
+            let total_s: f64 = parts[2].parse().unwrap_or(0.0);
+            let size_bytes: f64 = parts[3].parse().unwrap_or(0.0);
+            assert_eq!(http_code, 200, "viewer{index} 首包必须 200，实际 {http_code}");
+            assert!(ttfb_ms <= 2000.0, "viewer{index} 首帧 {ttfb_ms:.0}ms 超过 2.0s");
+            assert!(
+                total_s >= soak_secs as f64 - 2.0,
+                "viewer{index} 连接提前结束（{total_s:.1}s < {soak_secs}s）"
+            );
+            assert!(
+                size_bytes >= soak_secs as f64 * 10.0 * 1024.0,
+                "viewer{index} 接收字节 {size_bytes:.0} 过少（预期 ≥10 fps × 1 KB/帧）"
+            );
+            first_frames.push(ttfb_ms);
+        }
+        first_frames.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        println!("first_frame_ms_sorted={first_frames:?}");
+
+        let mut released = false;
+        for _ in 0..50 {
+            if manager.status().watching == 0 {
+                released = true;
+                break;
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+        assert!(released, "观看连接断开后 5s 内应归还全部名额");
+        let stop_started = Instant::now();
+        let _ = manager.stop();
+        println!("stop_ms={}", stop_started.elapsed().as_millis());
+        camera.disable();
+        let _ = fs::remove_dir_all(&dir);
+        println!("soak5_done");
+    }
 }

@@ -3,7 +3,7 @@
 //! 使用 Windows Media Foundation（经 nokhwa）枚举/打开内置或 USB UVC 摄像头，
 //! 输出 640x480 JPEG；本机预览通过 Tauri 事件直推，不经过 HTTP 回环。
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -164,11 +164,25 @@ impl CameraState {
     }
 }
 
-#[derive(Clone)]
 pub struct PcCameraManager {
     state: Arc<Mutex<CameraState>>,
     stop: Arc<AtomicBool>,
+    /// 存活的管理器句柄数（含克隆体）。仅当最后一个句柄释放时才停止采集线程，
+    /// 避免节点服务连接线程等短命克隆退出时误停采集（2026-12-20 实测发现）。
+    handles: Arc<AtomicUsize>,
     app: Option<AppHandle>,
+}
+
+impl Clone for PcCameraManager {
+    fn clone(&self) -> Self {
+        self.handles.fetch_add(1, Ordering::Relaxed);
+        Self {
+            state: self.state.clone(),
+            stop: self.stop.clone(),
+            handles: self.handles.clone(),
+            app: self.app.clone(),
+        }
+    }
 }
 
 impl Default for PcCameraManager {
@@ -182,6 +196,7 @@ impl PcCameraManager {
         Self {
             state: Arc::new(Mutex::new(CameraState::default())),
             stop: Arc::new(AtomicBool::new(false)),
+            handles: Arc::new(AtomicUsize::new(1)),
             app: None,
         }
     }
@@ -190,10 +205,12 @@ impl PcCameraManager {
         Self {
             state: Arc::new(Mutex::new(CameraState::default())),
             stop: Arc::new(AtomicBool::new(false)),
+            handles: Arc::new(AtomicUsize::new(1)),
             app: Some(app),
         }
     }
 
+    
     pub fn status(&self) -> PcCameraStatus {
         self.state.lock().map(|s| s.status()).unwrap_or_else(|_| CameraState::default().status())
     }
@@ -419,7 +436,11 @@ impl PcCameraManager {
 
 impl Drop for PcCameraManager {
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
+        // 只有最后一个管理器句柄释放时才通知采集线程退出；
+        // 克隆体的生命周期短于采集线程（如每次节点 API 请求的连接线程），不得误停采集。
+        if self.handles.fetch_sub(1, Ordering::AcqRel) == 1 {
+            self.stop.store(true, Ordering::Relaxed);
+        }
     }
 }
 
@@ -916,6 +937,20 @@ mod tests {
         assert_eq!(out[0], src[(3 * 3) + 0]);
         let out_zoom = apply_mirror_zoom(&src, 4, 2, false, 2.0);
         assert_eq!(out_zoom.len(), src.len());
+    }
+
+    #[test]
+    fn clone_drop_does_not_stop_capture() {
+        let manager = PcCameraManager::new();
+        let stop_flag = manager.stop.clone();
+        let clone = manager.clone();
+        drop(clone);
+        assert!(!stop_flag.load(Ordering::Relaxed), "克隆体释放后不应置位采集停止标志");
+        let clone2 = manager.clone();
+        drop(manager);
+        assert!(!stop_flag.load(Ordering::Relaxed), "仍有存活句柄时不得停止采集");
+        drop(clone2);
+        assert!(stop_flag.load(Ordering::Relaxed), "最后一个句柄释放后应停止采集");
     }
 
     #[test]
