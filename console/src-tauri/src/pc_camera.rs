@@ -982,16 +982,20 @@ mod tests {
         assert!(warm_first_ms.unwrap_or(u128::MAX) <= 1500, "二次启用首帧超时");
         manager.disable();
 
-        // 启停 20 轮：验证不崩溃、句柄可重复复用
-        for round in 0..20 {
+        // 启停循环：默认 20 轮，可用 QS_SMOKE_CYCLES 覆盖（NFR-PCM-11 验收口径为连续启停 50 次）
+        let cycles: u32 = std::env::var("QS_SMOKE_CYCLES")
+            .ok()
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(20);
+        for round in 0..cycles {
             manager.enable(Some(index)).expect("重复启用失败");
             std::thread::sleep(Duration::from_millis(120));
             manager.disable();
-            if round % 5 == 0 {
+            if round % 10 == 0 {
                 println!("cycle {round} ok, enabled={}", manager.status().enabled);
             }
         }
-        println!("enable/disable cycles=20 ok");
+        println!("enable/disable cycles={cycles} ok");
     }
 
     #[test]
