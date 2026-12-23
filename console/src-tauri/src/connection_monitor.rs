@@ -586,7 +586,11 @@ impl MonitorRuntime {
                                 }
                                 update_degrade_state(device);
                             }
-                            let _ = apply_observation(&mut guard, &message.device_id, message.observation);
+                            // 真实 HTTP 探测的耗时即本次 RTT：探测线程已算出 elapsed_ms，
+                            // 这里回填进观测值，否则真实设备路径的 last_rtt_ms / 样本 rttMs 恒为 null，
+                            // 抖动判定（>150ms 连续 3 次）永远不会触发。
+                            let observation = with_measured_rtt(message.observation, message.elapsed_ms);
+                            let _ = apply_observation(&mut guard, &message.device_id, observation);
                         }
                         runtime_for_emit.emit("monitor://update", serde_json::json!({ "event": "probe" }));
                     }
@@ -735,6 +739,15 @@ fn status_to_observation(status: &crate::real_device::DeviceStatus, now: u64) ->
         mode: Some(status.mode.clone()),
         node_running: None,
     }
+}
+
+/// 把真实探测线程测得的耗时回填为 RTT（仅在成功观测且尚未携带 RTT 时）。
+/// 单独的 `report()` 注入（如 PC 摄像头节点或测试）自带 rtt_ms，不会被覆盖。
+fn with_measured_rtt(mut observation: ProbeObservation, elapsed_ms: u64) -> ProbeObservation {
+    if observation.ok && observation.rtt_ms.is_none() {
+        observation.rtt_ms = Some(elapsed_ms);
+    }
+    observation
 }
 
 fn error_to_observation(error: &str, now: u64) -> ProbeObservation {
@@ -1111,6 +1124,16 @@ mod tests {
         let runtime = MonitorRuntime::new();
         runtime.register("dev-1".into(), "192.168.1.20".into(), 8443, false).unwrap();
         runtime
+    }
+
+    #[test]
+    fn measured_elapsed_rtt_is_attached_to_successful_probe_observation() {
+        let ok = ProbeObservation { ok: true, rtt_ms: None, ..Default::default() };
+        assert_eq!(with_measured_rtt(ok, 37).rtt_ms, Some(37));
+        let existing = ProbeObservation { ok: true, rtt_ms: Some(12), ..Default::default() };
+        assert_eq!(with_measured_rtt(existing, 37).rtt_ms, Some(12));
+        let failed = ProbeObservation { ok: false, error_code: Some("E_TIMEOUT".into()), ..Default::default() };
+        assert_eq!(with_measured_rtt(failed, 37).rtt_ms, None);
     }
 
     #[test]

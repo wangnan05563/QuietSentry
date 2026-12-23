@@ -1027,6 +1027,7 @@ interface PcCameraNodeStatus {
 
 - 本任务为文档与原型 Demo 交付：Demo 通过 `node --check` 脚本语法检查、无外链检查与 Chrome 无头渲染（0 控制台错误，关键 DOM 断言：5 张设备卡、KPI 有值、日志预览 8 行、PC 摄像头视图/模拟接入/遮罩/变焦越界）。v1.1 自检记录的 Edge 交互路径在 v1.2 未重复复核；Firefox/Safari 未验证。
 - T09027 Chrome/Edge 走查补充（2026-12-18）：Chrome 158.0.8127.109 / Edge 159.0.4402.55 对 Demo 做 CDP 交互走查，四视图/日志/抽屉焦点/Esc/快捷键/模拟断网全链/错过事件摘要/Toast 均通过，0 控制台错误、0 外部请求；Firefox/Safari 本机未安装未走查（TC-20 加分项）。证据：`docs/evidence/t09027/report-review-2026-12-18.md` 与同目录截图。
+- T09028 真机联调补充（2026-12-24）：真机 SM-G9980 + Console 生产构建经 USB adb forward + Tailscale relay 完成连接监控实测：配对短指纹（8 字节 SPKI 前缀）经真实 TLS 握手证书补全为 64 hex pin 成功；在线基线 RTT 474–623 ms，连续 3 次 >150 ms 触发 `E_LINK_JITTER`（quality=jitter）；移除转发后实测重连退避 0.5/1/2/4/8 s 封顶、满 10 次转 30 s 低频、连续 5 次失败转 offline；恢复转发后 30 s 低频探测自动恢复（`E_RECOVERED` 本次离线 62 秒，lastOfflineMs=62272）。同步修复 Console 两处缺陷：短指纹补全（`real_device.rs` `resolve_full_pin`）与 `apply_pin` 需 `--insecure` + `--pinnedpubkey` 组合（自签证书 schannel `SEC_E_UNTRUSTED_ROOT`）。`cargo test --offline`：`real_device::tests` 8 passed、`connection_monitor` 6 passed。证据：`docs/evidence/t09028/report-real-2026-12-24.md` 与 `data/` 快照。未实测：paused/masked/heat_stop/throttled/low_battery_stop/time_limit 设备侧注入、auth_expired（401）、E_FINGERPRINT_MISMATCH 真机注入、休眠、心跳 60/180 s（真机 heartbeatAt=0）、事件增量 since+nextCursor、60 s 通知冷却、诊断包脱敏、三端 Demo 一致性、码率（bitrateKbps=0）。
 - F-03 修复：`vitest`（`streamStore.test.ts`，含边界与端点断言）通过、`tsc --noEmit` 通过；Rust 侧 `stream.rs` 单测已同步更新并在代码层面与 `REAL_DEVICE_BOUNDARY` 对齐，但本机未安装 Rust 工具链，`cargo test` 未能在本次执行（需在具备工具链的环境或 CI 复跑）。真实摄像头授权路径、真机安卓接入、Windows 本地通知、性能与长稳指标属于后续实施任务的验收范围，本文档不声称已实测。
 
 ---
@@ -1201,3 +1202,12 @@ Chrome 158.0.8127.109 与 Edge 159.0.4402.55 无头 CDP 走查通过：四视图
 - 24h soak（NFR-PCM-05）、冷启动 30 次 P95（NFR-PCM-03）、4 设备 30 分钟资源采样（NFR-PCM-04）需在空载宿主与模拟/真机设备上补测；
 - 真机摄像头 50 次连续启停（NFR-PCM-11）、安卓/PC 远程观看首帧 P95 与 5 路并发（NFR-PCM-10）、USB/权限/休眠故障注入（NFR-PCM-12）需真机环境；
 - 详见 `docs/evidence/T09168/report-T09168.md`。
+
+### v1.4 实现状态补充记录（2026-12-24，T09028 真机联调）
+
+| 编号 | 发现（证据） | 处置（v1.4） |
+| --- | --- | --- |
+| D-01 | 安卓 /api/info.tlsFingerprint 为 8 字节 SPKI 短指纹，Console 配对要求 64 hex（
+ormalize_pin_fingerprint 拒绝） | eal_device.rs pair_impl 增加真实 TLS 握手证书 SPKI 指纹补全（esolve_full_pin），前缀核对一致后以全量指纹落库；新增 4 单测 |
+| D-02 | pply_pin 仅 --pinnedpubkey 时 Windows schannel 对自签证书报 SEC_E_UNTRUSTED_ROOT | 改为 --insecure + --pinnedpubkey（CA 链校验关闭、信任由 pin 承担） |
+| V-01 | 真机联调实测：在线波动（jitter）、退避 0.5/1/2/4/8 s 封顶、满 10 次转 30 s 低频、连续 5 次失败 offline、恢复后 30 s 内自动 online（离线 62 s） | 见 docs/evidence/t09028/report-real-2026-12-24.md 与 data/ 快照；设备侧 paused/masked/heat_stop/throttled/low_battery_stop/time_limit、auth_expired、E_FINGERPRINT_MISMATCH 注入、休眠、心跳 60/180 s、事件增量、通知冷却、诊断包脱敏、三端 Demo 一致性仍未实测 |

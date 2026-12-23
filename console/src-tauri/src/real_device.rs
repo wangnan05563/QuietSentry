@@ -2,6 +2,10 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 
+use std::net::TcpStream;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use p256::elliptic_curve::rand_core::OsRng;
 use p256::pkcs8::EncodePublicKey;
@@ -226,8 +230,8 @@ fn curl_command() -> Command {
     command
 }
 
-/// 基础参数不再含 `--insecure`：所有带令牌的请求必须由 `apply_pin` 显式附加
-/// `--pinnedpubkey`（真实 TLS 公钥 pin，NFR-PCM-S2）。没有 pin 就不发请求。
+/// 基础参数不含 `--insecure`：所有带令牌的请求必须由 `apply_pin` 显式附加证书 pin
+/// （`--pinnedpubkey`，真实 TLS 公钥 pin，NFR-PCM-S2）。没有 pin 就不发请求。
 fn base_curl_args() -> Vec<String> {
     vec![
         "--silent".to_string(),
@@ -240,8 +244,16 @@ fn base_curl_args() -> Vec<String> {
     ]
 }
 
+/// 给 curl 命令附加真实证书 pin。
+///
+/// 设备证书是自签名的（安卓 `TlsIdentity` 现场生成、不链到任何系统 CA），若保留 CA 链校验
+/// Windows schannel 会直接报 `SEC_E_UNTRUSTED_ROOT`，请求根本到不了 pin 比对环节。
+/// `--insecure` 在这里只关闭 CA 链/主机名校验，信任来源完全由 `--pinnedpubkey` 承担：
+/// 叶子证书 SPKI 的 SHA-256 必须与已保存的完整指纹逐字节一致，否则 curl 在握手阶段失败
+/// （`pc_camera_server::tests::node_api_contract_end_to_end` 用错误 pin 断言 curl 无 HTTP 响应）。
 fn apply_pin(command: &mut Command, fingerprint: &str) -> Result<(), String> {
     let pin = crate::cert_pin::pinned_pubkey_value(fingerprint)?;
+    command.arg("--insecure");
     command.arg("--pinnedpubkey").arg(pin);
     Ok(())
 }
@@ -338,6 +350,214 @@ fn fingerprint_matches(expected: &str, actual: &str) -> bool {
     let expected_short: String = expected.chars().take(16).collect();
     let actual_short: String = actual.chars().take(16).collect();
     expected_short == actual_short && expected_short.len() == 16
+}
+
+/// 配对引导阶段用于「抓取真实握手证书」的临时校验器。
+///
+/// 安卓值守端 `/api/info.tlsFingerprint` 只返回 8 字节短指纹（SHA-256(SPKI) 前 8 字节，
+/// 见 Android `CryptoBox.fingerprint` / `TlsIdentity.material`），而 `curl --pinnedpubkey`
+/// 需要完整 SHA-256。因此当设备自报短指纹时，对设备 TLS 端口做一次真实握手，取叶子证书
+/// 计算 SPKI 全量 SHA-256，并核对前缀与设备自报短指纹一致后才写 pin（见 `resolve_full_pin`）。
+/// 该校验器本身不做信任判断，绝不可用于任何带令牌请求。
+#[derive(Debug)]
+struct BootstrapCertCapture {
+    leaf: Arc<Mutex<Option<Vec<u8>>>>,
+    provider: Arc<rustls::crypto::CryptoProvider>,
+}
+
+impl rustls::client::danger::ServerCertVerifier for BootstrapCertCapture {
+    fn verify_server_cert(
+        &self,
+        end_entity: &rustls::pki_types::CertificateDer<'_>,
+        _intermediates: &[rustls::pki_types::CertificateDer<'_>],
+        _server_name: &rustls::pki_types::ServerName<'_>,
+        _ocsp_response: &[u8],
+        _now: rustls::pki_types::UnixTime,
+    ) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
+        let mut slot = self
+            .leaf
+            .lock()
+            .map_err(|_| rustls::Error::General("证书捕获锁失效".to_string()))?;
+        *slot = Some(end_entity.as_ref().to_vec());
+        Ok(rustls::client::danger::ServerCertVerified::assertion())
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        message: &[u8],
+        cert: &rustls::pki_types::CertificateDer<'_>,
+        dss: &rustls::DigitallySignedStruct,
+    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        rustls::crypto::verify_tls12_signature(
+            message,
+            cert,
+            dss,
+            &self.provider.signature_verification_algorithms,
+        )
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        cert: &rustls::pki_types::CertificateDer<'_>,
+        dss: &rustls::DigitallySignedStruct,
+    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        rustls::crypto::verify_tls13_signature(
+            message,
+            cert,
+            dss,
+            &self.provider.signature_verification_algorithms,
+        )
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
+        self.provider
+            .signature_verification_algorithms
+            .supported_schemes()
+    }
+}
+
+/// 读取 DER TLV 头：返回 (tag, value 起始偏移, TLV 结束偏移)。
+fn read_der_tlv(data: &[u8], start: usize) -> Result<(u8, usize, usize), String> {
+    if start + 2 > data.len() {
+        return Err("DER 数据长度不足".to_string());
+    }
+    let tag = data[start];
+    let len_byte = data[start + 1];
+    let (len, header) = if len_byte & 0x80 == 0 {
+        (len_byte as usize, 2usize)
+    } else {
+        let count = (len_byte & 0x7f) as usize;
+        if count == 0 || count > 4 || start + 2 + count > data.len() {
+            return Err("DER 长度字段非法".to_string());
+        }
+        let mut len = 0usize;
+        for index in 0..count {
+            len = (len << 8) | data[start + 2 + index] as usize;
+        }
+        (len, 2 + count)
+    };
+    let end = start
+        .checked_add(header)
+        .and_then(|value| value.checked_add(len))
+        .ok_or_else(|| "DER 长度溢出".to_string())?;
+    if end > data.len() {
+        return Err("DER 长度超出数据范围".to_string());
+    }
+    Ok((tag, start + header, end))
+}
+
+/// 从 X.509 Certificate DER 中截取 SubjectPublicKeyInfo 的完整 TLV（含 tag + length + value）。
+/// 结构：Certificate SEQUENCE → tbsCertificate SEQUENCE → [可选 [0] version] → serialNumber、
+/// signature、issuer、validity、subject、subjectPublicKeyInfo。
+pub(crate) fn spki_der_from_certificate(cert_der: &[u8]) -> Result<Vec<u8>, String> {
+    let (cert_tag, cert_body, _) = read_der_tlv(cert_der, 0)?;
+    if cert_tag != 0x30 {
+        return Err("证书不是 DER SEQUENCE".to_string());
+    }
+    let (tbs_tag, tbs_body, tbs_end) = read_der_tlv(cert_der, cert_body)?;
+    if tbs_tag != 0x30 {
+        return Err("tbsCertificate 不是 DER SEQUENCE".to_string());
+    }
+    let mut cursor = tbs_body;
+    let mut fields: Vec<(u8, usize, usize)> = Vec::new();
+    while cursor < tbs_end {
+        let (tag, _value_start, end) = read_der_tlv(cert_der, cursor)?;
+        fields.push((tag, cursor, end));
+        cursor = end;
+    }
+    let mut index = 0usize;
+    if fields.first().map(|field| field.0) == Some(0xA0) {
+        // 显式 [0] EXPLICIT version（v2/v3 证书）
+        index = 1;
+    }
+    // v1 证书字段：serialNumber(0) signature(1) issuer(2) validity(3) subject(4) spki(5)
+    let (tag, start, end) = *fields
+        .get(index + 5)
+        .ok_or_else(|| "证书缺少 subjectPublicKeyInfo".to_string())?;
+    if tag != 0x30 {
+        return Err("subjectPublicKeyInfo 不是 DER SEQUENCE".to_string());
+    }
+    Ok(cert_der[start..end].to_vec())
+}
+
+/// SPKI 的完整 SHA-256，大写冒号十六进制（32 字节 → 64 位 hex），与 `pc_camera_server`
+/// 的 `tls_fingerprint_from_spki` 同口径，可直接用作 curl `--pinnedpubkey "sha256//<base64>"` 来源。
+pub(crate) fn spki_fingerprint_colon_hex(cert_der: &[u8]) -> Result<String, String> {
+    use sha2::{Digest, Sha256};
+    let spki = spki_der_from_certificate(cert_der)?;
+    let digest = Sha256::digest(&spki);
+    Ok(digest
+        .iter()
+        .map(|byte| format!("{byte:02X}"))
+        .collect::<Vec<_>>()
+        .join(":"))
+}
+
+/// 对设备 TLS 端口做一次真实握手并返回叶子证书 DER（仅用于补全短指纹，不携带任何令牌）。
+fn fetch_handshake_certificate(host: &str, port: u16) -> Result<Vec<u8>, String> {
+    use std::net::ToSocketAddrs;
+
+    let addr = (host, port)
+        .to_socket_addrs()
+        .map_err(|error| format!("解析设备地址失败：{error}"))?
+        .next()
+        .ok_or_else(|| "设备地址无法解析".to_string())?;
+    let stream = TcpStream::connect_timeout(&addr, Duration::from_secs(3))
+        .map_err(|error| format!("连接设备 TLS 端口失败：{error}"))?;
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(3)));
+
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let leaf: Arc<Mutex<Option<Vec<u8>>>> = Arc::new(Mutex::new(None));
+    let verifier = Arc::new(BootstrapCertCapture {
+        leaf: leaf.clone(),
+        provider: provider.clone(),
+    });
+    let config = rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .map_err(|error| format!("TLS 配置失败：{error}"))?
+        .dangerous()
+        .with_custom_certificate_verifier(verifier)
+        .with_no_client_auth();
+    let server_name = rustls::pki_types::ServerName::try_from(host.to_string())
+        .map_err(|error| format!("TLS 服务器名无效：{error}"))?;
+    let connection = rustls::ClientConnection::new(Arc::new(config), server_name)
+        .map_err(|error| format!("TLS 连接初始化失败：{error}"))?;
+    let mut tls = rustls::StreamOwned::new(connection, stream);
+    while tls.conn.is_handshaking() {
+        tls.conn
+            .complete_io(&mut tls.sock)
+            .map_err(|error| format!("TLS 握手失败：{error}"))?;
+    }
+    let captured = leaf
+        .lock()
+        .map_err(|_| "证书捕获锁失效".to_string())?
+        .clone();
+    captured.ok_or_else(|| "TLS 握手未取得设备证书".to_string())
+}
+
+/// 由设备自报指纹（短 8 字节或完整 64 位均可）与实际握手证书推导可用于 `--pinnedpubkey` 的完整指纹。
+/// 设备自报短指纹必须与握手证书 SPKI 指纹前 16 个十六进制字符一致，否则拒绝（防中间人替换证书）。
+pub(crate) fn resolve_full_pin(declared_fingerprint: &str, peer_cert_der: &[u8]) -> Result<String, String> {
+    let declared = normalize_fingerprint(declared_fingerprint);
+    let full = spki_fingerprint_colon_hex(peer_cert_der)?;
+    let full_hex = normalize_fingerprint(&full);
+    if declared.len() < 16 {
+        return Err(format!(
+            "设备自报指纹长度不足（{}），无法与握手证书核对：{}",
+            declared.len() / 2,
+            truncate(declared_fingerprint, 80)
+        ));
+    }
+    if !full_hex.starts_with(&declared[..16]) {
+        return Err(format!(
+            "指纹不匹配：设备自报 {}，握手证书 SPKI 实际指纹 {}。已中止，未发送配对码。",
+            truncate(declared_fingerprint, 80),
+            full
+        ));
+    }
+    crate::cert_pin::normalize_pin_fingerprint(&full)
 }
 
 /// 配对前引导读取 `/api/info`：该请求不携带任何令牌。
@@ -446,16 +666,25 @@ fn pair_impl(host: String, port: u16, fingerprint: String, code: String) -> Resu
         ));
     }
 
-    // 指纹核对通过后才建立 pin；设备返回的 tlsFingerprint 必须是完整 64 位 SHA-256，
-    // 否则无法构造 --pinnedpubkey，直接中止（不退回 --insecure，也不发送配对码）。
+    // 指纹核对通过后才建立 pin；优先使用设备自报的完整 64 位 SHA-256。
+    // 安卓值守端 /api/info.tlsFingerprint 只报 8 字节短指纹（PRD 16 §1.4 注明长度随实现），
+    // 此时对设备做一次真实 TLS 握手取叶子证书，算 SPKI 全量 SHA-256，并核对前 8 字节与
+    // 设备自报短指纹一致后才写 pin；不一致或握手失败一律中止（不退回 --insecure，也不发送配对码）。
     let pin_source = if info.tls_fingerprint.trim().is_empty() {
         fingerprint.clone()
     } else {
         info.tls_fingerprint.clone()
     };
-    let pin = crate::cert_pin::normalize_pin_fingerprint(&pin_source).map_err(|error| {
-        format!("{error}；已中止配对，未向设备发送配对码")
-    })?;
+    let pin = match crate::cert_pin::normalize_pin_fingerprint(&pin_source) {
+        Ok(pin) => pin,
+        Err(short_error) => {
+            let host = normalize_host(&host)?;
+            let peer_cert = fetch_handshake_certificate(&host, port).map_err(|error| {
+                format!("{short_error}；尝试从 TLS 握手补全证书指纹失败：{error}；已中止配对，未向设备发送配对码")
+            })?;
+            resolve_full_pin(&pin_source, &peer_cert)?
+        }
+    };
 
     let public_key = public_key_base64()?;
     let body = json!({
@@ -991,5 +1220,43 @@ mod tests {
         assert_eq!(clip.content_type.to_ascii_lowercase().contains("mp4"), true);
         let removed = cleanup_clips_impl(vec![clip.file_path]).expect("cleanup");
         assert_eq!(removed, 1);
+    }
+
+    fn self_signed_leaf() -> (Vec<u8>, Vec<u8>) {
+        let key_pair = rcgen::KeyPair::generate().expect("key pair");
+        let params = rcgen::CertificateParams::new(vec!["quietsentry-test".to_string()])
+            .expect("params");
+        let cert = params.self_signed(&key_pair).expect("self signed");
+        (cert.der().as_ref().to_vec(), key_pair.public_key_der())
+    }
+
+    #[test]
+    fn spki_der_from_certificate_matches_public_key_der() {
+        let (cert_der, public_key_der) = self_signed_leaf();
+        let spki = spki_der_from_certificate(&cert_der).expect("spki");
+        assert_eq!(spki, public_key_der);
+        let full = spki_fingerprint_colon_hex(&cert_der).expect("fingerprint");
+        assert_eq!(full.split(':').count(), 32, "full fingerprint must be 32 bytes");
+        assert_eq!(spki_fingerprint_colon_hex(&cert_der).unwrap(), full);
+    }
+
+    #[test]
+    fn resolve_full_pin_accepts_android_short_fingerprint_prefix() {
+        let (cert_der, _) = self_signed_leaf();
+        let full = spki_fingerprint_colon_hex(&cert_der).expect("full");
+        let bytes: Vec<&str> = full.split(':').collect();
+        // 安卓 /api/info.tlsFingerprint 为 SHA-256(SPKI) 前 8 字节大写冒号十六进制
+        let short = bytes[..8].join(":");
+        let pin = resolve_full_pin(&short, &cert_der).expect("short fingerprint should resolve");
+        assert_eq!(pin, crate::cert_pin::normalize_pin_fingerprint(&full).unwrap());
+    }
+
+    #[test]
+    fn resolve_full_pin_rejects_mismatched_short_fingerprint() {
+        let (cert_der, _) = self_signed_leaf();
+        let err = resolve_full_pin("00:11:22:33:44:55:66:77", &cert_der).unwrap_err();
+        assert!(err.contains("指纹不匹配"), "unexpected error: {err}");
+        let err = resolve_full_pin("", &cert_der).unwrap_err();
+        assert!(err.contains("长度不足"), "unexpected error: {err}");
     }
 }
